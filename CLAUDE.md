@@ -1,105 +1,153 @@
 # CLAUDE.md: CHIP
 
-CHIP is the local bridge for the BELLA design system (`~/DEV/bella-chip-theme`). The app in `app/` is built from BELLA components and tokens only: no hex values, no px font sizes in `app/src`. BELLA's `AGENTS.md` applies here and wins on any conflict. `emcdanie/chip` is public: no client names, no personal items, no `.env`.
+CHIP is the local bridge for the BELLA design system (`~/DEV/bella-chip-theme`). The app in `app/` uses BELLA components and tokens only: no hex values, no px font sizes in `app/src`. BELLA's `AGENTS.md` wins on conflict, except CHIP's relay paths and the import style `@bella/components/<Name>/<Name>`. `emcdanie/chip` is public: no client names, personal items or `.env`. Who CHIP is for: [`docs/CHIP-jobs-to-be-done.md`](docs/CHIP-jobs-to-be-done.md).
 
-Two exceptions to that: CHIP's relay paths (below) and the import style `@bella/components/<Name>/<Name>` win over BELLA's `maintaining.md` and `AGENTS.md` here. Who CHIP is for and why: [`docs/CHIP-jobs-to-be-done.md`](docs/CHIP-jobs-to-be-done.md).
+**Read first, every session:** this block, then the "READ FIRST" block of `~/DEV/bella-chip-theme/docs/agents/maintaining.md`, then the section here for your page. Briefs paste both blocks verbatim and quote her words as written.
 
-## Before writing any UI (Elleta, 9 Nov 2026)
+Rules are filed by the thing they cover, each with its date and the reason it serves her. How a rule came about: `docs/reference/decisions-while-away.md`, "Rule history, moved from CLAUDE.md, 23 Nov 2026".
+
+## READ FIRST: how CHIP shows things (23 Nov 2026)
+
+- **Nothing sends her out of CHIP.** A report, plan, audit or log opens inside the drawer or panel on the page, never a new tab or a raw file. Why: she will not read a file in another browser pane.
+- **A drawer is a reading surface**, like History and the chats: a short title, one plain line, the data as a picture or chart first, then the explanation in short bullets with the few key words marked, and the action at the right edge. Never a bare list of sentences, a markdown dump or table pipes.
+- **A report is explained, not pasted**: summary, what it means for her, what to do first, then detail on request. Its numbers come from the saved report, never typed.
+- **Selecting and marking up works from the board and from every list**, one at a time or all at once.
+- **Before showing a drawer, panel or report**, the builder checks it against this block and says which line each part meets.
+
+## Before writing any UI (9 Nov 2026)
 
 BELLA's rules do not reach this repo by themselves. Every time, before touching `app/src`:
 - Read `~/DEV/bella-chip-theme/AGENTS.md` in full. That checkout is the BELLA CHIP builds against; never read or edit `~/DEV/bella`.
-- Import from `@bella/components/<Name>/<Name>`, not `kit` where BELLA has the component. Never restyle a BELLA component from outside.
-- Before writing code, list which BELLA component does each job and which existing CHIP page pattern you are reusing. Add no new class family. If nothing fits, stop and name the gap.
+- Import from `@bella/components/<Name>/<Name>`, not `kit`, where BELLA has the component. Never restyle a BELLA component from outside.
+- Before writing code, list which BELLA component does each job and which CHIP page pattern you reuse. No new class family. If nothing fits, stop and name the gap; a missing part goes into BELLA first, never invented in a page.
 - Check every width from 320 to 1440, and with the Work drawer open, then look at it.
 - Never say "on system" without the output of `node scripts/on-system-guard.mjs`. The dashboard number is `npm run check:system`.
-- Figma too (Elleta, 11 Nov 2026): new mocks are built from BELLA component instances. Where BELLA has no component, name the gap, propose a variant or component, and update BELLA (Figma or code, whichever is faster) before using it. Never edit an existing mock page to do this; work on a new page.
-- Doc pages in Figma (Elleta, 12 Nov 2026): follow the "Doc pages" section of BELLA's `docs/agents/maintaining.md`: pictures first, one-line leads, no tables or gimmicks, inside the docs shell, one sample shown before any rollout.
-- Reading Figma right (Elleta, 12 Nov 2026, after it went wrong more than once): one writer per file: per FILE, not per page (13 Nov, twice: four to eight agents writing on different pages of BellaComponents through one Desktop Bridge slowed each call past its 32s limit and closed the plugin, which only Elleta can reopen). Keep every call under about 20s. With the Desktop Bridge, `figma_navigate` with `lock: true` first. Every script checks `figma.fileKey` before writing and throws on a mismatch. Measure from nodes and variables, never from a screenshot. Screenshots at 100% are proof only, and nothing is "done" until one is looked at.
+- No sparkles anywhere (22 Nov, a repeat): no sparkle emoji, Sparks or Stars icon, or sparkle effect, in CHIP, BELLA parts, stories or mocks. The guard checks. Exception: the official Claude mark, unchanged (BELLA Icon name=Claude), in orange or white on an orange tile.
+- No dark cards (15 Nov): call-out cards use one of the light tints; which tint goes to her as pictures.
+- Actions end on the right edge (14 Nov): in a card or banner the last button lines up with the right edge of everything above it, and the space above the buttons is bigger than the space between lines of text.
+- Notices are one-line bars (16 Nov, picked A): light tint at the top of the content, message left, action at the right edge; stage content centred in its card.
+- App regions are separated by a visible line (14 Nov): white sidebar and header, warm work area, a line you can actually see (not a 1.2:1 hairline).
+- Little text (12 Nov): a card is a title, one line and a status; more goes behind a click or into a picture.
 
-## Before building or showing anything (Elleta, 12 Nov 2026, after a day of misreads)
+## Drawers and reports
 
-- **Say it back first.** When a request could mean two things, restate it in one line, with a quick sketch where it's visual, before building. Her own words go in the brief verbatim.
-- **Look for it first.** Before making any component, section or asset, search the Docs Kit, BellaComponents, the covers and her Fabrik exports (`~/DEV/fabrik/exports/<component>/`, layout only) for one that already exists. Use it or extend it; make new only when nothing fits, and say so.
-- **A second pair of eyes before she sees it.** A fresh agent that didn't build the sample checks it against BELLA's Doc pages rules, the measured variables and her reference, side by side, rates it for reader clarity (interface-critique: can a first-time reader say what each section tells them, without its caption?), and confirms that nothing new overlaps or floats loose on the canvas: every new component sits in its own block frame, in clear space. Only then does she see it.
-- **Approved screens, put on system as they are** (Elleta, 13 Nov: "if we have to adapt the components in the chip theme to work then do it.. this is a regression on the design", then "no but i just want what we made in the flow approved screens to be on system"). The target is the approved screens on CHIP Dashboard's Flow page, not a redesign. Rebuild each one from BELLA instances so it matches the approved screen part by part, measured from the source and compared side by side at the same scale. Where a BELLA component can't match, adapt its Chip theme (Figma first, then code). Never change the approved design to fit the component, and never restyle a component from outside. When the approved screen differs from a BELLA rule, the approved look wins in the Chip theme (corners, shadows, fonts; button colour follows "Buttons are one blue"), but the floors stay: 44px targets, 16px reading text, AAA (Elleta, 13 Nov, picked "Approved look, floors kept" for Today B).
-- **Figma first, then code; on system and better** (Elleta, 14 Nov: "i want to work figma first.. approve the designs and flows and then move to code.. i dont want to loose the designs we have so should we make another page wit the update on system designs ... and make it better please.. accesible, pixel perfect, has good best practices"). The approved Flow screens are never edited; the on-system versions go on a separate page beside them. Keep the approved look and layout; improve only where a screen fails accessibility, pixel-check or design best practice, mark each change on the canvas and show it to her as approved vs improved, side by side at the same scale. Code starts only after she approves the Figma screens and flows. This replaces "never change the approved design" above for improvements of that kind; taste changes still need her.
-- **Side by side means both in view at once** (Elleta, 14 Nov: "i dont see the sampelse side by side"). The browser pane is about 800px wide: scale both pictures to fit next to each other at the same scale, link each to its 100% file, and serve the page through the `chip-review` preview (http://localhost:3122/...), never a file:// link. Screenshot the pane before telling her it is there. Every review page opens with the flow and screen it belongs to ("Today flow, screen 3 of 6") and the approved original beside the new version, options included (14 Nov: "which screen is this meant to be ..??").
-- **No star or sparkle icons for AI, and actions end on the right edge** (Elleta, 14 Nov, on the Today B brief: "I don't want any stars", "the buttons aren't aligned to the right on the right side", "there could probably be some more padding between the paragraph text and the buttons"). In a card or banner, the last button lines up with the right edge of everything above it (the close button included), and the space above the buttons is bigger than the space between lines of text. Exception: the Claude connector uses the official Claude mark, unchanged, as BELLA Icon name=Claude, like the GitHub and Figma marks (Elleta, 14 Nov: "cant we just use the claude icon"). Tones: the official orange, or white on an orange tile (Elleta, 15 Nov, picked "Orange, white mark" for the Connectors Claude tile); no other colours.
-- **Buttons are one blue** (first decided 7 Nov, "CTAs are blue", label ink 5.29:1; lost because it lived only in the decisions log; Elleta, 15 Nov: "why do all the buttons keep changing color i wanted them blue and you made them black.. now pink.. we cant have all these inconsistencies"). Every primary button in the Chip theme is the same blue, set once in Foundations (component/button/primary), never ink and never pink: the bright blue #2f9be0 (color/semantic/action) with dark ink text #1d2030 (5.3:1), hover one step deeper #2d93d5 (Elleta, 15 Nov: "i like the blue on a", "i thiught we had black text", and after a pale clear sky was tried: "wait no stop this is changing the orogonal blue color that i liked.. that bright blue is what i liked"). Do not offer other blues. Pink stays for selection and the focus ring only. Before any screen goes to her, every primary button on it is checked against this.
-- **No dark cards** (Elleta, 15 Nov, on the "Figma can't see it" card: "i think the bg on this black card should be one of the lighter colors as well.."). Call-out cards on CHIP screens use one of the light tints, not the dark inverse card; which tint goes to her as pictures.
-- **App regions are separated by a visible line** (Elleta, 14 Nov: "its missing the border line to seperate the side menu and the header", after a kanban reference she liked "so that the tabs stand out more"). Sidebar, header and work area each read as their own part: white sidebar and header, warm work area, and a line between sidebar and the rest that you can actually see (not a 1.2:1 hairline).
-- **Every BELLA part is machine-readable before it is used** (Elleta, 14 Nov: "are you documenting the components appropriatly for building in code? it has to be machine readbles"). Any BELLA Figma part added or changed (component, variant, property, token) gets its spec in the same session: `scripts/figma-spec-read.js` in BellaComponents, then `node scripts/spec-build.mjs <Name> --figma <json>` in `~/DEV/bella-chip-theme`, writing `specs/components/<Name>.spec.yaml`. A Figma description is not enough. The report lists the spec files.
-- **Gaps get closed, not listed** (Elleta, 14 Nov: "no there are still gaps", then picked "Close BELLA gaps"). A screen is not ready for her while any "BELLA can't match yet" item remains. Close each one in BELLA (a variant, a property or a new part, in the Chip theme) and get it published before showing the screen. A gap that needs a brand or colour decision goes to her as a picture question; it is never left as a footnote.
-- **A difference with no rule behind it is a) wrong, never c) taste** (Elleta, 14 Nov, on the Connectors review: "the connector page is offf.. you added border and the cards are bigger.. the logos are differe etc"). On a review page, b) needs a named rule or decision (floor, layout B, her pick) and c) needs two real options she hasn't decided. Anything the approved screen has that the built one lacks, draws bigger or draws differently, with no such reason, is a) and gets fixed before the page reaches her.
-- **Search her earlier answers before asking** (Elleta, 15 Nov: "we already went over all of this ..."). Before any question or A/B goes to her, grep `docs/reference/decisions-while-away.md` and both CLAUDE.md files for an earlier answer; if one exists, apply it and cite it. A decision she makes goes into this file the same turn, not only into the log.
-- **Two misses on taste, then stop.** After two rejected rounds of a visual (logo, style), ask her for a reference instead of making a third.
-- **A mistake becomes a rule the same day.** When she says "wrong", the coordinator writes the rule that would have prevented it into the right file (this one, or BELLA `docs/agents/maintaining.md`), and deletes any rule she has reversed. Each turn's report says which rules changed.
+- Drawers come out over the content, as approved (14 Nov); a review's suggestion never changes an approved layout, it goes to her as a pictured question. A drawer too small to show the picture is wrong; drawers resize.
+- Every button that starts an agent run opens its plan first (approve, edit or close), a running run has Stop, and no button pre-types or runs a git push. Starting work shows a result to Accept or Undo, never an empty chat.
+- The Terminal can detach into a movable floating window and dock again (22 Nov).
+- Progress follows Vitaly Friedman (22 Nov): none under 1 second, a skeleton for 1 to 3, a determinate bar for 3 to 10, and for long work a bar plus a status line of steps done and left, run in the background. One spinner per page at most.
+- The keyword marker (22 Nov) goes on the few words a skimmer needs: what changed, the number, the outcome; never on the title or part name. No whole sentence is bold: where a part bolds its title (Step, ListRow), pass a short title and put the sentence in regular text.
+- Talking to agents (22 Nov): say who answers (name, model, own avatar, never posing as a person); short answers; buttons and presets beside the box; older chats collapse, bits can be pinned; reasoning shown is adjustable; earlier versions restorable; long tasks a full page, working alongside the side panel, quick asks a widget.
+- Ideas, mock first and no build until she has seen it (21 Nov): the likely next question as grey text in each composer (Enter sends); onboarding with no forms (connect a folder, say what the project is, CHIP builds it and shows a result to Accept or Undo).
 
-- **Every CHIP screen starts from the CHIP / Screen template** (Elleta, 14 Nov: "lets make a component of the page template first approve it and make sure that we use that every time.. i would make one screen make it a component with slots and then i only ever had to fix in one place for global changes"). In Figma: an instance of CHIP / Screen (CHIP Dashboard), content only in its slots, never a hand-drawn frame. Spacing between groups is bigger than spacing inside them; a global change is made once, in the template or in BELLA's Chip theme, never per screen.
-- **Drawers come out over the content, as approved** (Elleta, 14 Nov: "i wanted it to be a drawer that comes out over the content.. why are you changing it??"). A review's suggestion (here "it never hides the Ready lane", review-2026-11-14-today-flow.html) never changes an approved layout; it goes to her as a question with pictures, and the approved layout is built meanwhile.
-- **Figma frames live in labelled sections that show the flow** (Elleta, 14 Nov: "i like having the frames in secions that are labled and have the section titles at the top.. and show the flow"). Every frame on a CHIP Figma page sits in a named Section with its title at the top, screens left to right in flow order with arrows between steps, using the Flow page's section pattern. Page order (approved 14 Nov): Cover; Approved; Working; Archive, with labelled divider pages. The cover is the BELLA Docs Kit Cover (Theme=Light), never hand-drawn ("is it not the cover from our doc kit"). Page titles carry an icon, a number and a date so the order reads at a glance (icon: Elleta, 14 Nov: "also add icons its more fun") (Elleta, 14 Nov: "the page titles could be better iwth date and a system no its a bti confusing"), and the parts of one product sit on one page in sections, not a page each ("we also dont need a page for each part of the dashboard it can just be on one page"). The cover matches the Docs Kit cover part by part; compare it side by side with the approved Docs Kit light cover (Docs Kit 22:335), not with another file's local copy, before showing her (14 Nov: "the cover is not right", then "doesnt look right" after it was matched to the Foundations copy).
+## Charts
 
-## Little text on screens too (Elleta, 12 Nov 2026)
+Like Apple's Health, Fitness and Weather (22 Nov): precise and technical, restrained colour. The approved 8-rule chart language (gridlines, bars, number and unit, colours, callout, progress, rows, mini chart) applies to every chart so no mock feels inconsistent. Page: /screens/2026-11-22-dataviz/.
+- Style: thin dashed gridlines; rounded bars, round-capped lines; the big number with a small-caps unit above; a scrubber with a callout; trend arrows in a tinted circle; mini bar sparkline on summary cards; rings; glow only on the active data. Hover or scrub shows the value; D/W/M/Y animates.
+- One chart per question: Health, number against target. Drift, sorted bars, never a pie. Needs you, a short list. Gates, columns per half hour with failures red (picked "C, Apple style"), never a line across gaps. Tasks, a bar plus the step running. A part over time, a dated timeline. What uses a part, a ranked list. Component checks, one row per check (picked "C, Weather rows"). Network and flow charts only on Processes.
+- A value shows against its target in its own unit (7:1, not a percent). Scales start at zero; labels sit on the data; colour is never the only signal. Every chart has a table and one-line summary behind it, works by keyboard, respects reduced motion, and always prints the main number.
+- At most three chart types per page, five colours per chart; one meaning per colour everywhere (green pass, yellow needs you, red fail, blue target and selection). No pie or donut for comparing.
+- Each chart card ends on one grey line: source and when it ran; commit ids sit behind the link.
+- Lexend for sentences, Geist Mono for numbers only. Two text sizes in a chart, no rotated labels, rounded numbers.
+- System health: picked B, "only some parts of this"; show the earlier gauge mock beside the current one before replacing either. Gate on the dashboard: no.
 
-A CHIP card is a title, one line and a status. Anything longer goes behind a click or into a picture. BELLA's "Reading and layout" rules in `docs/agents/maintaining.md` apply to every CHIP screen.
+## Lists and tables
 
-## Everything earns its place (Elleta, 4 Nov 2026)
+- Tables (picked A, 22 Nov): swatches, contrast pills, usage rings. Lists are flat rows, labels always shown.
+- A component list is judged by how fast she finds a known component and the next "Needs work" one (15 Nov): search first and always visible, grouped by her task (Needs work, pinned, all), not by BELLA category.
+- Dashboards show insights, not data (22 Nov): highlights top left say what changed and what to do. Every chart answers a named question and points to a next step; five or fewer key items per view; things you compare sit side by side; headings start with their keyword. Show freshness (cached figure with its time if live data is missing). Numbers carry a change arrow and sparkline; alerts have "Why this?"; skeletons, not spinners; a view is shareable by URL. Columns can be hidden, pinned, reordered.
+- Needs you is a mark-up view (21 to 23 Nov): each item shows its picture large with A or B, thumbs and a comment, so she goes through the list in one pass or takes one, then sends. It opens inside CHIP as the full review page over the board with Next and Back, Choose one or all, and one Send all to POST /answers; the pane resizes, zooms and pans. Why: 29 items wait. Not a checkbox bar. `NeedsYouView.jsx`.
 
-CHIP is a tool for Elleta's daily design-system work, not a showcase. Before anything goes on screen, it must pass all four:
-- **Function:** it does something she needs: decide, fix, check, find or hand off. If it is there only because it looks good, cut it.
-- **Real:** it shows real data. Where nothing is measured it says "Not measured"; never sample or invented numbers.
-- **Next step:** every item says why it matters (the rule and its source) and offers the action that follows. Nothing is display-only.
-- **Legwork done:** CHIP fills in everything it already knows. She never types what CHIP can read, and starting work never opens an empty chat or terminal: it runs and shows her a result to Accept or Undo.
+## Work board
 
-## Relay
+The board shows the workflow we use every day, refined, not a new one (22 Nov). You talk to your agents; each task they take is a card.
+- Every card shows how far along it is: steps done, the step running now, what is left, updated as the agent works. This matters most, because without it nothing seems to be getting done.
+- A card that needs her opens its review page (see Needs you above).
+- Lanes follow her Notion BELLA Roadmap (plain words for where a thing is): Ideas, Next, Now, Shipped, Not doing; cards carry an area tag (Tokens, Components, Figma, Docs, Accessibility, Tooling & gate). Components needing work are cards too; dragging one into Now starts the work.
+- Dragging sets order in Next and moves an idea toward Now, pauses a running task and picks another up; every drag has a "Move to" menu. Order and pause are saved and agents follow them.
+- One row of tools above the board like Notion's: Filter, Sort, Search, New task; only tools that work with real data.
 
-- Instructions arrive in `docs/reference/inbox/liam-next.md` (gitignored). When Elleta says "go", read it and do it.
-- Reports go to `docs/reference/inbox/liam-report.md`: under 15 lines, then a "Needs Elleta" list (empty if none). Screenshots go to `docs/reference/screens/` and are named in the report.
-- When a step finishes, move `liam-next.md` to `docs/reference/inbox/done/<date>-<short-name>.md`.
-- **Decide alone** and log it in `docs/reference/decisions-while-away.md` (one line: what, why, how to undo):
-  - anything the house rules already answer (highlight never dim, ochre for fill and highlight only, pink focus ring in Chip (Elleta, 12 Nov), 44px targets, BELLA's type floor, BELLA components and tokens only);
-  - anything that passes the gate and contrast checks;
-  - adding tests, snapshots or docs.
-- **Docs are generated from specs, never hand-built** (Elleta, 12 Nov: "the script is what nathan curtis said to do no?? that i asked for at the start"). Component doc pages come from deterministic structured specs (props, variants, states, anatomy, tokens; Nathan Curtis's specs approach, `docs/smashing-conf-nathan-curtis-2026-04-15.md`, `/spec-export`) rendered by a script, then `figma-doc-check`. Agents fix only what the check flags. Never ask her whether to automate repeated work: automate it.
-- **Just do it** (Elleta, 12 Nov: "ok just do it and stop asking"). When the rules or her earlier answers settle a choice, make it and report the result; never turn it into a question. Fix passes repeat until the rating is 5/5 without asking between rounds.
-- **Overnight runs never stop** (Elleta, 12 Nov: "ok well i want to go to bed now so can you run all this while i am asleep and actually do it this time"). While she sleeps: no questions and no messages to her; her-only steps (deletes, publishes, brand calls, two failed fix rounds) go on the report's "Needs Elleta" list with a picture, and the run moves on to the next item. Builders restart from where they got to after 10 quiet minutes, measured on their real working files. Morning: liam-report.md (three lines, contact sheets, per-component results, Needs Elleta) and handoff.md.
-- **Stop and ask only for:** a brand change beyond an approved theme; removing or renaming a public BELLA API; anything touching git remotes or pushes; a gate that still fails after two fixes; deletes; a library publish (her click). Everything else, including rating fixes after a rating, is done without asking and reported as a result (Elleta, 12 Nov: "ok just do it and stop asking").
-- Never push or merge without Elleta's OK.
-- **Prove a step is hers before asking** (12 Nov, twice: "there is nothing to publish", then a Card publish that wasn't needed). Before asking Elleta to publish, accept an update or click anything, read the file and show the evidence that the step is needed (what's missing, where). No guesses passed on as her to-do. Third time 14 Nov ("i know but there is nothing to publish .."): a component missing from the published list is not proof that a publish is needed; the publish window is the only proof, so ask what it shows, and offer every route that needs no click from her first.
-- **Cheaper model for mechanical work** (Elleta, 12 Nov: "should we use a lower model for this" → "Yes, switch them"). Builder and checker subagents (Figma scripts, moves, screenshots, sizing and overlap checks, instance counts, inventories) run on Sonnet. Coordinators and fresh raters or reviewers (judgment calls) stay on the top model.
-- **Delete questions go to the session that deletes** (12 Nov: her "Yes, delete them" was given in one session and couldn't be passed on). A yes to delete only counts in the session doing the delete, so only that session asks it; others point her there with a link.
-- **Check every session before saying she didn't approve** (12 Nov, the second time it happened). She answers in whichever session she's looking at. Before telling her or another session "she hasn't said yes", read the linked sessions' latest messages for her answer.
+## Components page
 
-## Earned trust (Elleta, 11 Nov 2026)
+- B, the studio layout (22 Nov): the object big in the middle, a thin tool column beside it (zoom, fit, light/dark, mark up), lists left, details and assistant right, a strip below. The board moves and zooms, the right card resizes (23 Nov).
+- The studio shows, for the selected component and variant: gaps (Figma vs code parity, drift, contract, contrast, stories, a11y), how readable it is to AI, last audit, lint findings, blast radius (what uses it), suggested fixes, and every check we run with its latest real result (gate, contract parity, contrast, spec validation, figma-doc-check, on-system guard, data sweep, pixel, craft, clip, inspection skills, and TJ Pitre's figma-console lint, audit, parity and accessibility tools, run only when no session writes through the Bridge). One search. A/B picks open in Playground.
+- Its main job is updating everything from one place: a fix goes to code, Figma or both, specs, Storybook and docs follow, each step shown as it lands. History is bulleted, one type size. Every Accept, Undo and edit is kept so suggestions improve.
+- Documentation is read live from Figma and the spec as structured rows (purpose, use and don't use, states, anatomy, tokens, interaction, motion, accessibility, development, decisions as a dated timeline), only current values.
+- Anatomy pins have a red leader line to a label, and clicking one changes something on screen (23 Nov; reverses "pins only"). Why: a bare number doesn't say what it points at.
+- Do and Don't and How to use show pictures on the stage. Fix "include" must do something; Add file key reads the key from a Figma link; Projects open the new board (23 Nov).
+- The strip below follows her MediSync reference: large bright thumbnails, current one outlined in selection blue, arrows right of the title.
 
-Agents earn autonomy per kind of fix, after Romina Kavcic's trust levels:
-- Every agent starts as an intern: it suggests, and Elleta Accepts or Undoes each fix in CHIP.
-- Risk × confidence decides. Low risk, high confidence: fix on a local branch, gates must pass, shown as one item she can Undo. Low risk, low confidence: draft the fix and ask. High risk: never without her.
-- A kind of fix moves up a level after 10 Accepts in a row with no Undo, counted from CHIP's run log. One Undo drops it back to intern.
-- First kinds that can earn trust: a raw hex value where a BELLA token exists, and a px font size where a type token exists.
-- Pushes, merges, git remotes, BELLA's public API and brand changes never move past intern.
-- Expect a babysitting phase: early on she reviews every suggestion; that is how agents learn her standards.
+## Navigation
 
-## Course skills run without being asked (Elleta, 12 Nov 2026)
+- One side menu, like Notion (picked C, 22 Nov): one menu in plain words is easier to follow than an icon rail plus a project panel of branch names. The earlier narrow icon rail is retired.
+- Minimal chrome, like the Claude desktop app (22 Nov): the frame stays quiet. Small icon buttons in a row, each with tooltip and accessible name (menu toggle, back and forward, a few view switches); plain tabs, flat rows; the account at the foot of the menu as name plus plan.
+- Top-bar search is basic (21 Nov): typing lists matching components and pages (name, where); click or Return opens; Cmd+K focuses; no filters, Ask answers or recents; reads GET /search.
+- Under review (23 Nov, pending her pick): Health shows Work as its tab instead of Home; Components, Foundations and History become one System place; Playground stays its own.
 
-Brad Frost's skills (in `~/.claude/skills` and `~/.agents/skills`) are part of the work, not extras. Run them at these moments and save each report to `docs/reference/audit/<date>/`:
-- Before any change to BELLA tokens, and weekly: `ds-token-architecture` on `~/DEV/bella-chip-theme`.
-- Weekly, and before calling a CHIP page done: `product-inspection` on CHIP; `ds-inspection` on BELLA. Compare scores with the last run.
-- Before planning a move of CHIP screens onto BELLA: `ds-adoption-plan`.
-- When the AI and design systems Slack channel shares a new skill, list it for Elleta in the next report with what it would do here.
+## Processes
 
-## Second review (Elleta, 7 Nov 2026)
+The System map is now Processes (22 Nov): a set of maps to pick from (agent map, design flow, skills map, audits, BELLA pipeline), so every process we run is visible. Layout like the Components workbench: maps left, a board you pan and zoom in the middle, step details right. Flat nodes joined by real connector lines that follow the nodes, never cards inside cards. It stays a board at every width, never a list.
 
-Copilot challenges every plan before Elleta decides and every session's diff before it reaches her: `npm run review -- <plan.md>` or `npm run review -- <git range> [repo path]`. Whoever runs it measures each finding first, then forwards only the real ones. Copilot can't judge how a screen looks, so screenshots and measurements stay. "NOT REVIEWED" goes in the report; it never counts as a pass.
+## Health, audits and the demo
 
-## Security (Elleta, 12 Nov 2026)
+- Audits (22 Nov): CHIP app (product-inspection), CHIP Figma screens, BELLA system (ds-inspection), BELLA tokens (ds-token-architecture), accessibility, agents. One card each: score and trend, last run, red and yellow items, top three work orders, link to the report. "Run all" opens a plan first (audits, read-only, plan-usage cost). Reports save to `docs/reference/audit/<date>/`; unsaved counts as not run.
+- Course skills run unasked (12 Nov): `ds-token-architecture` before any BELLA token change and weekly; `product-inspection` and `ds-inspection` weekly and before calling a page done; `ds-adoption-plan` before moving screens onto BELLA.
+- The demo (Tue 24 Nov) works on :3160 with real data: Health stats and audits; the Work board with live progress; a card's review page (A or B, thumbs, comment); ask for a change and watch it happen; History with key words marked; check a component in the studio and send a fix. Sunday a full click test, Monday her look and a second test, Tuesday morning no changes unless broken. A failing demo step outranks new design.
+- The heart is drift, gaps and making changes: drift shows real Figma, spec and code differences per part; gaps lists what BELLA can't do yet; a change goes from finding to approved plan to landing in code, Figma or both, with progress live. These work end to end first.
 
-CHIP runs a local server that calls Claude, git and Figma for her, so a hole costs her plan usage or her work.
-- Every server route that changes something or calls a model refuses other websites (the origin guard in `server/lib/origin.mjs`) and has a test proving it.
-- `npm audit --omit=dev` runs in the check before each commit; fix without major upgrades, list the rest.
-- Run the `security-review` skill before any merge or push.
-- No keys, tokens or `.env` in the repo; it is public.
+## Figma
 
-## Local CI
+- New mocks are built from BELLA instances (11 Nov); where BELLA has no part, name the gap and update BELLA first, on a new page. Doc pages follow BELLA's "Doc pages" section (12 Nov): pictures first, one-line leads, no tables, inside the docs shell, one sample before any rollout.
+- Order. Until Tue 24 Nov: code first from her approved review-page pictures with existing BELLA parts, then the screens go into Figma matched to the code (22 Nov, picked A). After Tuesday: Figma first, every flow screen on system, audit, improve, her yes, then code (14 and 15 Nov). Why: she keeps the designs she has.
+- Approved screens go on system as they are (13 and 14 Nov): rebuild from BELLA instances part by part, measured from the source, compared side by side at the same scale. Where a part can't match, adapt its Chip theme (Figma first, then code); never restyle from outside. The approved look wins over a BELLA rule (corners, shadows, fonts), but the floors stay: 44px targets, 16px reading text, AAA. Approved Flow screens are never edited; on-system versions go on a separate page, improved only where one fails accessibility or best practice, each change marked.
+- Gaps get closed, not listed (14 Nov): a screen is not ready while any "BELLA can't match yet" remains; close it in BELLA and publish first. A brand or colour call goes to her as a pictured question. A difference with no named rule is wrong, never taste.
+- Show before adding a control (15 Nov): a control not on the approved screen goes to her as A/B pictures first.
+- CHIP · Dashboard work happens on "01 · CHIP flows" only (21 Nov), apart from the Icon swap.
+- Every screen starts from the CHIP / Screen template (14 Nov), content only in its slots; a global change is made once, in the template or Chip theme. Space between groups exceeds space inside them.
+- Layout (14 and 15 Nov): every frame in a named Section titled at top, screens left to right with arrows. Pages: Cover (Docs Kit Cover, Theme=Light, checked against Docs Kit 22:335), Approved, Working, Archive, with dividers; titles carry icon, number, date. Each section opens with the Docs Kit page header and holds its screens in Docs Kit cards, each labelled by an INT_Flow-title instance (511:19784), "Screen <n> · <name>". A stage grows to its tallest screen.
+- Flows show where you click (15 and 17 Nov): a numbered dot on the exact element, an arrow to the next screen, one short note on why, as a native Figma annotation (Interaction, Behaviour, Accessibility, Data), not canvas text; red leader lines and red locator dot (BELLA rules/stage-and-anatomy.md); linked as a prototype. No extra note layers.
+- Every BELLA part is machine-readable before use (14 Nov): any part, variant, property or token added or changed gets its spec the same session (`scripts/figma-spec-read.js`, then `node scripts/spec-build.mjs <Name> --figma <json>` in `~/DEV/bella-chip-theme`).
+- Adding an icon means republishing the whole Icon set, then swapping old copies (16 Nov, third break): publish with Icon ticked, then unasked re-import each Icon key and swapComponent every older instance on all pages in Foundations and CHIP Dashboard until dupsLeft is 0, and only then ask her to click Update.
+- A library change reaches the screens the same day (21 Nov): after every BellaComponents publish, the CHIP Dashboard writer accepts it, rebuilds any detached copy on the 01 screens and shows before and after.
+- One writer per Figma file (12, 13, 21 Nov): calls under about 20s; `figma_navigate` with `lock: true` first; every script checks `figma.fileKey`; others use only the official Figma MCP while one writes. Why: extra writers closed the plugin only she can reopen.
+- Measure from nodes and variables, never a screenshot; a 100% screenshot is proof only, and nothing is done until looked at.
+- Her own Figma edits are the decision (22 Nov): compare with her latest published version before changing a part; keep her edit and make specs and code follow.
+- Showing her (14, 18, 21 Nov): both pictures in view at once at the same scale, each linked to its 100% file, served by the `chip-review` preview (http://localhost:3122/...), never file://. Review pages name their flow and screen and show the approved original beside the new, never a test tool's diff. A message naming a part or finding links a localhost:3123 page with it pinned (red numbered pins), open in the browser pane.
+- Before she sees it: a fresh agent checks it against the Doc pages rules, measured variables and her reference, rates reader clarity (interface-critique), and confirms nothing overlaps or floats loose. Search the Docs Kit, BellaComponents, covers and her Fabrik exports (`~/DEV/fabrik/exports/<component>/`, layout only) before making anything; after two rejected rounds of a visual, ask for a reference.
 
-`.git/hooks/pre-commit` (local, not committed) blocks a commit when `app/src` has a hex value or a px font size, when `npm run app:build` fails, or when a staged line matches a term in `~/.claude/nda-terms.txt`.
+## Code build
+
+- Code is built by page (18 Nov): BELLA tokens, then library parts in BELLA code, then the CHIP shell, then one page at a time with every state. Flows are the click-through test once their pages exist. Plan: `docs/plans/code-build-2026-11.md`.
+- Docs are generated from specs, never hand-built (12 Nov): component doc pages come from structured specs (props, variants, states, anatomy, tokens; `docs/smashing-conf-nathan-curtis-2026-04-15.md`, `/spec-export`) rendered by a script, then `figma-doc-check`. Agents fix only what the check flags. Never ask whether to automate repeated work.
+- Local CI: the local `.git/hooks/pre-commit` blocks hex or px font sizes in `app/src`, a failing `npm run app:build`, and NDA terms.
+
+## Checks and process
+
+**Everything earns its place** (4 Nov). Before anything goes on screen:
+- Function: it helps her decide, fix, check, find or hand off, or it is cut.
+- Real: real data only; where nothing is measured it says "Not measured".
+- Next step: every item says why it matters (rule and source) and offers the action that follows; nothing is display-only.
+- Measured, never typed (22 Nov; 19 of 45 numbers were wrong): every number, status and date is computed from its source on load, re-synced when BELLA moves, and checked by `scripts/data-sweep.mjs` before every report. No typed claims ("gate green").
+- Nothing designed gets cut (22 Nov): each page's approved features are in `docs/reference/designed-features.md`; check it before and after every change; a missing feature is a fail, like a clip.
+- Works means clicked (21 Nov): done only when an agent has clicked it on the running app (:3160) and seen it work; a picture or look-check is not proof. A click-through against `designed-features.md` runs before every report on CHIP code, and new designs wait while designed features don't work. It never presses anything that starts a paid run.
+- Commit messages are user-facing (22 Nov): History shows them as each record's words and Why. First sentence: what changed for the person using CHIP and why it helps; no quotes of hers, no "batch N", no session names.
+
+**Before a builder reports** (22 Nov): re-read the page's section of `designed-features.md` and the sections here; run `node scripts/on-system-guard.mjs` and the data sweep; click every feature touched at 320 and 1440; list the rules that apply and how each was met; commit by path. Anything a check can catch becomes a guard check; reviews stop after two clean ones. A mistake becomes a rule the same day, and a reversed rule is deleted; each report says which changed.
+
+**Answers.** She answers in whichever session she is looking at. Right before every message to her, re-read `answers.json` and route every newer entry (cards and mark-up notes) first; read the linked sessions before saying "she hasn't said yes". A thumbs down with no note means find what is off yourself, fix, show before and after. Her latest answer replaces an earlier one. Before asking, grep `decisions-while-away.md` and both CLAUDE.md files; apply and cite. A decision she makes goes into this file the same turn, with date and the reason it serves her, never her quote.
+
+**Relay.**
+- Instructions arrive in `docs/reference/inbox/liam-next.md` (gitignored); on "go", read and do it, then move it to `docs/reference/inbox/done/<date>-<short-name>.md`. Reports go to `docs/reference/inbox/liam-report.md`: under 15 lines, then "Needs Elleta" (empty if none); screenshots in `docs/reference/screens/`, named in the report.
+- Say it back first: when a request could mean two things, restate it in one line before building.
+- Decide alone and log it in `decisions-while-away.md` (what, why, how to undo): what house rules already answer (highlight never dim, ochre for fill and highlight only, blue #2b8fd0 focus ring, 44px targets, BELLA's type floor), what passes the gate and contrast checks, tests, snapshots and docs. When rules or earlier answers settle a choice, make it and report; fix passes repeat until 5/5.
+- Stop and ask only for: a brand change beyond an approved theme; removing or renaming a public BELLA API; git remotes or pushes; a gate failing after two fixes; a library publish. Never push or merge without her OK.
+- Prove a step is hers before asking (12 and 14 Nov): show the evidence; only the publish window proves a publish is needed.
+- Overnight runs never stop (12 and 22 Nov): no questions or messages; her-only steps (deletes of approved work, publishes, brand calls, two failed fix rounds) go on "Needs Elleta" with a picture and the run moves on. No new design work; builders finish and fix. A fresh agent then runs the full demo click test and a rules sweep and writes the morning report.
+- Mechanical work (scripts, moves, screenshots, counts) runs on Sonnet; coordinators and fresh reviewers on the top model (12 Nov).
+- Clean, not set aside (15 Nov): delete what you replace in the same step and list it (name, where, why). Her approved frames, components and screen pages wait for her to see the list.
+- Shared checkouts (22 Nov): commit only your files by path, `git commit -- <paths>`; never a bare commit; leave nothing staged.
+
+**Earned trust** (11 Nov): agents start as interns who suggest while she Accepts or Undoes. Low risk and high confidence: fix on a local branch, gates passing, one item she can Undo. Low risk, low confidence: draft and ask. High risk: never without her. A kind of fix moves up after 10 Accepts in a row with no Undo (CHIP's run log); one Undo drops it back. First kinds: a raw hex where a BELLA token exists, a px font size where a type token exists. Pushes, merges, remotes, BELLA's public API and brand never move past intern.
+
+**Second review** (7 Nov): `npm run review -- <plan.md>` or `-- <git range> [repo path]` has Copilot challenge every plan and diff. Forward only findings you measured; "NOT REVIEWED" never counts as a pass.
+
+**Security** (12 Nov): every route that changes something or calls a model refuses other websites (`server/lib/origin.mjs`) and has a test proving it. `npm audit --omit=dev` before each commit; `security-review` before any merge or push; no keys, tokens or `.env`.
