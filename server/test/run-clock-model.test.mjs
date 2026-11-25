@@ -71,7 +71,7 @@ test('the header light counts her Claude sessions whose turn is open, not only C
   assert.equal(lightOf([], []).state, 'idle');
   assert.equal(lightOf([], [{ id: 'a', title: 'Idle', working: false }]).state, 'idle');
   const one = lightOf([], [{ id: 'a', title: 'Drawers', working: true, steps: [{ status: 'completed' }, { status: 'in_progress' }, { status: 'pending' }] }]);
-  assert.deepEqual([one.state, one.count, one.title, one.done, one.total], ['running', 1, 'Drawers', 1, 3]);
+  assert.deepEqual([one.state, one.count, one.title, one.done, one.total], ['running', 1, 'Session: Drawers', 1, 3]);
   const many = lightOf([{ id: 'r', title: 'Fix', status: 'running', startedAt: new Date().toISOString() }], [{ id: 'a', title: 'A', working: true }, { id: 'b', title: 'B', working: true }]);
   assert.deepEqual([many.state, many.count, many.title], ['running', 3, '3 running']);
 });

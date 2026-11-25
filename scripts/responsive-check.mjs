@@ -142,10 +142,9 @@ for (const route of ROUTES) {
     let opened = true;
     if (state?.open?.startsWith('event:')) await p.evaluate((e) => window.dispatchEvent(new CustomEvent(e, { detail: {} })), state.open.slice(6));
     if (state?.open?.startsWith('click:')) await p.click(state.open.slice(6), { timeout: 3000 }).catch(() => (opened = false));
-    if (state) {
-      await p.waitForTimeout(600);
-      opened = opened && (await p.evaluate((q) => !!document.querySelector(q), state.proof));
-    }
+    // the state's proof may wait on the page's data (the board reads five sources): up to 10 s
+    if (state) opened = opened && (await p.waitForSelector(state.proof, { timeout: 10000 }).then(() => true, () => false));
+    if (state) await p.waitForTimeout(400);
     const cell = [];
     for (const theme of THEMES) {
       await p.evaluate((t) => document.documentElement.setAttribute('data-theme', t === 'dark' ? 'chip-dark' : 'chip-light'), theme);

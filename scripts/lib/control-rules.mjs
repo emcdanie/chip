@@ -76,10 +76,30 @@ export function collectControls() {
     if (fixed) (o.left = Math.max(o.left, 0)), (o.right = Math.min(o.right, W)), (o.top = Math.max(o.top, 0)), (o.bottom = Math.min(o.bottom, H));
     return { seen: o.right - o.left > 1 && o.bottom - o.top > 1 ? o : null, hScroll };
   };
+  // the part of a picture that is drawn: cut by every box around it that hides or scrolls its overflow (a zoomed picture
+  // in its stage is only the stage's window)
+  const drawnOf = (el) => {
+    const r = el.getBoundingClientRect();
+    const o = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      const q = p.getBoundingClientRect();
+      (o.left = Math.max(o.left, q.left)), (o.right = Math.min(o.right, q.right)), (o.top = Math.max(o.top, q.top)), (o.bottom = Math.min(o.bottom, q.bottom));
+    }
+    return o;
+  };
+  const layerOf = (el) => {
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      const pos = getComputedStyle(p).position;
+      if (pos === 'fixed' || pos === 'sticky' || (p.tagName === 'DIALOG' && p.open)) return p;
+    }
+    return null;
+  };
   const pictures = [...document.querySelectorAll('img, canvas, video, svg[role="img"]')]
     .filter((p) => visible(p) && !hidden(p))
-    .map((p) => ({ el: p, r: p.getBoundingClientRect(), label: `${p.tagName.toLowerCase()} "${(p.getAttribute('alt') || p.getAttribute('aria-label') || '').slice(0, 24)}"` }))
-    .filter((p) => p.r.width >= 48 && p.r.height >= 48);
+    .map((p) => ({ el: p, r: drawnOf(p), layer: layerOf(p), label: `${p.tagName.toLowerCase()} "${(p.getAttribute('alt') || p.getAttribute('aria-label') || '').slice(0, 24)}"` }))
+    .filter((p) => p.r.right - p.r.left >= 48 && p.r.bottom - p.r.top >= 48);
   const controls = [];
   for (const el of document.querySelectorAll(sel)) {
     if (!visible(el) || hidden(el)) continue;
@@ -91,8 +111,11 @@ export function collectControls() {
     const rect = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
     const over = [];
     if (seen) {
+      const mine = layerOf(el);
       for (const p of pictures) {
         if (el.contains(p.el) || p.el.contains(el)) continue;
+        // a header, footer or drawer is made to sit over the page scrolling under it: only a picture in its own layer counts
+        if (mine && mine !== p.layer && !mine.contains(p.el)) continue;
         const dx = Math.min(seen.right, p.r.right) - Math.max(seen.left, p.r.left);
         const dy = Math.min(seen.bottom, p.r.bottom) - Math.max(seen.top, p.r.top);
         if (dx <= 4 || dy <= 4) continue;

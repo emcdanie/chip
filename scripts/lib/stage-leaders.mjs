@@ -65,10 +65,10 @@ export const STATE_ROUTES = [
   [/MarkUp/, '#/work+markup'],
 ];
 export const STATES = {
-  '#/work?filter=needs': { proof: '[aria-label^="Your answer for"], [data-review-view]' },
+  '#/work?filter=needs': { proof: '[data-review-footer], [aria-label^="Your answer for"]' },
   '#/health?drawer=contrast': { proof: 'dialog[open]' },
   '#/work+panel': { open: 'event:chip:work', proof: 'dialog[open]' },
-  '#/work+markup': { open: 'click:button[aria-label="Mark up"]', proof: '[role="toolbar"][aria-label="Mark up"]' },
+  '#/work+markup': { open: 'click:role=button[name="Mark up"]', proof: '[role="toolbar"][aria-label="Mark up"]' },
 };
 // every route and state the responsive check measures
 export const RESPONSIVE_ROUTES = [...new Set([...ALL_ROUTES, ...STATE_ROUTES.map(([, r]) => r)])];
