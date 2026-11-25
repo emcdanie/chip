@@ -17,9 +17,12 @@ import TextStack from '@bella/components/TextStack/TextStack';
 import Flow from './Flow.jsx';
 import { Inset, ListHead, ReadingTable } from './ReadingDrawer.jsx';
 import Marker from '@bella/components/Marker/Marker';
+import Step from '@bella/components/Step/Step';
+import Tag from '@bella/components/Tag/Tag';
 import SectionHead from '@bella/components/SectionHead/SectionHead';
 import { planRun } from './RunPlan.jsx';
 import useCached from './useCached.js';
+import useNarrow from './useNarrow.js';
 import Notification from '@bella/components/Notification/Notification';
 import { openRun } from '../Runs.jsx';
 import { plainStop } from '../runClock.js';
@@ -73,6 +76,8 @@ export function useFixPlan(plan, onBefore) {
   // where this plan is now: a run of it (by its title) or its card on the board, read live, so a plan that is already on
   // the board or running says so in the footer and offers no second Start (her test, 24 Nov 10:05)
   const where = useCached(['/runs', '/work/board']);
+  // on a phone the state word moves under the step's title, so the tag never squeezes the title narrower than its words
+  const phone = useNarrow(480);
   const live = where.data;
   // choosing a scope writes a new plan; her edits are kept until she does
   useEffect(() => {
@@ -122,6 +127,14 @@ export function useFixPlan(plan, onBefore) {
   );
   const first = (plan.summary ?? '').match(/^.+?[.!?](?=\s|$)/)?.[0] ?? plan.summary;
   const [took, why] = (plan.minutes ?? '').split(/:\s*/);
+  // this plan's newest run, read live: the steps say Done, Now or Left from it (and the footer says where it is)
+  const run = (live?.[0]?.runs ?? []).filter((r) => r.title === plan.title).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0];
+  const runDone = run ? (run.steps ?? []).filter((x) => x.status === 'done' || x.done).length : 0;
+  const stepState = (i) => {
+    if (!run || ['failed', 'login', 'nochange', 'undone'].includes(run.status)) return 'pending';
+    if (['passed', 'kept'].includes(run.status)) return 'done';
+    return i < runDone ? 'done' : i === runDone ? 'current' : 'pending';
+  };
   const body = (
     <Inset gap={16} data-glide="rows">
       {/* the plan's own heading, one step under the drawer's title (SectionHead card size, 16/600), its one line with the
@@ -179,13 +192,19 @@ export function useFixPlan(plan, onBefore) {
             <Input label="The plan: edit it" multiline value={brief} onChange={setBrief} />
           ) : (
             <Flow gap={8}>
-              {lead ? <TextStack body={lead} /> : null}
-              <Flow as="ol" gap={4} bullets aria-label="The plan's steps">
-                {(allSteps ? steps : steps.slice(0, SHOWN)).map((t, i) => (
-                  <li key={i}>
-                    <TextStack body={t} />
-                  </li>
-                ))}
+              {/* the brief's opening line is for the agent; a plan with its own read outline says it already (25 Nov: the
+                  failure count was said three times) */}
+              {lead && !(plan.outline && brief === plan.brief) ? <TextStack body={lead} /> : null}
+              {/* numbered BELLA Steps with Done, Now or Left, as the approval sheet and a session's plan on Work show them
+                  (25 Nov: plain bullets did not read as a plan's steps); Now and Done follow this plan's live run */}
+              <Flow as="ol" gap={0} aria-label="The plan's steps">
+                {(allSteps ? steps : steps.slice(0, SHOWN)).map((t, i, shown) => {
+                  const st = stepState(i);
+                  const word = st === 'done' ? 'Done' : st === 'current' ? 'Now' : 'Left';
+                  return (
+                    <Step key={i} layout="vertical" number={i + 1} title={t} state={st} selected={st === 'current'} detail={phone ? word : undefined} tag={phone ? undefined : <Tag variant="line" tone={st === 'done' ? 'success' : st === 'current' ? 'info' : 'default'}>{word}</Tag>} showLineAbove={i > 0} showConnector={i < shown.length - 1} />
+                  );
+                })}
               </Flow>
             </Flow>
           )}
@@ -212,7 +231,6 @@ export function useFixPlan(plan, onBefore) {
   // card exists, the footer says where it is instead and offers Open it (#/work?card=<id>: the board scrolls to the
   // card, outlines it and opens it).
   const open = (id) => () => (onBefore?.(), (window.location.hash = `#/work?card=${encodeURIComponent(id)}`));
-  const run = (live?.[0]?.runs ?? []).filter((r) => r.title === plan.title).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0];
   const idea = (live?.[1]?.board?.ideas ?? []).find((i) => i.title === plan.title);
   const lane = idea ? live?.[1]?.board?.place?.[idea.id]?.lane ?? 'next' : null;
   const ACTIVE = ['starting', 'running', 'gate'];

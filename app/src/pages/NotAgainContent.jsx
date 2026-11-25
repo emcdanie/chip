@@ -184,7 +184,7 @@ function runAllPlan(todo, data) {
   return {
     title: `Run ${fixes(todo.length)}`,
     from: 'Not again · Library',
-    summary: `${plural(total, 'part')} to work on now, across ${fixes(todo.length)}. One run does them all, one fix after the other.`,
+    summary: `${plural(todo.length, 'step')} in one run, one fix after the other, on ${plural(total, 'part')}.`,
     brief: [`Run ${fixes(todo.length)} from the Library, one after the other.`, 'For each part:', ...lines, 'Change only what each line names. Ask before changing a token.'].join('\n'),
     // one short line per fix for reading (no colon, so it stays a list of steps, not a parts table)
     outline: todo.map(({ f, parts }) => `${f.name} on ${plural(parts.length, 'part')} (${few(parts)})`),
@@ -290,7 +290,8 @@ function permanentPlan(r, runs, reload) {
   return {
     title,
     from: 'Not again',
-    summary: `${r.name} failed ${times} in the last 14 days. Fixing its cause closes it for good.`,
+    // the answer line above already says how often it failed; the plan's line says what the plan does (said once, 25 Nov)
+    summary: '3 steps close it for good: find the cause, fix it, prove it with the gate.',
     brief: [
       `The gate check "${r.name}" (${r.id}) failed ${times} in the last 14 days. Make it stop failing for good. Steps:`,
       '- Read what the check reports and find why it fails, not only where.',
