@@ -7,125 +7,6 @@
   "note": "first split into live and not-loaded, with the rails checks (unknown token, invented class family, className or style on a BELLA part, style from a variable, retired part) counted"
  },
  "files": {
-  "app/src/App.jsx": {
-   "<button>": 5,
-   "<input>": 1,
-   "invented class family": 2,
-   "styled <a>": 4
-  },
-  "app/src/Atlas.jsx": {
-   "<button>": 21,
-   "<input>": 1,
-   "<table>": 5,
-   "invented class family": 4,
-   "kit StatusPill": 1
-  },
-  "app/src/AtlasDocs.jsx": {
-   "className on a BELLA part": 2
-  },
-  "app/src/AtlasHistory.jsx": {
-   "invented class family": 1
-  },
-  "app/src/AtlasSpec.jsx": {
-   "<table>": 2,
-   "invented class family": 2
-  },
-  "app/src/Checks.jsx": {
-   "kit Sheet": 1,
-   "kit StatusPill": 1
-  },
-  "app/src/Connectors.css": {
-   "css raw size": 21,
-   "unknown token": 108
-  },
-  "app/src/Connectors.jsx": {
-   "invented class family": 2,
-   "kit Card": 1,
-   "kit DataTable": 1,
-   "kit PageHeader": 1,
-   "kit Sheet": 1,
-   "kit StatusPill": 1,
-   "kit Toggle": 1
-  },
-  "app/src/DoNext.css": {
-   "css raw size": 21,
-   "unknown token": 184
-  },
-  "app/src/DoNext.jsx": {
-   "<button>": 4,
-   "<table>": 1,
-   "kit Sheet": 1,
-   "kit StatusPill": 1
-  },
-  "app/src/Docs.jsx": {
-   "className on a BELLA part": 2,
-   "invented class family": 2
-  },
-  "app/src/Health.jsx": {
-   "<button>": 12,
-   "<table>": 1,
-   "invented class family": 3,
-   "kit Sheet": 1,
-   "kit StatusPill": 1,
-   "kit Toggle": 1
-  },
-  "app/src/History.css": {
-   "css defines custom property": 2,
-   "css font-family literal": 1,
-   "css raw size": 39,
-   "unknown token": 242
-  },
-  "app/src/History.jsx": {
-   "<button>": 8,
-   "<input>": 1,
-   "kit DataTable": 1,
-   "kit Drawer": 1,
-   "kit PageHeader": 1,
-   "kit Sheet": 1,
-   "kit StatusPill": 1,
-   "unknown token": 1
-  },
-  "app/src/Kit.jsx": {
-   "kit Card": 1,
-   "kit DataTable": 1,
-   "kit Drawer": 1,
-   "kit PageHeader": 1,
-   "kit Segmented": 1,
-   "kit Sheet": 1,
-   "kit StatusPill": 1,
-   "kit Toggle": 1,
-   "unknown token": 1
-  },
-  "app/src/Obi.jsx": {
-   "className on a BELLA part": 2,
-   "invented class family": 3,
-   "kit Sheet": 1
-  },
-  "app/src/Playground.css": {
-   "css raw size": 29,
-   "unknown token": 160
-  },
-  "app/src/Playground.jsx": {
-   "<input>": 1,
-   "invented class family": 2,
-   "kit PageHeader": 1,
-   "kit Segmented": 1,
-   "kit StatusPill": 1,
-   "styled <a>": 1
-  },
-  "app/src/Projects.css": {
-   "css raw size": 14,
-   "unknown token": 94
-  },
-  "app/src/Projects.jsx": {
-   "<button>": 1,
-   "kit Card": 1,
-   "kit DataTable": 1,
-   "kit PageHeader": 1,
-   "kit StatusPill": 1,
-   "kit Toggle": 1,
-   "styled <a>": 1
-  },
   "app/src/ReviewSheet.jsx": {
    "<table>": 1,
    "kit Sheet": 1
@@ -134,38 +15,14 @@
    "invented class family": 1,
    "kit Sheet": 1
   },
-  "app/src/Sandbox.jsx": {
-   "className on a BELLA part": 1
-  },
-  "app/src/SystemMap.jsx": {
-   "<button>": 2,
-   "inline style raw size": 1,
-   "kit Sheet": 1,
-   "kit StatusPill": 1
-  },
   "app/src/Terminal.jsx": {
    "className on a BELLA part": 1,
    "kit Segmented": 1
-  },
-  "app/src/WorkPanel.jsx": {
-   "<button>": 4,
-   "className on a BELLA part": 3,
-   "invented class family": 4,
-   "kit Segmented": 1,
-   "kit StatusPill": 1
   },
   "app/src/app.css": {
    "css part selector": 5,
    "css raw size": 20,
    "unknown token": 8
-  },
-  "app/src/atlas.css": {
-   "css defines custom property": 11,
-   "css font-family literal": 1,
-   "css overrides --component-*": 2,
-   "css raw colour": 4,
-   "css raw size": 126,
-   "unknown token": 560
   },
   "app/src/kit/index.jsx": {
    "<button>": 7,
@@ -210,12 +67,6 @@
   },
   "app/src/pages/healthFixture.js": {
    "retired part": 2
-  },
-  "app/src/shell.css": {
-   "css defines custom property": 11,
-   "css overrides --component-*": 22,
-   "css raw size": 102,
-   "unknown token": 769
   },
   "app/src/specimens.jsx": {
    "retired part": 6

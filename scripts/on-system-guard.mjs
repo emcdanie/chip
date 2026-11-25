@@ -26,9 +26,7 @@ const KIT = { StatusPill: 'StatusPill', DataTable: 'DataTable', Card: 'Card', Pa
 // compose BELLA parts and the template, so a new page brings no CSS file.
 // A file can leave this list, never join it without Elleta's yes.
 const CSS_ALLOW = new Set([
-  'app/src/Connectors.css', 'app/src/DoNext.css', 'app/src/Foundations.css', 'app/src/History.css',
-  'app/src/Playground.css', 'app/src/Projects.css', 'app/src/app.css', 'app/src/atlas.css',
-  'app/src/shell.css', 'app/src/kit/kit.css', 'app/src/kit/tokens.css',
+  'app/src/app.css', 'app/src/kit/kit.css', 'app/src/kit/tokens.css',
 ]);
 const FIX = {
   'styled <a>': 'Use BELLA Link instead.',

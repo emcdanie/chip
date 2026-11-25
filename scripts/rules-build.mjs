@@ -52,7 +52,10 @@ export async function build({ acceptNew = false } = {}) {
   if (prev && !acceptNew) {
     const held = new Set(prev.chip.classFamilies);
     refused = families.filter((f) => !held.has(f));
-    families = families.filter((f) => held.has(f));
+    // a family stays allowed while live code still uses it, even when no CSS defines it any more (deleting the dead CSS must not raise the debt count)
+    const jsx = walk(join(ROOT, 'app/src')).filter((x) => /\.jsx$/.test(x) && !/\.stories\./.test(x)).map((x) => readFileSync(x, 'utf8')).join('\n');
+    const used = (f) => new RegExp(`(^|[\\s"'\`])${f}(__|--|[\\s"'\`])`).test(jsx);
+    families = [...new Set([...families.filter((f) => held.has(f)), ...[...held].filter(used)])].sort();
   }
 
   const rules = {

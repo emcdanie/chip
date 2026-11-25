@@ -78,7 +78,7 @@ export const fileHashes = () => Object.fromEntries(cardWatched().map((f) => [f, 
 
 // A scroll box passes its scroll to the page at its end (scripts/scroll-chain-check.mjs; her bug, 22 Nov: "you scroll
 // inside and get to the bottom then it just stops")
-export const SCROLL_WATCHED = ['app/src/templates/Screen.css', 'app/src/templates/Flow.jsx', 'app/src/kit/kit.css', 'app/src/atlas.css'];
+export const SCROLL_WATCHED = ['app/src/templates/Screen.css', 'app/src/templates/Flow.jsx', 'app/src/kit/kit.css'];
 export const SCROLL_RECORD = join(ROOT, 'data', 'scroll-chain.json');
 export const scrollInputsHash = () => {
   const h = createHash('sha1');
