@@ -3,7 +3,11 @@
 //   (a) sideways scroll: the page or any box not made to scroll reaches past the window's right edge,
 //   (b) clipping: text, an icon or a control cut by a box that hides its overflow and does not scroll,
 //   (c) overlap: two pieces of text drawn over each other,
-//   (d) unstyled text: text that is not in Lexend or Geist Mono (the browser's own face showing through).
+//   (d) unstyled text: text that is not in Lexend or Geist Mono (the browser's own face showing through),
+//   (e) controls (25 Nov: the Needs you review view's toolbar broke at 320 and passed): a button, link or field outside
+//       the window, cut by its box, or drawn over a picture (scripts/lib/control-rules.mjs).
+// Besides the pages it opens the views and overlays drawn over them (STATES in scripts/lib/stage-leaders.mjs: the Needs
+// you review view, an open drawer, the Work panel, Mark up on); a state that does not open fails.
 // It prints the matrix (pages by widths, light and dark) and what it measured, so it cannot pass on nothing. A full
 // run (no --route or --width) leaves data/responsive.json, which on-system-guard.mjs reads before a commit that
 // touches app/src/pages or the templates (the same watched files as check:cards).
@@ -14,7 +18,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
-import { RESPONSIVE_RECORD, fileHashes } from './lib/stage-leaders.mjs';
+import { RESPONSIVE_RECORD, RESPONSIVE_ROUTES, STATES, fileHashes } from './lib/stage-leaders.mjs';
+import { collectControls, controlFindings } from './lib/control-rules.mjs';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -24,7 +29,8 @@ const APP = arg('app', 'http://localhost:3160');
 const OUT = arg('out', join(tmpdir(), 'chip-responsive'));
 const ONLY_ROUTE = arg('route', null);
 const ONLY_WIDTH = arg('width', null);
-const ROUTES = ['#/work', '#/health', '#/health/audits', '#/system/components', '#/system/foundations', '#/system/history', '#/playground', '#/system-map', '#/connectors', '#/team', '#/not-again'].filter((r) => !ONLY_ROUTE || r === ONLY_ROUTE);
+// the routes and states come from the one map the commit gate reads, so a page or state can never be gated and unmeasured
+const ROUTES = RESPONSIVE_ROUTES.filter((r) => !ONLY_ROUTE || r === ONLY_ROUTE);
 const WIDTHS = [1440, 1024, 768, 320].filter((w) => !ONLY_WIDTH || w === Number(ONLY_WIDTH));
 const THEMES = ['light', 'dark'];
 const { chromium } = createRequire(join(bellaDir(), 'package.json'))('playwright');
@@ -110,6 +116,8 @@ const measure = () => {
   }
   return { bad: [...new Set(bad)].slice(0, 12), texts: leaves.length };
 };
+// (e) controls: the in-page collector and the pure rule, handed to the page as source
+const measureControls = `(${controlFindings.toString()})((${collectControls.toString()})())`;
 
 console.log(`${'page'.padEnd(26)}${WIDTHS.map((w) => String(w).padEnd(14)).join('')}`);
 const browser = await chromium.launch();
@@ -125,8 +133,19 @@ for (const route of ROUTES) {
   const row = [];
   for (const w of WIDTHS) {
     const p = pages[w];
-    await p.evaluate((r) => { location.hash = r; }, route);
+    const state = STATES[route];
+    const hash = route.split('+')[0];
+    // a state starts from a fresh load, so nothing opened for the one before it is still open
+    if (state) await p.goto(`${APP}/${hash}`, { waitUntil: 'load' });
+    else await p.evaluate((r) => { location.hash = r; }, hash);
     await p.waitForTimeout(1200);
+    let opened = true;
+    if (state?.open?.startsWith('event:')) await p.evaluate((e) => window.dispatchEvent(new CustomEvent(e, { detail: {} })), state.open.slice(6));
+    if (state?.open?.startsWith('click:')) await p.click(state.open.slice(6), { timeout: 3000 }).catch(() => (opened = false));
+    if (state) {
+      await p.waitForTimeout(600);
+      opened = opened && (await p.evaluate((q) => !!document.querySelector(q), state.proof));
+    }
     const cell = [];
     for (const theme of THEMES) {
       await p.evaluate((t) => document.documentElement.setAttribute('data-theme', t === 'dark' ? 'chip-dark' : 'chip-light'), theme);
@@ -137,10 +156,12 @@ for (const route of ROUTES) {
       for (let y = 0; ; y += Math.max(200, Math.round(room.c * 0.7))) {
         await p.evaluate(([sel, top]) => { const e = document.querySelector(sel); if (e) e.scrollTop = top; }, [scroller, y]);
         const one = await p.evaluate(measure);
+        one.bad.push(...(await p.evaluate(measureControls)));
         m.bad.push(...one.bad.filter((b) => !m.bad.includes(b)));
         m.texts += one.texts;
         if (y + room.c >= room.h - 1) break;
       }
+      if (!opened) m.bad.unshift(`state: ${route} did not open (no ${state.proof}), so it was not measured`);
       results.push({ label: `${route} ${w} ${theme}`, route, w, theme, bad: m.bad, texts: m.texts });
       if (m.bad.length) await p.screenshot({ path: join(OUT, `${route.replace(/\W+/g, '-')}-${w}-${theme}.png`) }).catch(() => {});
       cell.push(m.bad.length ? 'FAIL' : 'ok');
