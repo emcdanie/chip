@@ -261,6 +261,11 @@ def measure(before, after, tolerance=24, min_px=3, merge=24, max_boxes=6, ignore
     return out
 
 
+# The sidecar <after>-marked.json is CHIP's live-marks contract (25 Nov: the marks are pins laid over the plain after,
+# not only baked in): contract 'chip-marks/1', image {width, height} of the after in pixels, marks [{n, box [x0, y0,
+# x1, y1] in that image's pixels (x1, y1 exclusive), note, kind changed|added|removed, noteGiven}], line, and picture
+# (the baked -marked.png, kept as the fallback) when there are marks.
+CONTRACT = 'chip-marks/1'
 DEFAULT_NOTE = {'changed': 'changed region', 'added': 'added', 'removed': 'removed'}
 
 
@@ -404,7 +409,9 @@ def mark(before_path, after_path, out=None, notes=(), replace=False, **kw):
     stem = os.path.splitext(after_path)[0]
     out = after_path if replace else (out or f'{stem}-marked.png')
     side = os.path.splitext(out)[0] + ('-marked.json' if replace else '.json')
-    record = {'before': os.path.basename(before_path), 'after': os.path.basename(after_path), 'width': after.width,
+    # the data contract the Needs you card reads (server/lib/review-fixes.mjs marksOf): CONTRACT names the shape
+    record = {'contract': CONTRACT, 'image': {'width': after.width, 'height': after.height},
+              'before': os.path.basename(before_path), 'after': os.path.basename(after_path), 'width': after.width,
               'height': after.height, 'beforeHeight': before.height, 'marks': marks,
               'line': 'No visible change' if not marks else f'{len(marks)} change{"s" if len(marks) != 1 else ""} marked'}
     if marks:

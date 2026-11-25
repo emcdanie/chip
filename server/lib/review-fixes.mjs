@@ -3,7 +3,8 @@
 // or changed picture shows on the next load), and the A/B pages still waiting on her pick are listed beside them. Her
 // answers go to the review server's POST /answers, as the review pages' own decide.js sends them; an area she answered stays
 // answered until a picture in it changes after her answer.
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PROGRESS_DIR, REVIEW_URL } from './lanes.mjs';
 
@@ -30,6 +31,30 @@ const ROLE = [
   ['after', /(^|[-_/])(after|now|built)(?=[-_/.]|$)/i],
   ['before', /(^|[-_/])(before|as-is|old)(?=[-_/.]|$)/i],
 ];
+/** A picture's live marks, from the mark script's sidecar (scripts/mark-changes.py, contract chip-marks/1): the image size
+ *  in pixels and each numbered box {x, y, w, h} in those pixels with its note, or null when there is no usable sidecar
+ *  (the card then shows the baked picture as before). A sidecar with no marks says "No visible change". */
+export function marksOf(file) {
+  let rec;
+  try {
+    rec = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+  const W = Number(rec?.image?.width ?? rec?.width), H = Number(rec?.image?.height ?? rec?.height);
+  if (!(W > 0 && H > 0) || !Array.isArray(rec?.marks)) return null;
+  const items = [];
+  for (const [i, m] of rec.marks.entries()) {
+    const b = Array.isArray(m?.box) ? m.box.map(Number) : [];
+    if (b.length !== 4 || !b.every(Number.isFinite)) continue;
+    const x = Math.max(0, Math.min(b[0], b[2])), y = Math.max(0, Math.min(b[1], b[3]));
+    const w = Math.min(W, Math.max(b[0], b[2])) - x, h = Math.min(H, Math.max(b[1], b[3])) - y;
+    if (w <= 0 || h <= 0) continue;
+    items.push({ n: Number(m.n) || i + 1, box: { x, y, w, h }, note: String(m.note ?? '').trim() || 'changed region', kind: m.kind ?? 'changed' });
+  }
+  return { image: { width: W, height: H }, items, line: items.length ? `${items.length} change${items.length === 1 ? '' : 's'} marked` : 'No visible change' };
+}
+
 /** A folder's name in her words: "needs-you" -> "Needs you", "status-marks" -> "Status marks". */
 export const plainName = (slug) => String(slug).replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
@@ -132,10 +157,25 @@ export function readArea(dir, slug, base) {
     } else if (IMG.test(f)) files.push({ path: f, mtime: st.mtimeMs });
   }
   const pics = files.map((f) => ({ ...pictureOf(f.path), mtime: f.mtime, src: `${base}${encodeURI(f.path)}` }));
-  // where an after has its marked twin, the card shows the marked one (every change outlined, 25 Nov), never both
+  // where an after has its marked twin, the card shows one of them, never both: the plain after with the live marks laid
+  // over it when the twin's sidecar holds them (25 Nov: pins she can hover, not text baked into the image), else the
+  // baked marked picture as before
   const twin = (p) => p.path.replace(IMG, '');
-  const markedOf = new Set(pics.filter((p) => p.marked).map((p) => twin(p).replace(/[-_]marked$/i, '')));
-  const afters = pics.filter((p) => p.role === 'after' && (p.marked || !markedOf.has(twin(p))));
+  const plainOf = (p) => twin(p).replace(/[-_]marked$/i, '');
+  const marksFor = new Map();
+  for (const p of pics.filter((q) => q.role === 'after')) {
+    const key = plainOf(p);
+    if (!marksFor.has(key)) marksFor.set(key, marksOf(join(dir, `${key}-marked.json`)));
+  }
+  const plainAfter = new Set(pics.filter((p) => p.role === 'after' && !p.marked).map(plainOf));
+  const markedOf = new Set(pics.filter((p) => p.marked).map(plainOf));
+  const afters = pics.filter((p) => {
+    if (p.role !== 'after') return false;
+    const key = plainOf(p);
+    const live = marksFor.get(key)?.items.length && plainAfter.has(key);
+    if (live) return !p.marked;
+    return p.marked || !markedOf.has(key);
+  });
   const shown = afters.length ? afters : pics.filter((p) => p.role === 'other');
   // one topic per thing she looks at, each with its widths; a before of the same topic and width sits behind it
   const topics = new Map();
@@ -143,7 +183,15 @@ export function readArea(dir, slug, base) {
     const t = topics.get(p.topic) ?? { topic: p.topic, views: [] };
     const before = pics.find((b) => b.role === 'before' && b.topic === p.topic && b.width === p.width) ?? pics.find((b) => b.role === 'before' && b.topic === p.topic) ?? null;
     // each picture's own time, so the card can say which version she is looking at (her app review, 24 Nov 15:20)
-    t.views.push({ width: p.width, src: p.src, at: new Date(p.mtime).toISOString(), before: before?.src ?? null, beforeAt: before ? new Date(before.mtime).toISOString() : null });
+    const view = { width: p.width, src: p.src, at: new Date(p.mtime).toISOString(), before: before?.src ?? null, beforeAt: before ? new Date(before.mtime).toISOString() : null };
+    const marks = p.role === 'after' ? marksFor.get(plainOf(p)) : null;
+    if (marks) {
+      const baked = pics.find((q) => q.marked && plainOf(q) === plainOf(p));
+      // baked: the picture already has the marks drawn in (written over the after with --replace, or no plain after kept)
+      view.marks = { ...marks, baked: !!p.marked };
+      if (baked && !p.marked) view.fallback = baked.src;
+    }
+    t.views.push(view);
     topics.set(p.topic, t);
   }
   for (const t of topics.values()) t.views.sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
@@ -161,6 +209,13 @@ export function readArea(dir, slug, base) {
   // what changed, in plain words: up to five "- " bullets from the folder's what-changed.md (24 Nov: "What changed: motion,
   // shape and space…" was file keywords, not what changed); without the file, the line below stands
   const bullets = readBullets(join(dir, 'what-changed.md'));
+  // a card that comes back after her Change says so (25 Nov: "it keeps showing me the same things over and over"): the
+  // builder's what-changed.md opens with "Round 2" (any heading marks allowed)
+  let round = 1;
+  try {
+    const first = readFileSync(join(dir, 'what-changed.md'), 'utf8').split('\n').find((l) => l.trim());
+    round = Number(first?.match(/^[#\s*_-]*round\s+(\d+)\b/i)?.[1]) || 1;
+  } catch {}
   const changedAt = files.length ? Math.max(...files.map((f) => f.mtime)) : null;
   return {
     id: `fixes-${slug}`,
@@ -170,6 +225,7 @@ export function readArea(dir, slug, base) {
     page: existsSync(page) ? `${base}index.html` : null,
     line: lede ?? (topics.size ? `What changed: ${[...topics.keys()].join(', ')}` : 'No pictures yet'),
     bullets,
+    round,
     topics: [...topics.values()],
     pictures: files.length,
     // what the page asks (ab | yesno | look), its options and the pick, so the card answers it in place
@@ -215,28 +271,157 @@ export function readPage(dir, rel, base, answers) {
   return { id: `page-${folder.replace(/\W+/g, '-').replace(/-$/, '')}`, title, url: new URL(`../${folder}${hash ? `#${hash}` : ''}`, base).href, img: img ? new URL(img, new URL(`../${folder}`, base)).href : null, questions: parts.length || 1, open: parts.length ? open : 1 };
 }
 
+// Routing, not answering (25 Nov): a folder holding ROUTED.txt was answered in chat and routed by the coordinator. It is
+// never an answer written in her name: the card leaves the queue and every count, and is listed apart as "Answered in chat".
+export const ROUTED_FILE = 'ROUTED.txt';
+export const ROUTED_LABEL = 'Answered in chat';
+// the plan pages whose routed lists name decisions already taken (coordinator, 25 Nov): file under screens, section id
+export const ROUTED_PAGES = [{ page: '2026-11-25-audit-plan/index.html', section: 'answers-1055' }];
+
+const isChange = (said) => !!said && (/change/i.test(String(said.answer ?? '')) || (!said.answer && !!said.note));
+const STOP = new Set(['a', 'an', 'the', 'and', 'of', 'on', 'in', 'into', 'to', 'for', 'with', 'your', 'my', 'it']);
+/** The words that name a decision, for matching names across folders, pages and answers: lower case, no stop words, no
+ *  plural s, no numbers. */
+export const nameWords = (text) =>
+  [...new Set(String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w && !STOP.has(w) && !/^\d+$/.test(w)).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)))].sort().join(' ');
+/** A folder's stem: the decision it asks about, without the round words builders add (sessions-1520, foundations-redo,
+ *  sessions-calmer, connectors-2). */
+export const slugStem = (slug) => {
+  let s = String(slug).toLowerCase();
+  for (let prev = ''; prev !== s; ) (prev = s), (s = s.replace(/[-_](\d+|v\d+|redo|again|refined|calmer|built|new|round-?\d+)$/, ''));
+  return s;
+};
+/** The decisions a plan page's routed list names: each item of its rows marked "routed", as name words. */
+export function routedOnPage(html, section) {
+  const m = String(html ?? '').match(new RegExp(`<section[^>]*id="${section}"[^>]*>([\\s\\S]*?)</section>`));
+  if (!m) return [];
+  const out = [];
+  for (const li of m[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)) {
+    if (!/<span class="eff">\s*routed\s*<\/span>/i.test(li[1])) continue;
+    const text = textOfHtml(li[1].replace(/<span class="eff">[\s\S]*?<\/span>/g, '')).replace(/^[^:]*:\s*/, '').replace(/\([^)]*\)/g, '');
+    for (const item of text.split(/,\s*|\s+and\s+/)) if (nameWords(item)) out.push({ name: item.trim(), words: nameWords(item) });
+  }
+  return out;
+}
+const hashOf = (file) => {
+  try {
+    return createHash('sha1').update(readFileSync(file)).digest('hex');
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * What is wrong with the queue (25 Nov, "it keeps showing me the same things over and over"), by folder: two open cards for
+ * the same decision (same question, or the same folder stem), an open card for a decision she already answered or that
+ * was routed (a ROUTED.txt folder, a plan page's routed list), and a round 2 whose picture is the same as round 1.
+ */
+export function queueProblems({ open = [], decided = [], routedNames = [], sameAsLastRound = [] }) {
+  const out = [];
+  const q = (a) => nameWords(a.choice?.question ?? '') || null;
+  for (let i = 0; i < open.length; i++)
+    for (let j = i + 1; j < open.length; j++) {
+      const a = open[i], b = open[j];
+      if (slugStem(a.slug) === slugStem(b.slug)) out.push({ slug: b.slug, kind: 'duplicate', why: `asks the same as ${a.slug} (same folder stem ${slugStem(a.slug)})` });
+      else if (q(a) && q(a) === q(b)) out.push({ slug: b.slug, kind: 'duplicate', why: `asks the same question as ${a.slug}` });
+    }
+  for (const a of open) {
+    const d = decided.find((x) => x.slug !== a.slug && (slugStem(x.slug) === slugStem(a.slug) || (x.question && q(a) && nameWords(x.question) === q(a))));
+    if (d) out.push({ slug: a.slug, kind: 'decided', why: `${d.how === 'routed' ? 'routed' : 'answered'} already as ${d.slug}` });
+    const r = routedNames.find((n) => n.words === nameWords(plainName(a.slug)) || n.words === nameWords(plainName(slugStem(a.slug))));
+    if (r) out.push({ slug: a.slug, kind: 'decided', why: `routed already on the plan page ("${r.name}")` });
+  }
+  for (const a of sameAsLastRound) out.push({ slug: a.slug, kind: 'same-picture', why: `round ${a.round} shows the same picture as the round she asked to change` });
+  return out;
+}
+
 /** GET /needs/reviews: the review-fix areas and the waiting A/B pages, read now. */
-export function reviewsWaiting({ screens = SCREENS_DIR, review = REVIEW_URL, now = Date.now() } = {}) {
+export function reviewsWaiting({ screens = SCREENS_DIR, review = REVIEW_URL, now = Date.now(), remember = true } = {}) {
   let answers = [];
   try {
     answers = JSON.parse(readFileSync(join(screens, 'progress', 'answers.json'), 'utf8'));
   } catch {}
+  // the pictures she asked to change, by folder, so a round 2 can be told apart from the same picture shown again
+  const roundsFile = join(screens, 'progress', 'rounds.json');
+  let rounds = {};
+  try {
+    rounds = JSON.parse(readFileSync(roundsFile, 'utf8'));
+  } catch {}
+  let roundsChanged = false;
   const fixesDir = join(screens, FIXES_DIR);
   const areas = [];
+  const routed = [];
+  const decided = [];
+  const sameAsLastRound = [];
   if (existsSync(fixesDir)) {
     for (const slug of readdirSync(fixesDir).sort()) {
       const dir = join(fixesDir, slug);
       if (!statSync(dir).isDirectory() || WITHDRAWN.has(slug)) continue;
       const base = new URL(`../${FIXES_DIR}/${slug}/`, review).href;
+      if (existsSync(join(dir, ROUTED_FILE))) {
+        let text = '';
+        try {
+          text = readFileSync(join(dir, ROUTED_FILE), 'utf8').trim().split('\n')[0];
+        } catch {}
+        routed.push({ id: `fixes-${slug}`, slug, title: plainName(slug), label: ROUTED_LABEL, text });
+        decided.push({ slug, how: 'routed' });
+        continue;
+      }
       const area = readArea(dir, slug, base);
       if (!area.pictures) continue;
       // her answer on the card's own page, else (answers-from) any answer sent from the fuller page it summarises
       const said = lastAnswer(answers, new URL(base).pathname) ?? (area.answersFrom ? lastAnswer(answers, area.answersFrom) : null);
       // answered stays answered until a picture changes after her answer
       const stale = said?.sent && area.changedAt && Date.parse(area.changedAt) > Date.parse(said.sent);
-      areas.push({ ...area, answered: said && !stale ? said : null, changedSinceAnswer: !!stale });
+      const afterFiles = area.topics.flatMap((t) => t.views.map((v) => join(dir, decodeURI(v.src.slice(base.length)))));
+      if (said && !stale) {
+        decided.push({ slug, how: 'answered', question: area.choice?.question ?? null });
+        // round 1 as she saw it when she asked for a change
+        if (isChange(said) && rounds[slug]?.sent !== said.sent) {
+          rounds[slug] = { sent: said.sent, hashes: afterFiles.map(hashOf).filter(Boolean) };
+          roundsChanged = true;
+        }
+        areas.push({ ...area, answered: said, changedSinceAnswer: false });
+        continue;
+      }
+      const back = (stale && isChange(said)) || area.round >= 2;
+      if (back) {
+        area.round = Math.max(2, area.round);
+        area.line = said?.note ? `Round ${area.round}, after your note: ${said.note}` : `Round ${area.round}, after your Change`;
+        area.lastNote = said?.note ?? null;
+        const before = rounds[slug]?.hashes ?? [];
+        const nowHashes = afterFiles.map(hashOf).filter(Boolean);
+        if (before.length && nowHashes.length && nowHashes.every((h) => before.includes(h))) {
+          sameAsLastRound.push({ slug, round: area.round });
+          continue;
+        }
+      }
+      areas.push({ ...area, answered: null, changedSinceAnswer: !!stale });
     }
   }
+  // folders moved out of the queue with a ROUTED.txt (screens/<date>-routed/<slug>/) still count as decided
+  for (const top of existsSync(screens) ? readdirSync(screens) : []) {
+    if (top === FIXES_DIR || !/routed/i.test(top)) continue;
+    let subs = [];
+    try {
+      subs = readdirSync(join(screens, top));
+    } catch {}
+    for (const slug of subs) if (existsSync(join(screens, top, slug, ROUTED_FILE))) decided.push({ slug, how: 'routed' });
+  }
+  const routedNames = ROUTED_PAGES.flatMap(({ page, section }) => {
+    try {
+      return routedOnPage(readFileSync(join(screens, page), 'utf8'), section);
+    } catch {
+      return [];
+    }
+  });
+  if (remember && roundsChanged) {
+    try {
+      writeFileSync(roundsFile, JSON.stringify(rounds, null, 1));
+    } catch {}
+  }
+  const open = areas.filter((a) => !a.answered);
+  const problems = queueProblems({ open, decided, routedNames, sameAsLastRound });
   const pages = WAITING_PAGES.map((rel) => readPage(screens, rel, review, answers)).filter(Boolean);
-  return { areas, pages, reached: existsSync(fixesDir), at: new Date(now).toISOString() };
+  return { areas, pages, routed, problems, reached: existsSync(fixesDir), at: new Date(now).toISOString() };
 }

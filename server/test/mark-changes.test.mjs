@@ -40,6 +40,11 @@ test('a box drawn in is outlined where it is, with its note', () => {
   assert.equal(s.marks.length, 1);
   assert.deepEqual(s.marks[0].box, [160, 90, 200, 120]);
   assert.equal(s.marks[0].note, 'new blue button');
+  // the live-marks contract the Needs you card reads
+  assert.equal(s.contract, 'chip-marks/1');
+  assert.deepEqual(s.image, { width: 240, height: 160 });
+  assert.equal(s.marks[0].n, 1);
+  assert.equal(s.picture, 'box-marked.png');
   assert.ok(existsSync(join(dir, 'box-marked.png')));
 });
 

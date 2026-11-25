@@ -3,14 +3,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 process.env.BELLA_DIR ??= join(process.env.HOME, 'DEV', 'bella-parts');
 const { areaOfFiles } = await import('../lib/progress-live.mjs');
 const { prArea } = await import('../lib/lanes.mjs');
-const { readBullets, pictureOf, plainName, readArea, readPage, reviewsWaiting, FIXES_DIR } = await import('../lib/review-fixes.mjs');
+const { readBullets, pictureOf, plainName, readArea, readPage, reviewsWaiting, FIXES_DIR, marksOf, queueProblems, routedOnPage, slugStem, nameWords } = await import('../lib/review-fixes.mjs');
 const { boardModel, decisionOf, needsOrder, tableStatus, tableArea } = await import('../../app/src/pages/workModel.js');
 const { appOrigins, onlyChip } = await import('../lib/origin.mjs');
 
@@ -245,4 +245,87 @@ test('a card that summarises a fuller page (meta answers-from) is answered once 
   writeFileSync(join(root, 'progress', 'answers.json'), JSON.stringify([{ sent, answers: { url: '/screens/2026-11-25-mobile-patterns/index.html', cards: [{ title: 'Which places get a tab', answer: 'A · Work, Needs you' }] } }]));
   a = reviewsWaiting({ screens: root, review: REVIEW }).areas.find((x) => x.slug === 'phone-views-research');
   assert.equal(a.answered.answer, 'A · Work, Needs you');
+});
+
+// Live marks (25 Nov): the mark script's sidecar is the contract; the card lays its boxes over the plain after as pins
+const sidecar = (marks, extra = {}) => JSON.stringify({ contract: 'chip-marks/1', image: { width: 1440, height: 900 }, marks, line: 'x', ...extra });
+test('a sidecar becomes live marks: boxes in image pixels with their notes, the plain after shown, the baked one kept as fallback', async () => {
+  const root = screens();
+  const dir = join(root, FIXES_DIR, 'needs-you');
+  writeFileSync(join(dir, 'after-board-1440-marked.png'), 'x');
+  writeFileSync(join(dir, 'after-board-1440-marked.json'), sidecar([{ n: 1, box: [100, 50, 300, 90], note: 'zoom tools moved top right', kind: 'changed' }, { n: 2, box: [1400, 880, 1500, 950], note: 'footer', kind: 'added' }]));
+  const a = readArea(dir, 'needs-you', `${REVIEW}../${FIXES_DIR}/needs-you/`);
+  const v = a.topics.find((t) => t.topic === 'board').views[0];
+  assert.match(v.src, /after-board-1440\.png$/, 'the plain after, so the marks are not drawn twice');
+  assert.match(v.fallback, /after-board-1440-marked\.png$/);
+  assert.deepEqual(v.marks.image, { width: 1440, height: 900 });
+  assert.deepEqual(v.marks.items[0], { n: 1, box: { x: 100, y: 50, w: 200, h: 40 }, note: 'zoom tools moved top right', kind: 'changed' });
+  assert.deepEqual(v.marks.items[1].box, { x: 1400, y: 880, w: 40, h: 20 }, 'a box past the edge is cut to the image');
+  assert.equal(v.marks.baked, false);
+});
+
+test('no sidecar, or a broken one: the baked picture shows as today; an empty sidecar says No visible change', async () => {
+  const root = screens();
+  const dir = join(root, FIXES_DIR, 'needs-you');
+  writeFileSync(join(dir, 'after-board-1440-marked.png'), 'x');
+  writeFileSync(join(dir, 'after-board-1440-marked.json'), '{not json');
+  const v = readArea(dir, 'needs-you', `${REVIEW}../${FIXES_DIR}/needs-you/`).topics.find((t) => t.topic === 'board').views[0];
+  assert.match(v.src, /-marked\.png$/);
+  assert.equal(v.marks, undefined);
+  writeFileSync(join(dir, 'm.json'), sidecar([]));
+  assert.equal(marksOf(join(dir, 'm.json')).line, 'No visible change');
+  assert.equal(marksOf(join(dir, 'missing.json')), null);
+});
+
+test('a folder with ROUTED.txt is answered in chat: out of the queue and every count, listed apart, never an answer in her name', async () => {
+  const root = screens();
+  writeFileSync(join(root, FIXES_DIR, 'needs-you', 'ROUTED.txt'), 'Answered in chat, 25 Nov. Routed by the coordinator.\n');
+  const r = reviewsWaiting({ screens: root, review: REVIEW, remember: false });
+  assert.equal(r.areas.length, 0);
+  assert.deepEqual(r.routed.map((x) => [x.slug, x.label]), [['needs-you', 'Answered in chat']]);
+  assert.equal(JSON.parse(readFileSync(join(root, 'progress', 'answers.json'), 'utf8')).length, 0);
+});
+
+test('a card back after her Change says Round 2 with her note, and fails when its picture is the one she asked to change', async () => {
+  const root = screens();
+  const dir = join(root, FIXES_DIR, 'needs-you');
+  const sent = new Date(Date.now() - 60_000);
+  for (const f of ['before-board-1440.png', 'after-board-1440.png', 'after-board-320.png', 'quality-before-1440.png', 'quality-after-1440.png']) utimesSync(join(dir, f), new Date(sent - 60_000), new Date(sent - 60_000));
+  writeFileSync(join(root, 'progress', 'answers.json'), JSON.stringify([{ sent: sent.toISOString(), answers: { url: `/screens/${FIXES_DIR}/needs-you/`, cards: [{ title: 'Needs you', answer: 'Change', note: 'tools cut at 320' }] } }]));
+  // round 1, as she saw it: remembered
+  assert.equal(reviewsWaiting({ screens: root, review: REVIEW }).areas[0].answered.answer, 'Change');
+  // the same bytes written again later: not a round 2, a problem
+  const later = new Date(Date.now() + 1000);
+  utimesSync(join(dir, 'after-board-1440.png'), later, later);
+  let r = reviewsWaiting({ screens: root, review: REVIEW });
+  assert.equal(r.areas.length, 0);
+  assert.deepEqual(r.problems.map((p) => [p.slug, p.kind]), [['needs-you', 'same-picture']]);
+  // a new picture: Round 2, her note first
+  writeFileSync(join(dir, 'after-board-1440.png'), 'y');
+  utimesSync(join(dir, 'after-board-1440.png'), later, later);
+  r = reviewsWaiting({ screens: root, review: REVIEW });
+  assert.equal(r.areas[0].round, 2);
+  assert.equal(r.areas[0].line, 'Round 2, after your note: tools cut at 320');
+  assert.deepEqual(r.problems, []);
+});
+
+test('what-changed.md opening "Round 2" marks the card as round 2', async () => {
+  const root = screens();
+  writeFileSync(join(root, FIXES_DIR, 'needs-you', 'what-changed.md'), '- Round 2, after your note: bigger\n- tools stay\n');
+  assert.equal(readArea(join(root, FIXES_DIR, 'needs-you'), 'needs-you', REVIEW).round, 2);
+});
+
+test('the queue check: no two open cards for one decision, none for a decision answered or routed', async () => {
+  assert.equal(slugStem('sessions-calmer'), 'sessions');
+  assert.equal(slugStem('connectors-2'), 'connectors');
+  assert.equal(slugStem('foundations-redo'), 'foundations');
+  const open = [{ slug: 'sessions' }, { slug: 'sessions-1520' }, { slug: 'a', choice: { question: 'Which B?' } }, { slug: 'b', choice: { question: 'Which B' } }, { slug: 'drift-2' }];
+  const p = queueProblems({ open, decided: [{ slug: 'drift', how: 'answered' }], routedNames: [] });
+  assert.deepEqual(p.map((x) => [x.slug, x.kind]), [['sessions-1520', 'duplicate'], ['b', 'duplicate'], ['drift-2', 'decided']]);
+  const html = '<section class="lead" id="answers-1055"><ul><li><span><mark>Accepted (2)</mark>: Connectors, part list in the side menu and Not again</span><span class="eff">routed</span></li><li><span>Change: Sessions</span><span class="eff">running</span></li></ul></section>';
+  const names = routedOnPage(html, 'answers-1055');
+  assert.deepEqual(names.map((n) => n.name), ['Connectors', 'part list in the side menu', 'Not again']);
+  const q = queueProblems({ open: [{ slug: 'part-list-in-the-side-menu' }, { slug: 'sessions' }], routedNames: names });
+  assert.deepEqual(q.map((x) => x.slug), ['part-list-in-the-side-menu']);
+  assert.equal(nameWords('Bottom toolbar specs'), nameWords('bottom-toolbar-spec'));
 });

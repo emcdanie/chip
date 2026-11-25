@@ -608,9 +608,16 @@ app.post('/review/:check/keep', (req, res) => {
 // Work's Agent, Gate and Ready lanes beyond CHIP's runs: open PRs by their CI, sessions at work (read only)
 app.get('/work/lanes', async (_req, res) => res.json(await workLanes()));
 // what waits on her look, read live from the review folders (24 Nov: everything waiting for her look is in Needs you)
+// the queue check runs on every load (25 Nov: "it keeps showing me the same things over and over"): duplicates, decided or
+// routed decisions and a round 2 with round 1's picture are printed by folder, once per change of the list
+let queueSaid = '';
 app.get('/needs/reviews', (_req, res) => {
   try {
-    res.json(reviewsWaiting());
+    const r = reviewsWaiting();
+    const said = r.problems.map((p) => `${p.slug}: ${p.why}`).join('\n');
+    if (said && said !== queueSaid) console.warn(`Needs you queue: ${r.problems.length} card(s) should not be shown\n${said}`);
+    queueSaid = said;
+    res.json(r);
   } catch (e) {
     errorOut(res, e);
   }
