@@ -30,7 +30,7 @@ const measure = () => {
     const r = e.getBoundingClientRect();
     return r.width && r.height ? { l: r.left, r: r.right, t: r.top, b: r.bottom } : null;
   };
-  const head = document.querySelector('.chip-screen__head');
+  const head = document.querySelector('[data-screen-part="head"]');
   const found = {
     menu: head?.querySelector('button[aria-label="Hide menu"], button[aria-label="Show menu"]'),
     search: document.querySelector('.chip-screen__menu [role=search] input'),

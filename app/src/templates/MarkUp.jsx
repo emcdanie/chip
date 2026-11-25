@@ -175,7 +175,7 @@ export default function MarkUp({ markup }) {
       }
       if (String(window.getSelection?.() ?? '').trim()) return; // she is selecting words
       // the menu, tabs and header (outside the page's content) keep their jobs; in the content Shift+click uses a control
-      if (!t.closest?.('.chip-screen__content')) return;
+      if (!t.closest?.('[data-screen-part="content"]')) return;
       if (e.shiftKey && t.closest?.(CONTROL)) return;
       e.preventDefault();
       e.stopPropagation();

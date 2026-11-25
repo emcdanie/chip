@@ -154,7 +154,7 @@ const measure = () => {
         // the box the card sits in: the card that holds it, else the page's content area (its padding left out)
         let host = null;
         for (let p = c.parentElement; p; p = p.parentElement) if (cards.includes(p)) { host = p; break; }
-        host = host ?? c.closest('.chip-screen__content');
+        host = host ?? c.closest('[data-screen-part="content"]');
         if (!host) return null;
         const hr = host.getBoundingClientRect();
         const hs = getComputedStyle(host);
@@ -170,7 +170,7 @@ const measure = () => {
    anything inside it. Lanes, cards and lists that scroll inside a card by design are not pages. */
 const endGaps = () => {
   const out = [];
-  const els = [...document.querySelectorAll('.chip-screen__content, .chip-flow--scroll')];
+  const els = [...document.querySelectorAll('[data-screen-part="content"], .chip-flow--scroll')];
   for (const sc of els) {
     const cs = getComputedStyle(sc);
     if (!/(auto|scroll)/.test(cs.overflowY) || sc.scrollHeight <= sc.clientHeight + 1) continue;

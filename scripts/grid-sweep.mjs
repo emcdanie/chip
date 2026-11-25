@@ -3,7 +3,7 @@
 // Runs beside clip-sweep.mjs before every report.
 //
 // Per page, width and theme it takes the content grid (12 columns, the
-// --layout-gutter between them, inside .chip-screen__content's padding) and
+// --layout-gutter between them, inside [data-screen-part="content"]'s padding) and
 // every outermost block (BELLA cards, lanes, rows, headers, headings). A block
 // misses when its left edge, or its right edge (not for text), is more than
 // 1px from a column edge. Controls on the right of a control bar are exempt on
@@ -35,7 +35,7 @@ const { chromium } = createRequire(join(bellaDir(), 'package.json'))('playwright
 
 // runs in the page: the grid and every outer block against it
 function grid(BLOCKS) {
-  const m = document.querySelector('.chip-screen__content') || document.querySelector('main');
+  const m = document.querySelector('[data-screen-part="content"]') || document.querySelector('main');
   const ms = getComputedStyle(m);
   const mr = m.getBoundingClientRect();
   const L = mr.left + parseFloat(ms.paddingLeft);

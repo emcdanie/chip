@@ -1,37 +1,17 @@
-/* CHIP / Screen grid (Figma CHIP Dashboard 601:112027). The template's only
- * CSS: where the published BELLA parts sit, never how they look. Token values
- * only; no part is restyled here (scripts/on-system-guard.mjs).
- *
- * Side menu (SideMenu, her nav C pick, 22 Nov, the Find field at its top) | main column: the page's one
- * row (menu button, breadcrumb, actions) and its tabs on the surface, no top bar above them (her mark-up,
- * 23 Nov), and the content on the page ground, with the BELLA container padding (16 on a phone, 32 from 800px) and
- * the 24 gutter. The side menu stays in view while the content scrolls.
- *
- * Below 1024px the side menu steps out so nothing scrolls sideways; the top
- * row's menu button opens it as a Drawer (a bottom sheet on a phone). */
+/* CHIP / Screen (Figma CHIP Dashboard 601:112027). The frame itself (menu column, top row, tabs, the scrolling
+ * content on the 12-column page grid, the step-out below 1024) is BELLA's Screen template (25 Nov: moved into the
+ * library so other products can use it). What stays here is CHIP's own: what sits in the menu column (the menu body,
+ * the logotype, the rail and its list), Flow, the board, the page grid's span classes, the search results, the boot
+ * screen, toasts and the glide. Token values only; no part is restyled here (scripts/on-system-guard.mjs). */
 
-.chip-screen {
-  display: grid;
-  /* the side menu sets its own width (SideMenu, 232); the main column takes the rest */
-  grid-template-columns: auto minmax(0, 1fr);
-  /* the window never scrolls as a whole page (READ FIRST, 22 Nov): the shell is the window's height and
-     only the content (and the lists and panes inside it) scrolls, so the header, tabs and page actions
-     stay where they are */
-  block-size: 100dvh;
-  background: var(--color-background-default);
-  /* The shell sets its own reading face and ink, so it looks the same in
-     the app and in Storybook (the ⌘ K hint fell back to Times there). */
-  color: var(--color-content-default);
-  font-family: var(--typography-body-default-font-family);
-}
-
-/* the side menu keeps the window's height while the content scrolls */
+/* what CHIP puts in the Screen's menu column: the column's whole height (the column keeps the window's height while
+   the content scrolls); the client list opens from it */
 .chip-screen__menu {
   position: relative;
-  z-index: 1;
   display: flex;
   flex-direction: column;
-  block-size: 100dvh;
+  flex: 1 1 auto;
+  min-block-size: 0;
 }
 /* System › Components (B, 24 Nov): the icon rail, then the parts list in its own column, as wide as the side menu, with
    the menu's surface and its visible line on the right; the list scrolls on its own */
@@ -88,78 +68,8 @@
 .chip-screen__menu-body { flex: 1 1 0; min-block-size: 0; }
 .chip-screen__menu > .chip-pop__menu { inset-block-start: var(--h-control); inset-inline-start: var(--spacing-12); }
 
-.chip-screen__main {
-  display: flex;
-  flex-direction: column;
-  min-inline-size: 0;
-  min-block-size: 0;
-}
-
-.chip-screen__page {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-block-size: 0;
-  /* the header is one 56 row; no air above it (23 Nov, page chrome is small) */
-  background: var(--color-background-surface);
-}
-
-.chip-screen__head {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding-inline: var(--layout-container-pad);
-  /* 8 of room above the page's top row (Elleta, 24 Nov morning: it sat too close to the top of the page) */
-  padding-block-start: var(--spacing-8);
-}
-/* and 4 under it, so the row ends where the side menu's BELLA row ends (68) and the two read as one band */
-.chip-screen__head > .chip-flow:first-child { padding-block-end: var(--spacing-4); }
-
-.chip-screen__menu { order: -1; }
-
-.chip-screen--collapsed { grid-template-columns: minmax(0, 1fr); }
-
-.chip-screen__tabs {
-  /* the tabs' own line runs the whole width of the page column and meets the frame at both edges: the part's root
-     reaches out over the header's side padding and takes it back as its own (Elleta, 23 Nov: "broken lines") */
-  margin-inline: calc(-1 * var(--layout-container-pad));
-  padding-inline: var(--layout-container-pad);
-  max-inline-size: none;
-}
-
-.chip-screen__head--plain {
-  /* a page with no tabs: no line under the row (her mark-up, 23 Nov, mark 4): the surface row meeting the warm
-     page ground is the edge, so the frame stays quiet */
-  padding-block-end: 0;
-}
-
-.chip-screen__content {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: var(--layout-gutter);
-  align-content: start;
-  flex: 1;
-  min-block-size: 0;
-  /* the page's own scroll: everything under the tabs; positioned, so parts' absolute bits (screen-reader
-     labels, progress targets) stay inside it and never stretch the window */
-  position: relative;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  /* a control focused by keyboard scrolls in with room for its whole focus ring (4 wide, 4 out) */
-  scroll-padding-block: var(--spacing-12);
-  padding: var(--layout-gutter) var(--layout-container-pad);
-  /* 64 of room after the last content, so scrolling can bring it clear of the window's foot (Elleta, 22 Nov: "the
-     padding at the bottom of the page need to be bigger for scrolling"); the cards' own 24 gap is a different thing */
-  padding-block-end: var(--spacing-64);
-  background: var(--color-background-default);
-}
-/* the Work board fills the window to its foot and does not scroll as a page */
-.chip-screen__content:has(> .chip-board) { padding-block-end: var(--layout-gutter); }
-/* ...unless the board is at its minimum height and the page scrolls: then the page's 64 of end room applies (22 Nov rule) */
-.chip-screen__content[data-board-tight]:has(> .chip-board) { padding-block-end: calc(var(--spacing-64) + var(--layout-gutter)); } /* the lanes' own shadow room hangs one gutter below them, so a full 64 shows below the lane */
-
-:is(.chip-screen__content, .chip-tabpanel) > * {
+/* a tab panel inside a page (Components' studio views) keeps the page grid: each block takes the full row */
+.chip-tabpanel > * {
   grid-column: 1 / -1;
 }
 
@@ -233,7 +143,7 @@
    approved: "ok i approve"): 3 columns each where the content is 1000 or
    wider (all four in view at 1440), 6 below that (two in view at 1100, the
    board scrolls by two, 1024 included), 12 under 500 (one lane, the phone). The width is the
-   board's layout, not the lane part's: 100cqi is the chip-content grid's
+   board's layout, not the lane part's: 100cqi is the screen-content grid's
    width, and the board's gap is the grid's gutter, so every lane edge sits on
    a column edge. The board selector outranks the lane part's min-inline-size: 0. */
 .chip-board > .chip-flow--board > * {
@@ -246,14 +156,14 @@
      and the lane never cuts its cards' shadows (audit 3, way A) */
   position: relative;
 }
-@container chip-content (width >= 1000px) {
+@container screen-content (width >= 1000px) {
   /* 3 columns */
   .chip-board > .chip-flow--board > * {
     flex-basis: calc((100cqi - 11 * var(--layout-gutter)) / 4 + 2 * var(--layout-gutter));
     min-inline-size: calc((100cqi - 11 * var(--layout-gutter)) / 4 + 2 * var(--layout-gutter));
   }
 }
-@container chip-content (width < 500px) {
+@container screen-content (width < 500px) {
   /* 12 columns: the whole grid, where 6 would be under 240 (a phone) */
   .chip-board > .chip-flow--board > * {
     flex-basis: 100cqi;
@@ -382,60 +292,54 @@
    Third-width groups: three across from 1000, two across from 640, one below.
    Halves (span 6): side by side from 640. History's 5 / 7: side by side from
    800, so its steps keep room. */
-.chip-screen__content { container: chip-content / inline-size; }
 /* a tab's panel (Tabs' aria-controls lands on it) that leaves the page grid as it is */
 .chip-tabpanel { display: contents; }
 
-:is(.chip-screen__content, .chip-tabpanel) > .chip-span-8 { grid-column: span 8; }
-:is(.chip-screen__content, .chip-tabpanel) > .chip-span-7 { grid-column: span 7; }
-:is(.chip-screen__content, .chip-tabpanel) > .chip-span-6 { grid-column: span 6; }
-:is(.chip-screen__content, .chip-tabpanel) > .chip-span-5 { grid-column: span 5; }
-:is(.chip-screen__content, .chip-tabpanel) > .chip-span-4 { grid-column: span 4; }
+:is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-8 { grid-column: span 8; }
+:is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-7 { grid-column: span 7; }
+:is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-6 { grid-column: span 6; }
+:is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-5 { grid-column: span 5; }
+:is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-4 { grid-column: span 4; }
 /* a main card with a side column (Components' History | Ask and Checks, Figma 690:491763): 7 / 5 */
-:is(.chip-screen__content, .chip-tabpanel) > .chip-span-8:has(+ .chip-span-4) { grid-column: span 7; }
-:is(.chip-screen__content, .chip-tabpanel) > .chip-span-8 + .chip-span-4 { grid-column: span 5; }
+:is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-8:has(+ .chip-span-4) { grid-column: span 7; }
+:is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-8 + .chip-span-4 { grid-column: span 5; }
 
-@container chip-content (width < 1000px) {
+@container screen-content (width < 1000px) {
   .chip-flow--bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chip-flow--bento > :first-child { grid-row: auto; grid-column: 1 / -1; }
   /* a third-width card beside a card grid (Health: System health | the five figures) shares the row's width, one above the other */
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-4:has(+ .chip-span-8),
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-4 + .chip-span-8 { grid-column: 1 / -1; }
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-4 { grid-column: span 6; }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-4:has(+ .chip-span-8),
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-4 + .chip-span-8 { grid-column: 1 / -1; }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-4 { grid-column: span 6; }
   /* History's list and record share the row in halves, so the list's titles never break mid-word (1100: "Component s") */
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-5,
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-7,
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-5,
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-7,
   .chip-flow--fit > .chip-span-5,
   .chip-flow--fit > .chip-span-7 { grid-column: span 6; }
   /* the third of three third-width groups takes the row and lays its cards side by side */
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-4 + .chip-span-4 + .chip-span-4:not(:has(+ .chip-span-4)) { grid-column: 1 / -1; flex-direction: row; }
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-4 + .chip-span-4 + .chip-span-4:not(:has(+ .chip-span-4)) > * { flex: 1 1 0; min-inline-size: 0; }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-4 + .chip-span-4 + .chip-span-4:not(:has(+ .chip-span-4)) { grid-column: 1 / -1; flex-direction: row; }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-4 + .chip-span-4 + .chip-span-4:not(:has(+ .chip-span-4)) > * { flex: 1 1 0; min-inline-size: 0; }
 }
 
-@container chip-content (width < 800px) {
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-8:not(:has(+ .chip-span-4)) { grid-column: 1 / -1; }
+@container screen-content (width < 800px) {
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-8:not(:has(+ .chip-span-4)) { grid-column: 1 / -1; }
   /* a main card and its side column share the row in halves, so the side column's rows keep their words and › on one line (21 Nov: Components' Checks was 213 wide at 800) */
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-8:has(+ .chip-span-4),
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-8 + .chip-span-4 { grid-column: span 6; }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-8:has(+ .chip-span-4),
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-8 + .chip-span-4 { grid-column: span 6; }
 }
 
-@container chip-content (width < 640px) {
+@container screen-content (width < 640px) {
   .chip-flow--cards, .chip-flow--bento { grid-template-columns: minmax(0, 1fr); }
   /* the main card and its side column stack only on phones (coordinator, 20 Nov: the bento from 1100 up) */
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-8:has(+ .chip-span-4),
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-8 + .chip-span-4 { grid-column: 1 / -1; }
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-6,
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-4 { grid-column: 1 / -1; }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-8:has(+ .chip-span-4),
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-8 + .chip-span-4 { grid-column: 1 / -1; }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-6,
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-4 { grid-column: 1 / -1; }
   /* History's list and record (5 / 7) stay side by side down to a phone, so the record you pick opens beside it at 1100 (audit 9) */
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-7,
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-5 { grid-column: 1 / -1; }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-7,
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-5 { grid-column: 1 / -1; }
   /* as specific as the row rule above, or it loses and a phone gets two 160 wide cards side by side (21 Nov: Health scrolled 18 sideways at 375) */
-  :is(.chip-screen__content, .chip-tabpanel) > .chip-span-4 + .chip-span-4 + .chip-span-4:not(:has(+ .chip-span-4)) { flex-direction: column; }
-}
-
-@media (width < 1024px) {
-  /* the side menu steps out behind the top bar's Menu button (Screen.jsx) */
-  .chip-screen { grid-template-columns: minmax(0, 1fr); }
+  :is([data-screen-part="content"], [data-screen-part="panel"], .chip-tabpanel) > .chip-span-4 + .chip-span-4 + .chip-span-4:not(:has(+ .chip-span-4)) { flex-direction: column; }
 }
 
 /* Toasts (Toasts.jsx), centred (her rule, 25 Nov), stacked 8 apart. 768 and wider: top centre, under the page's top
@@ -565,10 +469,10 @@
   min-inline-size: 0;
   scroll-snap-align: start;
 }
-@container chip-content (width >= 1000px) {
+@container screen-content (width >= 1000px) {
   .chip-flow.chip-flow--strip { grid-auto-columns: calc((100cqi - 11 * var(--layout-gutter)) / 4 + 2 * var(--layout-gutter)); }
 }
-@container chip-content (width < 500px) {
+@container screen-content (width < 500px) {
   .chip-flow.chip-flow--strip { grid-auto-columns: calc((100cqi - 11 * var(--layout-gutter)) / 12 * 10 + 9 * var(--layout-gutter)); }
 }
 
@@ -576,8 +480,8 @@
    named for the browser's view transition, and only then. The column slides out to the left in 200ms or in from the
    left in 250ms; the rest slides across to its new place in 250ms; all on the standard ease. The rest keeps its own
    size while it moves (never stretched), so its words don't warp on the way. Reduced motion never gets here. */
-.chip-gliding-menu .chip-screen__menu { view-transition-name: chip-menu; }
-.chip-gliding-menu .chip-screen__main { view-transition-name: chip-main; }
+.chip-gliding-menu [data-screen-part="menu"] { view-transition-name: chip-menu; }
+.chip-gliding-menu [data-screen-part="main"] { view-transition-name: chip-main; }
 ::view-transition-group(*) {
   animation-duration: var(--motion-duration-250);
   animation-timing-function: var(--motion-easing-standard);

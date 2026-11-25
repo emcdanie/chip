@@ -20,8 +20,8 @@ export default function Toasts({ children }) {
     // 16 from the top row or the foot: BELLA's spacing token, read back as pixels for the measured placement
     const gap = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-16')) || 0;
     const place = () => {
-      const main = document.querySelector('.chip-screen__main')?.getBoundingClientRect();
-      const row = document.querySelector('.chip-screen__head > :first-child')?.getBoundingClientRect();
+      const main = document.querySelector('[data-screen-part="main"]')?.getBoundingClientRect();
+      const row = document.querySelector('[data-screen-part="head"] > :first-child')?.getBoundingClientRect();
       const drawer = [...document.querySelectorAll('dialog[open][data-bella-component="drawer"]')].pop();
       const d = drawer?.getBoundingClientRect();
       const vw = window.innerWidth;
@@ -55,7 +55,7 @@ export default function Toasts({ children }) {
     const mo = new MutationObserver(place);
     mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
     const ro = new ResizeObserver(place);
-    const mainEl = document.querySelector('.chip-screen__main');
+    const mainEl = document.querySelector('[data-screen-part="main"]');
     if (mainEl) ro.observe(mainEl);
     try {
       el.showPopover?.();

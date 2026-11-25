@@ -41,14 +41,14 @@ const scan = () => {
     const c = typeof e.className === 'string' ? e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
     return `${e.tagName.toLowerCase()}${c ? '.' + c : ''}`;
   };
-  const isPage = (e) => e.classList.contains('chip-screen__content');
+  const isPage = (e) => e.matches('[data-screen-part="content"]');
   [...document.querySelectorAll('*')].forEach((e) => {
     const s = getComputedStyle(e);
     const y = /(auto|scroll)/.test(s.overflowY);
     const oc = s.overscrollBehaviorY;
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height || s.visibility === 'hidden') return;
-    if (e.querySelector('.chip-screen__content')) return; // the app frame around the page
+    if (e.querySelector('[data-screen-part="content"]')) return; // the app frame around the page
     const scrolls = y && e.scrollHeight > e.clientHeight + 1;
     const contains = oc === 'contain' || oc === 'none';
     if (!scrolls && !(y && contains)) return;
@@ -57,7 +57,7 @@ const scan = () => {
     e.setAttribute('data-sc', String(out.length));
     let up = e.parentElement;
     while (up && !(/(auto|scroll)/.test(getComputedStyle(up).overflowY) && up.scrollHeight > up.clientHeight + 1)) up = up.parentElement;
-    const pageEl = e.closest('.chip-screen__content');
+    const pageEl = e.closest('[data-screen-part="content"]');
     out.push({
       i: out.length, pageRoom: pageEl ? pageEl.scrollHeight - pageEl.clientHeight : 0, name: name(e), page: isPage(e), modal, panel, scrolls, oc,
       h: Math.round(r.height), sh: e.scrollHeight,
@@ -115,7 +115,7 @@ const wheelTest = async (page, sc) => {
 /* (d) real wheel over the page's side gutter (x=8 of the content: no inner box under the pointer) until it stops, then End and PageDown from focus */
 const pageEnd = async (page, width) => {
   const r = await page.evaluate(() => {
-    const el = document.querySelector('.chip-screen__content');
+    const el = document.querySelector('[data-screen-part="content"]');
     if (!el) return null;
     el.scrollTop = 0;
     const b = el.getBoundingClientRect();
@@ -130,12 +130,12 @@ const pageEnd = async (page, width) => {
     }
     return { x, y: b.top + b.height / 2 };
   });
-  if (!r) return { ok: false, text: 'no .chip-screen__content' };
+  if (!r) return { ok: false, text: 'no [data-screen-part="content"]' };
   await page.mouse.move(r.x, r.y);
   for (let n = 0; n < 120; n++) { await page.mouse.wheel(0, 300); await page.waitForTimeout(8); }
   await page.waitForTimeout(250);
   const m = await page.evaluate(() => {
-    const el = document.querySelector('.chip-screen__content');
+    const el = document.querySelector('[data-screen-part="content"]');
     const foot = el.getBoundingClientRect().bottom;
     let last = 0;
     el.querySelectorAll('*').forEach((e) => {
@@ -154,14 +154,14 @@ const pageEnd = async (page, width) => {
   // keyboard: click the page's side gutter (focus goes into the page, nothing is pressed), then PageDown must move it and End must reach the end
   const kb = [];
   if (m.room > 4) {
-    await page.evaluate(() => { document.querySelector('.chip-screen__content').scrollTop = 0; });
+    await page.evaluate(() => { document.querySelector('[data-screen-part="content"]').scrollTop = 0; });
     await page.mouse.click(r.x, r.y);
     await page.keyboard.press('PageDown');
     await page.waitForTimeout(400);
-    const pd = await page.evaluate(() => document.querySelector('.chip-screen__content').scrollTop);
+    const pd = await page.evaluate(() => document.querySelector('[data-screen-part="content"]').scrollTop);
     await page.keyboard.press('End');
     await page.waitForTimeout(900);
-    const en = await page.evaluate(() => { const e = document.querySelector('.chip-screen__content'); return e.scrollHeight - e.clientHeight - e.scrollTop; });
+    const en = await page.evaluate(() => { const e = document.querySelector('[data-screen-part="content"]'); return e.scrollHeight - e.clientHeight - e.scrollTop; });
     if (pd < 1) kb.push('PageDown did not move the page');
     if (en > 2) kb.push(`End stopped ${Math.round(en)}px short`);
   }

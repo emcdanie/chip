@@ -73,7 +73,7 @@ const measure = () => {
   if (document.documentElement.scrollWidth > W + 1) bad.push(`a) the page scrolls sideways: ${document.documentElement.scrollWidth}px in a ${W}px window`);
   // the page's own content box scrolls too (25 Nov: the Needs you chip row pushed it 350px sideways at 320 and the window
   // itself never scrolled, so the line above passed)
-  const main = document.querySelector('.chip-screen__content');
+  const main = document.querySelector('[data-screen-part="content"]');
   if (main && main.scrollWidth > main.clientWidth + 1) bad.push(`a) the page's content scrolls sideways: ${main.scrollWidth}px in ${main.clientWidth}px`);
   const leaves = [...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 && el.textContent.trim() && visible(el) && !el.closest('script,style,svg,[aria-hidden="true"]') && el.getBoundingClientRect().width > 2 && !closed(el) && seenRect(el));
   for (const el of leaves) {
@@ -155,7 +155,7 @@ for (const route of ROUTES) {
         await p.evaluate((t) => document.documentElement.setAttribute('data-theme', t === 'dark' ? 'chip-dark' : 'chip-light'), theme);
         await p.waitForTimeout(150);
         const m = { bad: [], texts: 0 };
-        const scroller = '.chip-screen__content';
+        const scroller = '[data-screen-part="content"]';
         const room = await p.evaluate((sel) => { const e = document.querySelector(sel); return e ? { h: e.scrollHeight, c: e.clientHeight } : { h: 0, c: 0 }; }, scroller);
         for (let y = 0; ; y += Math.max(200, Math.round(room.c * 0.7))) {
           await p.evaluate(([sel, top]) => { const e = document.querySelector(sel); if (e) e.scrollTop = top; }, [scroller, y]);

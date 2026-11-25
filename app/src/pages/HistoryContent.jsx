@@ -380,7 +380,7 @@ function WhatChanged({ diff, rec }) {
       const lit = [...(code?.querySelectorAll('span') ?? [])].find((e) => !e.childElementCount && e.textContent === `, step ${step + 1}`)?.parentElement;
       if (!lit) return here.current?.scrollIntoView({ block: 'start' });
       lit.scrollIntoView({ block: 'center' });
-      const box = card.closest('.chip-flow--scroll, .chip-screen__content');
+      const box = card.closest('.chip-flow--scroll, [data-screen-part="content"]');
       const gap = lit.getBoundingClientRect().top - (card.getBoundingClientRect().bottom + 16);
       if (box && gap < 0) box.scrollBy({ top: gap });
     });

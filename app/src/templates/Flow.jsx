@@ -56,7 +56,7 @@ function useFull(on, fitKey) {
   const [h, setH] = useState(null);
   useLayoutEffect(() => {
     if (!on) return undefined;
-    const sc = ref.current?.closest('.chip-screen__content');
+    const sc = ref.current?.closest('[data-screen-part="content"]');
     if (!sc) return undefined;
     const measure = () => {
       const cs = getComputedStyle(sc);
@@ -103,13 +103,9 @@ function useToBottom(on) {
     if (!on) return undefined;
     const measure = () => {
       // where it starts on the page, whatever the page's own scroll (the content scrolls, not the window, since 22 Nov)
-      const sc = ref.current?.closest('.chip-screen__content');
+      const sc = ref.current?.closest('[data-screen-part="content"]');
       const t = ref.current ? Math.max(0, Math.round(ref.current.getBoundingClientRect().top + (sc ? sc.scrollTop : window.scrollY))) : null;
       setTop((was) => (was === t ? was : t));
-      // the board fills the window, and the page still scrolls 64 past the lanes (Elleta, 22 Nov: every scrolling page leaves
-      // 64 after its last content, so it scrolls clear of the window's foot; the page's keys PageDown and End move it
-      // too). The content element says so for the CSS; the attribute stays on while a board is drawn.
-      sc?.setAttribute('data-board-tight', '');
     };
     measure();
     // what sits above it (the Brief, a notice, the header's fonts) can arrive
@@ -134,7 +130,6 @@ function useToBottom(on) {
       mo.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener('resize', measure);
-      ref.current?.closest('.chip-screen__content')?.removeAttribute('data-board-tight');
     };
   }, [on]);
   const fit = `calc(100dvh - ${top}px - var(--layout-gutter))`;
@@ -188,7 +183,9 @@ export default function Flow({ as: Tag = 'div', direction = 'column', gap = 16, 
   const [more, step] = useMore(boardRef, board);
   if (board)
     return (
-      <div className="chip-board" style={boardSize}>
+      // the board fills the window and the page still scrolls 64 past the lanes (22 Nov rule): data-screen-fill tells
+      // BELLA's Screen, which adds the lanes' shadow room to its end space
+      <div className="chip-board" style={boardSize} data-screen-fill="">
         <Tag className={cls} ref={boardRef} {...rest}>
           {children}
         </Tag>
