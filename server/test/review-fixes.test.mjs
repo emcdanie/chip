@@ -329,3 +329,12 @@ test('the queue check: no two open cards for one decision, none for a decision a
   assert.deepEqual(q.map((x) => x.slug), ['part-list-in-the-side-menu']);
   assert.equal(nameWords('Bottom toolbar specs'), nameWords('bottom-toolbar-spec'));
 });
+
+test('a round 2 of a decision routed or answered in round 1 passes the queue check; the same decision without a Round line fails', async () => {
+  const routedNames = [{ name: 'Processes on a phone', words: nameWords('Processes on a phone') }];
+  assert.equal(queueProblems({ open: [{ slug: 'processes-phone-refined' }], routedNames }).length, 1);
+  assert.deepEqual(queueProblems({ open: [{ slug: 'processes-phone-refined', round: 2 }], routedNames }), []);
+  assert.deepEqual(queueProblems({ open: [{ slug: 'drift-2', round: 2 }], decided: [{ slug: 'drift', how: 'answered' }] }), []);
+  // and a round 2 with round 1's picture never reaches the queue: it is a problem of its own
+  assert.deepEqual(queueProblems({ sameAsLastRound: [{ slug: 'drift', round: 2 }] }).map((p) => p.kind), ['same-picture']);
+});

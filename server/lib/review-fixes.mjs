@@ -326,6 +326,9 @@ export function queueProblems({ open = [], decided = [], routedNames = [], sameA
       else if (q(a) && q(a) === q(b)) out.push({ slug: b.slug, kind: 'duplicate', why: `asks the same question as ${a.slug}` });
     }
   for (const a of open) {
+    // a round 2 (its Round line, with a picture that differs from round 1: the same picture never reaches open) is the
+    // answer to a decision already taken, which the rule allows
+    if (a.round >= 2) continue;
     const d = decided.find((x) => x.slug !== a.slug && (slugStem(x.slug) === slugStem(a.slug) || (x.question && q(a) && nameWords(x.question) === q(a))));
     if (d) out.push({ slug: a.slug, kind: 'decided', why: `${d.how === 'routed' ? 'routed' : 'answered'} already as ${d.slug}` });
     const r = routedNames.find((n) => n.words === nameWords(plainName(a.slug)) || n.words === nameWords(plainName(slugStem(a.slug))));
