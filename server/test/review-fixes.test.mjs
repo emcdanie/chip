@@ -234,3 +234,23 @@ test('a card that summarises a fuller page (meta answers-from) is answered once 
   a = reviewsWaiting({ screens: root, review: REVIEW }).areas.find((x) => x.slug === 'phone-views-research');
   assert.equal(a.answered.answer, 'A · Work, Needs you');
 });
+
+test("a card's title is her words: the page's question, else its h1 line, never the folder name", async () => {
+  const { fixTitle } = await import('../../app/src/pages/workModel.js');
+  const root = screens();
+  const dir = join(root, FIXES_DIR, 'processes-on-a-phone');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'index.html'), `<h1>Processes on a phone</h1>${AB.replace('Fold Toasts into BELLA Toast as a region?', 'Processes on a phone: which one?')}`);
+  writeFileSync(join(dir, 'after-320.png'), 'x');
+  const look = join(root, FIXES_DIR, 'status-marks');
+  mkdirSync(look);
+  writeFileSync(join(look, 'index.html'), '<h1>One status mark: the dot</h1><section class="part"><h2>The page, 1440</h2></section>');
+  writeFileSync(join(look, 'after-1440.png'), 'x');
+  const r = reviewsWaiting({ screens: root, review: REVIEW });
+  const by = (s) => r.areas.find((a) => a.slug === s);
+  assert.equal(fixTitle(by('processes-on-a-phone')), 'Processes on a phone: which one?');
+  assert.equal(fixTitle(by('status-marks')), 'One status mark: the dot');
+  assert.equal(fixTitle(by('needs-you')), 'Needs you: does it look right?', 'no page at all: the folder name is all there is');
+  const m = boardModel({ board: { reviews: r, progress: { reached: true, items: [], tasks: [] }, board: { place: {}, order: {} } } });
+  assert.ok(m.lanes.flatMap((l) => l.cards).some((c) => c.title === 'Processes on a phone: which one?'));
+});

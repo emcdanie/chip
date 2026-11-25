@@ -36,6 +36,7 @@ import useNarrow from '../templates/useNarrow.js';
 import Marker from '@bella/components/Marker/Marker';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import { CardStrip } from '../templates/Workbench.jsx';
+import { fixTitle } from './workModel.js';
 import { answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isPicture, markupBody, parseReview, picturePage, readDrafts, writeDraft } from './needsYouModel.js';
 import { markOf } from '../templates/marks.js';
 
@@ -283,7 +284,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     setSending(false);
   }
 
-  const fixView = useFixView({ area, pins, zoom, onZoom: setZoom, reserve: phone ? 580 : 530, onPins: (next) => setFix((d) => ({ pins: typeof next === 'function' ? next(d.pins ?? []) : next })) });
+  const fixView = useFixView({ area, pins, zoom, onZoom: setZoom, reserve: phone ? 580 : 740, onPins: (next) => setFix((d) => ({ pins: typeof next === 'function' ? next(d.pins ?? []) : next })) });
   // the confirmation or a failed send only: Send all itself sits in the footer, beside the answer
   const bar = <SendBar count={0} onSend={() => send()} sending={sending} result={msg?.result} failed={msg?.failed} onBack={onBack} onDismiss={() => setMsg(null)} inFlow />;
   // the answered cards, one strip under the queue: a draft reads Marked until Send all, then Sent, then what she said
@@ -291,7 +292,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     const draft = c.kind === 'fixes' ? fixes[c.id] : null;
     const said = c.answer?.answer;
     const status = draft?.answer ? `Marked · ${saidWord(draft.answer)}` : c.kind === 'fixes' && c.id in fixSent && !said ? 'Sent' : said ? saidWord(said) : c.open?.kind === 'page' && answers[pathOfHref(c.open.href)]?.done ? 'Marked' : 'Sent';
-    return { id: c.id, title: c.title, line: c.fixes?.choice?.question ?? c.line, status, tone: /^Marked/.test(status) ? 'info' : 'success' };
+    return { id: c.id, title: c.title, line: c.line, status, tone: /^Marked/.test(status) ? 'info' : 'success' };
   });
   const doneStrip = doneItems.length ? <CardStrip title="Answered" items={doneItems} currentId={current?.id} onPick={setOpenId} label={`Answered, ${doneItems.length}. Left and right arrows move.`} /> : null;
 
@@ -484,7 +485,8 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
               ) : null}
             </Flow>
           )}
-          {commentButton}
+          {/* on a phone a look card's Change opens the comment itself, so the row keeps to Change, Accept and Send all */}
+          {phone && area && choice.kind === 'look' && !noteOpen ? null : commentButton}
           {answerControls}
           {sendAll}
         </Flow>
@@ -555,8 +557,8 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     <Workbench
       id="needs-stage"
       top={top}
-      title={question ?? (area ? `${area.title}: does it look right?` : shownCard?.title ?? current.title)}
-      subtitle={area ? (question ? choice.why ?? area.title : (area.bullets?.[0] ?? area.line).replace(/\*\*/g, '')) : [current.line, shownCard?.options.length ? `${shownCard.options.map((o) => letterOf(o.label)).join(' or ')}?` : null].filter(Boolean).join(' · ')}
+      title={area ? fixTitle(area) : shownCard?.title ?? current.title}
+      subtitle={area ? (question ? choice.why ?? undefined : area.bullets?.[0] ? area.bullets[0].replace(/\*\*/g, '') : area.line !== area.heading ? area.line : undefined) : [current.line, shownCard?.options.length ? `${shownCard.options.map((o) => letterOf(o.label)).join(' or ')}?` : null].filter(Boolean).join(' · ')}
       count={pins.length}
       notes={isReview || area ? panel : null}
       picture={picture}
@@ -575,7 +577,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           const n = p ? countAnswers(answers[p.src]) : 0;
           return c.open?.kind === 'page'
             ? { id: c.id, title: c.title, line: [picked.has(c.id) ? 'Chosen for mark-up' : 'Review page', n ? plural(n, 'mark') : null].filter(Boolean).join(' · '), status: n ? 'Marked' : 'Needs you', tone: 'attention' }
-            : { id: c.id, title: c.title, line: c.fixes?.choice?.question ?? c.line, status: c.status ?? 'Needs you', tone: c.tone ?? 'attention' };
+            : { id: c.id, title: c.title, line: c.line, status: c.status ?? 'Needs you', tone: c.tone ?? 'attention' };
         }),
       }}
       bar={bar}

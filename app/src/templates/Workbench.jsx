@@ -141,12 +141,32 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
           {panel ? <Flow style={{ gridColumn: 'span 3' }}>{panel}</Flow> : null}
         </Flow>
       )}
-      {/* Workbench A: the Send all bar under the strip on a wide screen, above it on a phone */}
-      {phone ? bar : null}
-      {strip ? <CardStrip {...strip} /> : null}
-      {phone ? null : bar}
-      {after}
-      {footer ? <div style={{ position: 'sticky', insetBlockEnd: 'var(--spacing-16)', zIndex: 2 }}>{footer}</div> : null}
+      {footer ? (
+        // with a pinned answer (Needs you, 25 Nov): the waiting cards are ONE sideways strip right under the picture and the
+        // answer row under them; on a wide screen both are pinned together to the foot of the window, so a card never sits
+        // under the footer; on a phone (no room to pin both) the strip follows the pinned footer in the flow, so it shows
+        // when she scrolls to it and never slides under the footer. Then the Send all result and the answered cards, in
+        // their own group below
+        <>
+          <div style={{ position: 'sticky', insetBlockEnd: 0, zIndex: 2, background: 'var(--color-background-default)', paddingBlock: 'var(--spacing-8) var(--spacing-16)' }}>
+            <Flow gap={12}>
+              {!phone && strip ? <CardStrip {...strip} /> : null}
+              {footer}
+            </Flow>
+          </div>
+          {phone && strip ? <CardStrip {...strip} /> : null}
+          {bar}
+          {after}
+        </>
+      ) : (
+        <>
+          {/* Workbench A: the Send all bar under the strip on a wide screen, above it on a phone */}
+          {phone ? bar : null}
+          {strip ? <CardStrip {...strip} /> : null}
+          {phone ? null : bar}
+          {after}
+        </>
+      )}
     </Flow>
   );
 }
