@@ -54,6 +54,7 @@ const { chromium } = createRequire(join(bellaDir(), 'package.json'))('playwright
 // runs in the page: every clipped thing, measured
 function measure() {
   const RING = 8; // focus ring 4 wide + 4 gap, outside (READ FIRST: focus ring)
+  const MARGIN = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--spacing-16")) || 16; // the page margin at phone width
   const hits = [];
   const vis = (el) => {
     const s = getComputedStyle(el);
@@ -82,8 +83,11 @@ function measure() {
     const s = getComputedStyle(a);
     // overflow: clip paints up to overflow-clip-margin past the padding box (Stage, 82b6301)
     const m = s.overflowX === 'clip' && s.overflowY === 'clip' ? parseFloat(s.overflowClipMargin) || 0 : 0;
-    const l = r.left + parseFloat(s.borderLeftWidth), t = r.top + parseFloat(s.borderTopWidth);
-    return { l: l - m, t: t - m, r: l + a.clientWidth + m, b: t + a.clientHeight + m };
+    // a scaled box (the Components stage zooms its part) draws its client box scaled too: clientWidth is the unscaled
+    // layout size, so measure in the scale the box is drawn at (F27 was the stage's Button, 22 layout px drawn as 40)
+    const sx = a.offsetWidth ? r.width / a.offsetWidth : 1, sy = a.offsetHeight ? r.height / a.offsetHeight : 1;
+    const l = r.left + parseFloat(s.borderLeftWidth) * sx, t = r.top + parseFloat(s.borderTopWidth) * sy;
+    return { l: l - m * sx, t: t - m * sy, r: l + (a.clientWidth + m) * sx, b: t + (a.clientHeight + m) * sy };
   };
   const ancestorsClipping = (el) => {
     const out = [];
@@ -151,6 +155,12 @@ function measure() {
       if (clipAt && clipAt[k] >= 0) continue;
       if ((k === 'l' || k === 'r') && !c.x) continue;
       if ((k === 't' || k === 'b') && !c.y) continue;
+      // only this case is let through (coordinator, 25 Nov): the clip line is the window's own edge and the element
+      // sits inside the page's 16 margin from it, so its shadow reaches past the screen's edge, which would end it with
+      // no clipping box at all (F28, F29: a card 16 from the edge at 320, BELLA's phone padding). A shadow cut by any
+      // element's box inside the window still fails.
+      const onEdge = (k === 'l' && b.l <= 0.5) || (k === 'r' && b.r >= innerWidth - 0.5) || (k === 't' && b.t <= 0.5) || (k === 'b' && b.b >= innerHeight - 0.5);
+      if (onEdge && gap >= 0 && gap <= MARGIN + 0.5) continue;
       // a side the box can still scroll toward is a fold, not a clip: more content waits past it, as at the
       // window's own fold (the page content scrolls in its own box since 22 Nov, not the window)
       if (c.scrolls) {

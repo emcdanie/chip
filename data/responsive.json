@@ -1,19 +1,19 @@
 {
- "at": "2026-11-25T12:50:10.127Z",
+ "at": "2026-11-25T14:26:06.262Z",
  "files": {
-  "app/src/templates/Flow.jsx": "3d6c7ac0fe1b8d599b9715110f55ec1c3014a5ab",
-  "app/src/templates/Screen.jsx": "295ffa594bdc17a3df140a11dd9b21adf14bb03f",
-  "app/src/templates/Screen.css": "c2e7261d8e722901694393ef1c1fbd3966c95712",
-  "app/src/pages/AuditReportsContent.jsx": "4bfb0a2475db83c8b5b781194da9591c42735b48",
+  "app/src/templates/Flow.jsx": "f1294dcbd1ff34d6c04dfaecf30c1fdeda9816f9",
+  "app/src/templates/Screen.jsx": "7210d9b2cf57830f4ae41abd5d6a4e3052cc4501",
+  "app/src/templates/Screen.css": "fb916e73188cf673158d2f7b90ae360b1cc19972",
+  "app/src/pages/AuditReportsContent.jsx": "6534d05bf960f420d16140741960915405d6df11",
   "app/src/pages/ComponentsContent.jsx": "8889f4497464f6500eac58c5d58e1fc205294bbf",
   "app/src/pages/ConnectorsContent.jsx": "cd32e101ff245a27974b1970959cf86c7bda1a3f",
   "app/src/pages/DocsContent.jsx": "c0269d663c3714d424b457e391be4bcf94b39d61",
   "app/src/pages/FoundationsContent.jsx": "b57a5dcb99c991133eda2a1755b85b963f35e530",
-  "app/src/pages/HealthContent.jsx": "25e6933ff843b9348a2fd8d08bd0fbb0f61a28f0",
-  "app/src/pages/HistoryContent.jsx": "36e6a5bf5c046f8aab988cdcd9fe6f797ee10dce",
+  "app/src/pages/HealthContent.jsx": "26ba9df0666421ee6e22fc2b961e6c37d1a9ff9d",
+  "app/src/pages/HistoryContent.jsx": "a9ef8dba2379ed91b407af8c8597168b643b9e7c",
   "app/src/pages/NotAgainContent.jsx": "f6e07804b5fd510a3f0246de6f244294bf07c66d",
   "app/src/pages/PlaygroundContent.jsx": "da5cc046ea90dba47348564ba2fbc01f30aed36f",
-  "app/src/pages/SystemMapContent.jsx": "574cee86d8ab319eb98c6e8e81ec500703874152",
+  "app/src/pages/SystemMapContent.jsx": "f0049d920617a116f4070eec8132096db855a994",
   "app/src/pages/TeamContent.jsx": "5c0fb5c69527f7ab3c62508c1371e4fbf10d886b",
   "app/src/pages/WorkContent.jsx": "8fd05d9ef5b0711a29396146a1df1ee880915992"
  },
@@ -33,5 +33,5 @@
  "ok": true,
  "clean": 88,
  "total": 88,
- "texts": 12847
+ "texts": 12975
 }

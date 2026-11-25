@@ -21,8 +21,6 @@ import Tabs, { tabPanelProps } from '@bella/components/Tabs/Tabs';
 import Drawer from '@bella/components/Drawer/Drawer';
 import Button from '@bella/components/Button/Button';
 import Tooltip from '@bella/components/Tooltip/Tooltip';
-import Link from '@bella/components/Link/Link';
-import Icon from '@bella/components/Icon/Icon';
 import TextStack from '@bella/components/TextStack/TextStack';
 import Flow from './Flow.jsx';
 import { glide } from './glide.js';
@@ -168,7 +166,7 @@ function useShellData() {
   return { projects, needs: needsCards.length, needsCards };
 }
 
-/* The breadcrumb, in the page header's meta line under the top bar (BELLA has no Breadcrumb part yet: Link, an icon and
+/* The breadcrumb, in the page header's meta line under the top bar (BELLA has no Breadcrumb part yet: a tertiary Button as a link, and
    plain text). Its first part is the way back (Elleta, 23 Nov: "just a back from the breadcrumb"): a link with a back
    arrow and the tooltip "Back" to the project's Work page, or one step back in the browser when the page before
    this one was inside CHIP. */
@@ -188,13 +186,12 @@ function Crumb({ trail, href, linked, compact }) {
     <Flow as="nav" aria-label="Breadcrumb" direction="row" gap={8} align="center" {...(compact && linked ? { 'data-no-separator': true } : {})}>
       {linked ? (
         <Tooltip label="Back">
+          {/* BELLA Button as one anchor (href), so the way back is a 44 target with its name at every width (L30: the
+              Link was 16x16 at 320 and dropped its aria-label, so it had no name) */}
           <span onClick={back}>
-            <Link href={href} aria-label={compact ? `Back to ${parent}` : undefined}>
-              <Flow as="span" direction="row" gap={4} align="center">
-                <Icon name="NavArrowLeft" size="sm" />
-                {compact ? null : parent}
-              </Flow>
-            </Link>
+            <Button variant="tertiary" href={href} icon="NavArrowLeft" leadingIcon iconOnly={compact} ariaLabel={compact ? `Back to ${parent}` : undefined}>
+              {compact ? null : parent}
+            </Button>
           </span>
         </Tooltip>
       ) : (

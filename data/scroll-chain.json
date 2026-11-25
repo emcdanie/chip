@@ -1,68 +1,68 @@
 {
- "at": "2026-11-25T12:48:19.188Z",
+ "at": "2026-11-25T13:51:29.424Z",
  "routes": {
   "#/work": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 24
   },
   "#/health": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 32
   },
   "#/system/components": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 12
   },
   "#/system/foundations": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 12
   },
   "#/system/history": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 12
   },
   "#/playground": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 8
   },
   "#/system-map": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 10
   },
   "#/connectors": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 8
   },
   "#/team": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 8
   },
   "#/not-again": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 8
   },
   "#/health/audits": {
-   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
+   "hash": "bfd22e9a52fa4758c45407103c1e28650075f7e6",
    "ok": true,
    "bad": 0,
    "total": 8

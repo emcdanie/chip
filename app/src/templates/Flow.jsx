@@ -210,9 +210,17 @@ export default function Flow({ as: Tag = 'div', direction = 'column', gap = 16, 
         {children}
       </Tag>
     );
+  // a swipe row brings a focused chip in with its ring (25 Nov: a chip half in view at the row's edge kept its ring cut, as
+  // the browser does not scroll what is already visible); scrollIntoView honours the row's scroll-padding
+  const onFocus = swipe
+    ? (e) => {
+        rest.onFocus?.(e);
+        if (e.target !== e.currentTarget && e.target.matches(':focus-visible')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    : rest.onFocus;
   // a box that scrolls on its own is reachable by keyboard (WCAG 2.1.1): focusable, unless the page gave it its own tabIndex
   return (
-    <Tag className={cls} tabIndex={scroll ? 0 : undefined} {...rest}>
+    <Tag className={cls} tabIndex={scroll ? 0 : undefined} {...rest} onFocus={onFocus}>
       {children}
     </Tag>
   );
