@@ -549,7 +549,8 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           <Flow direction="row" gap={16} align="center" grow="first">
             <Flow style={{ minInlineSize: 'calc(var(--spacing-48) * 4)', maxInlineSize: 'calc(var(--spacing-48) * 7)', flex: '1 1 0' }}>{steps}</Flow>
             <Flow direction="row" gap={8} align="center" role="status">
-              {area && standing ? <StatusDot tone={fix.answer ? 'info' : 'success'} label={standing} /> : <TextStack subtitle={helper} />}
+              {/* an A/B or yes / no card's buttons already say each option by name, so the helper line stays off and the row keeps its room */}
+              {area && standing ? <StatusDot tone={fix.answer ? 'info' : 'success'} label={standing} /> : area && choice.kind !== 'look' ? null : <TextStack subtitle={helper} />}
               {area && fix.answer ? (
                 <Button variant="tertiary" onClick={() => setFix({ answer: undefined })}>
                   Undo
@@ -667,7 +668,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
         onPick: setOpenId,
         // ONE chip row (25 Nov: "can that not be a filter chip I select"): Needs your answer, Answered, Change asked, each
         // with its count, one on; the strip below shows that set. Choose all sits with them while the queue shows
-        action: (
+        filters: (
           <Flow direction="row" gap={8} wrap role="group" aria-label="Which cards">
             {SETS.map((x) => (
               <FilterChip key={x.id} pressed={set === x.id} onClick={() => setSet(x.id)} ariaLabel={`${x.label}, ${setItems[x.id].length}`}>

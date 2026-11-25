@@ -28,7 +28,10 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  * The strip of cards: items [{ id, title, line, status, tone }], currentId, onPick(id). Back and Next move the open
  * card; Left and Right do the same with focus in the strip; the open card scrolls into view.
  */
-export function CardStrip({ title, items, currentId, onPick, label, action }) {
+// filters: a chip row for the strip (Needs you's sets). Beside Back and Next where the head has the room; on its own
+// wrapping line above the head below 1400 (25 Nov: in the head it pushed the page 350px sideways at 320)
+export function CardStrip({ title, items, currentId, onPick, label, action, filters }) {
+  const tight = useNarrow(1400);
   const row = useRef(null);
   const at = Math.max(0, items.findIndex((it) => it.id === currentId));
   const go = (d) => {
@@ -52,15 +55,18 @@ export function CardStrip({ title, items, currentId, onPick, label, action }) {
     const next = go(e.key === 'ArrowRight' ? 1 : -1);
     if (next) requestAnimationFrame(() => row.current?.querySelector('[aria-current="true"] button')?.focus());
   };
+  const inHead = filters && !tight ? filters : null;
   return (
     <Flow gap={8}>
+      {filters && tight ? filters : null}
       {/* the head is one block across the grid: the title and count, Back and Next as its action at the right end */}
       <SectionHead
         title={title}
         number={items.length ? `${at + 1} of ${items.length}` : '0'}
         titleLevel={2}
         action={
-          action || items.length > 1 ? <Flow direction="row" gap={8} align="center" wrap>
+          action || inHead || items.length > 1 ? <Flow direction="row" gap={8} align="center" wrap>
+            {inHead}
             {action}
             {/* Back and Next only when there is somewhere to go */}
             {items.length > 1 ? (

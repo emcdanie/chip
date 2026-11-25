@@ -68,6 +68,10 @@ const measure = () => {
   const W = innerWidth;
   // (a) sideways scroll
   if (document.documentElement.scrollWidth > W + 1) bad.push(`a) the page scrolls sideways: ${document.documentElement.scrollWidth}px in a ${W}px window`);
+  // the page's own content box scrolls too (25 Nov: the Needs you chip row pushed it 350px sideways at 320 and the window
+  // itself never scrolled, so the line above passed)
+  const main = document.querySelector('.chip-screen__content');
+  if (main && main.scrollWidth > main.clientWidth + 1) bad.push(`a) the page's content scrolls sideways: ${main.scrollWidth}px in ${main.clientWidth}px`);
   const leaves = [...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 && el.textContent.trim() && visible(el) && !el.closest('script,style,svg,[aria-hidden="true"]') && el.getBoundingClientRect().width > 2 && !closed(el) && seenRect(el));
   for (const el of leaves) {
     const r = el.getBoundingClientRect();
