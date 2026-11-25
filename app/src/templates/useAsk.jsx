@@ -234,7 +234,7 @@ export function Words({ text, onPin }) {
     .replace(/\s*((?:\s*\[\d+\])+)\s*([.,;:])/g, '$2 $1')
     .split(/(\*\*[^*]+\*\*|\[\d+\])/)
     .filter(Boolean);
-  const pin = (bit, i) => <Pin key={i} number={bit.slice(1, -1)} variant="red" pinStyle="solid" ariaLabel={`Open source ${bit.slice(1, -1)}`} onClick={onPin ? (e) => onPin(Number(bit.slice(1, -1)), e.currentTarget, text) : undefined} />;
+  const pin = (bit, i) => <Pin key={i} number={bit.slice(1, -1)} tone="red" variant="solid" ariaLabel={`Open source ${bit.slice(1, -1)}`} onClick={onPin ? (e) => onPin(Number(bit.slice(1, -1)), e.currentTarget, text) : undefined} />;
   // the marker marks what matters (rules, 22 Nov): the outcome or number, never a label; a phrase of more than
   // four words is a sentence, so it reads plain instead of turning a whole line bold
   const word = (bit, i) => {
@@ -344,7 +344,7 @@ function Citation({ sources, at, claim, onMove, onClose }) {
       <Flow gap={16} ref={box} tabIndex={-1} role="region" aria-label={`Source ${s.n ?? at + 1}: ${s.title}`}>
         <Flow direction="row" grow="first" justify="end" wrap align="start" gap={8}>
           <Flow direction="row" gap={8} align="start">
-            <Pin number={String(s.n ?? at + 1)} variant="red" pinStyle="solid" ariaLabel={`Source ${s.n ?? at + 1}`} />
+            <Pin number={String(s.n ?? at + 1)} tone="red" variant="solid" ariaLabel={`Source ${s.n ?? at + 1}`} />
             <TextStack title={title} subtitle={[`${at + 1} of ${sources.length}`, when].filter(Boolean).join(' · ').replace(/ (?!·)(?<!· )/g, '\u00a0')} />
           </Flow>
           {/* 12 apart: each 32 button keeps its full 44 target (32 + 12), none takes a neighbour's strip */}
@@ -545,7 +545,7 @@ export function useCitations(answer) {
             <ListRow
               key={i}
               layout="stacked"
-              pin={<Pin number={String(x.n ?? i + 1)} variant="red" pinStyle="solid" ariaLabel={`Source ${x.n ?? i + 1}`} onClick={(e) => openPin(x.n ?? i + 1, e.currentTarget)} />}
+              pin={<Pin number={String(x.n ?? i + 1)} tone="red" variant="solid" ariaLabel={`Source ${x.n ?? i + 1}`} onClick={(e) => openPin(x.n ?? i + 1, e.currentTarget)} />}
               title={x.title}
               description={[x.when ? day(x.when) : null, x.stale ? 'out of date' : null].filter(Boolean).join(' · ') || undefined}
             />
@@ -610,7 +610,7 @@ export function AskAnswer({ answer, onRetry, onStop, onFollow, onFix, fixLabel =
           onPin={openPin}
           extra={
             !cited && a.sources?.length
-              ? a.sources.slice(0, 3).map((s, i) => <Pin key={i} number={String(s.n ?? i + 1)} variant="red" pinStyle="solid" ariaLabel={`Open source ${s.n ?? i + 1}: ${s.title}`} onClick={(e) => openPin(s.n ?? i + 1, e.currentTarget)} />)
+              ? a.sources.slice(0, 3).map((s, i) => <Pin key={i} number={String(s.n ?? i + 1)} tone="red" variant="solid" ariaLabel={`Open source ${s.n ?? i + 1}: ${s.title}`} onClick={(e) => openPin(s.n ?? i + 1, e.currentTarget)} />)
               : null
           }
         />

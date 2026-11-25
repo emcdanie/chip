@@ -229,7 +229,7 @@ function FixesDecision({ card, onNotice, framed = true }) {
         {a.topics.length > 1 ? (
           <Flow direction="row" gap={8} wrap aria-label="What changed">
             {a.topics.map((x, i) => (
-              <FilterChip key={x.topic} size="compact" pressed={i === t} onClick={() => (setT(i), setW(0), setSide('after'))}>
+              <FilterChip key={x.topic} size="sm" selected={i === t} onClick={() => (setT(i), setW(0), setSide('after'))}>
                 {x.topic}
               </FilterChip>
             ))}

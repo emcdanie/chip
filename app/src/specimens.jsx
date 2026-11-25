@@ -67,7 +67,7 @@ export const SPECIMENS = {
   DataTable: () => <DataTable {...tableArgs(CONTROLS.DataTable.start)} />,
   Eyebrow: () => <Eyebrow>Design system</Eyebrow>,
   FilterChip: () => (
-    <FilterChip pressed={false} onClick={noop}>
+    <FilterChip selected={false} onClick={noop}>
       Accessible
     </FilterChip>
   ),
@@ -141,7 +141,6 @@ export const VARIANTS = {
   Button: (v) => <Button variant={v}>{v[0].toUpperCase() + v.slice(1)}</Button>,
   Tag: (v) => <Tag variant={v}>{v}</Tag>,
   StatusPill: (v) => <StatusPill variant={v}>{v}</StatusPill>,
-  Eyebrow: (v) => <Eyebrow variant={v}>{v}</Eyebrow>,
 };
 
 // One render per contract shape, for Atlas's Variants tab. The pill's label is
@@ -158,7 +157,7 @@ export const SHAPES = {
 // prop controls render this, not the fixed specimen.
 export const PLAY = {
   Button: { C: Button, children: 'Save changes' },
-  FilterChip: { C: FilterChip, children: 'Accessible', props: { pressed: false, onClick: noop } },
+  FilterChip: { C: FilterChip, children: 'Accessible', props: { selected: false, onClick: noop } },
   ActionChip: { C: ActionChip, children: 'Try in sandbox', props: { onClick: noop } },
   Tag: { C: Tag, children: 'Case study' },
   StatusPill: { C: StatusPill, children: 'Passing' },
@@ -211,8 +210,10 @@ export const CONTROLS = {
     start: { density: 'Comfortable', rows: '5', sortable: 'On', select: 'Off', sticky: 'Off' },
     render: (v) => <DataTable {...tableArgs(v)} />,
   },
+  // Eyebrow's colour is its tone (BELLA: tone = colour, variant = style; renamed 25 Nov 2026)
+  Eyebrow: { rows: [{ key: 'tone', label: 'Tone', options: ['muted', 'ink'] }], start: { tone: 'muted' }, render: (v) => <Eyebrow tone={v.tone}>{v.tone}</Eyebrow> },
   ...Object.fromEntries(
-    Object.entries({ Button: ['primary', 'secondary', 'tertiary'], Tag: ['default', 'accent', 'outline', 'flat', 'index'], StatusPill: ['success', 'info', 'neutral', 'attention', 'danger', 'accent', 'quiet', 'serving'], Eyebrow: ['muted', 'ink'] }).map(([name, opts]) => [
+    Object.entries({ Button: ['primary', 'secondary', 'tertiary'], Tag: ['default', 'accent', 'outline', 'flat', 'index'], StatusPill: ['success', 'info', 'neutral', 'attention', 'danger', 'accent', 'quiet', 'serving'] }).map(([name, opts]) => [
       name,
       { rows: [{ key: 'variant', label: 'Variant', options: opts }], start: { variant: opts[0] }, render: (v) => VARIANTS[name](v.variant) },
     ]),

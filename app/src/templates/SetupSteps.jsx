@@ -34,7 +34,7 @@ export function SetupPicture({ where, target, tags = [], n = 1 }) {
       <TextStack overline={where} />
       <div style={{ height: 'var(--spacing-8)', width: '40%', borderRadius: 'var(--border-radius-round)', background: 'var(--color-background-utility-neutral)' }} />
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-8)' }}>
-        <Pin number={n} variant="red" ariaLabel={`Step ${n}`} />
+        <Pin number={n} tone="red" ariaLabel={`Step ${n}`} />
         <Tag variant="outline" tone="info">{target}</Tag>
         {tags.map((t) => (
           <Tag key={t} variant="flat">{t}</Tag>

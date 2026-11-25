@@ -708,11 +708,11 @@ export default function SystemMapContent() {
     <Flow direction={phone ? 'column' : 'row'} gap={8} align={phone ? undefined : 'center'} grow={phone ? undefined : 'first'}>
       <Flow direction="row" gap={8} align="center" swipe role="group" aria-label="Maps" data-tools-chips="" style={{ minInlineSize: 0 }}>
         {MAPS.map((m) => (
-          <FilterChip key={m.id} size="compact" pressed={m.id === mapId} onClick={() => setMapId(m.id)}>
+          <FilterChip key={m.id} size="sm" selected={m.id === mapId} onClick={() => setMapId(m.id)}>
             {maps[m.id] ? `${m.name} ${needing(maps[m.id]).length}` : m.name}
           </FilterChip>
         ))}
-        <FilterChip size="compact" pressed={only} onClick={() => setOnly(!only)}>
+        <FilterChip size="sm" selected={only} onClick={() => setOnly(!only)}>
           {`Needs you ${owed}`}
         </FilterChip>
       </Flow>

@@ -383,7 +383,7 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
                       {/* the pin under the pointer or focus comes to the front, so its note is never under the next pin */}
                       <span style={{ position: 'absolute', insetInlineStart: m.box.x * r, insetBlockStart: m.box.y * r, translate: '-50% -50%', zIndex: hot === m.n ? 3 : 1 }} onClick={(e) => e.stopPropagation()} onPointerDownCapture={(e) => e.stopPropagation()} onPointerEnter={() => setHot(m.n)} onPointerLeave={() => setHot(null)} onFocus={() => setHot(m.n)} onBlur={() => setHot(null)}>
                         <Tooltip kind="rich" placement="bottom" label={`Change ${m.n}`} rows={[m.note]}>
-                          <Pin number={m.n} pinStyle="solid" variant="pink" active={lit === m.n} ariaLabel={`Change ${m.n}: ${m.note}`} onClick={() => setLit((x) => (x === m.n ? null : m.n))} />
+                          <Pin number={m.n} variant="solid" tone="pink" active={lit === m.n} ariaLabel={`Change ${m.n}: ${m.note}`} onClick={() => setLit((x) => (x === m.n ? null : m.n))} />
                         </Tooltip>
                       </span>
                     </span>

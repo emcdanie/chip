@@ -78,7 +78,7 @@ export default function AllFixes({ model, onBack }) {
                           title={f.part.name}
                           description={f.check.words}
                           selected={on}
-                          switch={<FilterChip pressed={on} ariaLabel={`Pick: ${g.verb} for ${f.part.name}`} onClick={() => toggle([f.key], !on)}>{on ? 'Picked' : 'Pick'}</FilterChip>}
+                          switch={<FilterChip selected={on} ariaLabel={`Pick: ${g.verb} for ${f.part.name}`} onClick={() => toggle([f.key], !on)}>{on ? 'Picked' : 'Pick'}</FilterChip>}
                         />
                       );
                     })}

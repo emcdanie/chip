@@ -197,7 +197,7 @@ export function ReadingTable({ caption, rows, columns, rowKey = 'key', filters, 
       {chips.length > 1 ? (
         <Flow direction="row" gap={8} swipe align="center" role="group" aria-label={`Filter: ${caption}`}>
           {chips.map((x) => (
-            <FilterChip key={x.value} size="compact" pressed={f === x.value} onClick={() => (setF(x.value), setOpen(false))}>
+            <FilterChip key={x.value} size="sm" selected={f === x.value} onClick={() => (setF(x.value), setOpen(false))}>
               {`${x.label} ${x.test ? rows.filter(x.test).length : rows.length}`}
             </FilterChip>
           ))}

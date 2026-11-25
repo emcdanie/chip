@@ -774,7 +774,7 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
       {legend ? (
         <ListRowGroup ariaLabel={`${part.name}'s parts on the stage`} data-stage-legend="">
           {anatomy.map((x, i) => (
-            <ListRow key={x.key} layout="inline" pin={<Pin number={String(x.n ?? i + 1)} variant="red" pinStyle="solid" />} title={x.title} selected={x.key === a?.key} onClick={() => onPick(x.key)} showDivider={i < anatomy.length - 1} />
+            <ListRow key={x.key} layout="inline" pin={<Pin number={String(x.n ?? i + 1)} tone="red" variant="solid" />} title={x.title} selected={x.key === a?.key} onClick={() => onPick(x.key)} showDivider={i < anatomy.length - 1} />
           ))}
         </ListRowGroup>
       ) : null}
@@ -976,7 +976,7 @@ function InspectPanel({ part, detail, docs, props, measured, picked, onPick, var
           {anatomy.length ? (
             <Flow as="ul" gap={0} aria-label={`${part.name}'s parts, measured on the stage`}>
               {anatomy.map((x) => (
-                <ListRow key={x.key} layout="stacked" pin={<Pin number={String(x.n)} variant="red" pinStyle="solid" />} title={x.title} description={measured[x.key]?.text ?? x.token ?? 'Not measured'} swatch={measured[x.key]?.colour ?? undefined} selected={x.key === picked} onClick={() => onPick(x.key)} />
+                <ListRow key={x.key} layout="stacked" pin={<Pin number={String(x.n)} tone="red" variant="solid" />} title={x.title} description={measured[x.key]?.text ?? x.token ?? 'Not measured'} swatch={measured[x.key]?.colour ?? undefined} selected={x.key === picked} onClick={() => onPick(x.key)} />
               ))}
             </Flow>
           ) : null}
@@ -1120,7 +1120,7 @@ const DRAWN = {
     },
     'use for filters, toggles, or sort': {
       dont: () => <Flow direction="row" gap={8} wrap><Button variant="secondary">Open</Button><Button variant="secondary">Done</Button></Flow>,
-      do: () => <Flow direction="row" gap={8} wrap><FilterChip pressed onClick={noop}>Open</FilterChip><FilterChip pressed={false} onClick={noop}>Done</FilterChip></Flow>,
+      do: () => <Flow direction="row" gap={8} wrap><FilterChip selected onClick={noop}>Open</FilterChip><FilterChip selected={false} onClick={noop}>Done</FilterChip></Flow>,
       caption: 'Filters are FilterChips',
     },
   },
@@ -1133,7 +1133,7 @@ const DRAWN = {
   },
   FilterChip: {
     'use for mutually exclusive views': {
-      dont: () => <Flow direction="row" gap={8} wrap><FilterChip pressed onClick={noop}>Day</FilterChip><FilterChip pressed={false} onClick={noop}>Week</FilterChip></Flow>,
+      dont: () => <Flow direction="row" gap={8} wrap><FilterChip selected onClick={noop}>Day</FilterChip><FilterChip selected={false} onClick={noop}>Week</FilterChip></Flow>,
       do: () => <SegmentedControl label="Range" value="day" onChange={noop} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }]} />,
       caption: 'One of many views is a SegmentedControl',
     },
@@ -1263,7 +1263,7 @@ function FixPanel({ part, fixes, chosen, setChosen, target, setTarget, onSend, m
                   layout="stacked" selected={on}
                   title={f.area}
                   description={<>{`${f.verb} `}<Marker>{f.key}</Marker>{`: ${f.line}`}</>}
-                  switch={<FilterChip pressed={on} ariaLabel={`Include: ${f.verb} ${f.key}`} onClick={() => setChosen(on ? chosen.filter((x) => x !== f.id) : [...chosen, f.id])}>{on ? 'Included' : 'Include'}</FilterChip>}
+                  switch={<FilterChip selected={on} ariaLabel={`Include: ${f.verb} ${f.key}`} onClick={() => setChosen(on ? chosen.filter((x) => x !== f.id) : [...chosen, f.id])}>{on ? 'Included' : 'Include'}</FilterChip>}
                 />
               );
             })}

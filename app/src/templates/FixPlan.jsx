@@ -146,7 +146,7 @@ export function useFixPlan(plan, onBefore) {
       {plan.scope ? (
         <Flow direction="row" gap={8} swipe align="center" role="group" aria-label="What the plan covers">
           {plan.scope.options.map((o) => (
-            <FilterChip key={o.value} size="compact" pressed={plan.scope.value === o.value} onClick={() => plan.scope.onChange(o.value)}>
+            <FilterChip key={o.value} size="sm" selected={plan.scope.value === o.value} onClick={() => plan.scope.onChange(o.value)}>
               {o.label}
             </FilterChip>
           ))}

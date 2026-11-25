@@ -45,7 +45,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function Head({ eyebrow, title }) {
   return (
     <Flow gap={8}>
-      <Eyebrow variant="ink">{eyebrow}</Eyebrow>
+      <Eyebrow tone="ink">{eyebrow}</Eyebrow>
       <Heading tier="section" as="h2">{title}</Heading>
     </Flow>
   );
@@ -312,7 +312,7 @@ function Next() {
 function Ask() {
   return (
     <Slide label="Slide 10: The ask" centered>
-      <Eyebrow variant="ink">The ask</Eyebrow>
+      <Eyebrow tone="ink">The ask</Eyebrow>
       <Heading tier="hero" as="h2">Less context, not more.</Heading>
       <TextStack body="One board, one plan to read, one yes. Bring me the part that keeps drifting in your system." />
       <Flow direction="row" gap={16} align="center">

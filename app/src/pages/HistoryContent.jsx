@@ -409,7 +409,7 @@ function WhatChanged({ diff, rec }) {
             {files.length > 1 ? (
               <Flow direction="row" gap={8} wrap aria-label="Files in this change">
                 {files.map((x, i) => (
-                  <FilterChip key={x.path} size="compact" pressed={i === file} onClick={() => (setFile(i), setStep(step == null ? null : 0))}>
+                  <FilterChip key={x.path} size="sm" selected={i === file} onClick={() => (setFile(i), setStep(step == null ? null : 0))}>
                     {x.path.split('/').pop()}
                   </FilterChip>
                 ))}
@@ -682,11 +682,11 @@ export default function HistoryContent() {
           </form>
           {/* one line that scrolls sideways; its inner 8 of room keeps every chip's ring and shadow inside the scroller (25 Nov) */}
           <Flow direction="row" gap={8} swipe aria-label="Kinds">
-            <FilterChip size="compact" pressed={!kind} onClick={() => setKind(null)}>
+            <FilterChip size="sm" selected={!kind} onClick={() => setKind(null)}>
               All {all?.total ?? ''}
             </FilterChip>
             {KINDS.map((k) => (
-              <FilterChip key={k} size="compact" pressed={kind === k} onClick={() => setKind(kind === k ? null : k)}>
+              <FilterChip key={k} size="sm" selected={kind === k} onClick={() => setKind(kind === k ? null : k)}>
                 {k} {counts[k] ?? 0}
               </FilterChip>
             ))}
@@ -747,7 +747,7 @@ export default function HistoryContent() {
             <SectionHead title="Status" titleLevel={3} />
             <Flow direction="row" gap={8} wrap>
               {STATUSES.map((s) => (
-                <FilterChip key={s} pressed={status.includes(s)} onClick={() => toggle(status, setStatus, s)}>
+                <FilterChip key={s} selected={status.includes(s)} onClick={() => toggle(status, setStatus, s)}>
                   {s}
                 </FilterChip>
               ))}
@@ -757,7 +757,7 @@ export default function HistoryContent() {
             <SectionHead title="When" titleLevel={3} />
             <Flow direction="row" gap={8} wrap>
               {SINCE.map(([v, label]) => (
-                <FilterChip key={v} pressed={since === v} onClick={() => setSince(since === v ? '' : v)}>
+                <FilterChip key={v} selected={since === v} onClick={() => setSince(since === v ? '' : v)}>
                   {label}
                 </FilterChip>
               ))}
@@ -766,7 +766,7 @@ export default function HistoryContent() {
           <Flow gap={8}>
             <SectionHead title="Breaking" titleLevel={3} />
             <Flow direction="row" gap={8} wrap>
-              <FilterChip pressed={breaking} onClick={() => setBreaking(!breaking)}>
+              <FilterChip selected={breaking} onClick={() => setBreaking(!breaking)}>
                 Breaking changes only
               </FilterChip>
             </Flow>

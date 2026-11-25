@@ -103,7 +103,7 @@ function useFixView({ area, pins, onPins, zoom, onZoom, reserveBelow, toolsTarge
         {area.topics.length > 1 ? (
           <Flow direction="row" gap={8} wrap role="group" aria-label="What changed">
             {area.topics.map((x, i) => (
-              <FilterChip key={x.topic} pressed={i === t} onClick={() => (setT(i), setW(0), setSide('after'))}>
+              <FilterChip key={x.topic} selected={i === t} onClick={() => (setT(i), setW(0), setSide('after'))}>
                 {x.topic}
               </FilterChip>
             ))}
@@ -399,7 +399,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           {page.cards.length > 1 ? (
             <Flow direction="row" gap={8} wrap role="group" aria-label={`Cards on this page, ${Math.min(cardAt[page.src] ?? 0, page.cards.length - 1) + 1} of ${page.cards.length}`}>
               {page.cards.map((k, i) => (
-                <FilterChip key={k.id} pressed={k === shownCard} ariaLabel={`Card ${i + 1}: ${k.title}`} onClick={() => setCardAt((m) => ({ ...m, [page.src]: i }))}>
+                <FilterChip key={k.id} selected={k === shownCard} ariaLabel={`Card ${i + 1}: ${k.title}`} onClick={() => setCardAt((m) => ({ ...m, [page.src]: i }))}>
                   {`Card ${i + 1}`}
                 </FilterChip>
               ))}
@@ -408,7 +408,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           {shots.length > 1 ? (
             <Flow direction="row" gap={8} wrap role="group" aria-label="Pictures on this card">
               {shots.map((sh, i) => (
-                <FilterChip key={sh.src} pressed={sh === shot} ariaLabel={`Picture ${i + 1}${sh.caption ? `: ${sh.caption}` : ''}`} onClick={() => setShotAt((m) => ({ ...m, [shownCard.id]: i }))}>
+                <FilterChip key={sh.src} selected={sh === shot} ariaLabel={`Picture ${i + 1}${sh.caption ? `: ${sh.caption}` : ''}`} onClick={() => setShotAt((m) => ({ ...m, [shownCard.id]: i }))}>
                   {shots.length <= 3 ? sh.caption.split('·')[0].trim().slice(0, 24) || String(i + 1) : String(i + 1)}
                 </FilterChip>
               ))}
@@ -623,7 +623,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
         {chosen.length ? <TextStack title={`${chosen.length} chosen for mark-up`} /> : null}
       </Flow>
       {isReview && page ? (
-        <FilterChip pressed={picked.has(current.id)} onClick={() => setPicked((x) => (x.has(current.id) ? new Set([...x].filter((y) => y !== current.id)) : new Set([...x, current.id])))}>
+        <FilterChip selected={picked.has(current.id)} onClick={() => setPicked((x) => (x.has(current.id) ? new Set([...x].filter((y) => y !== current.id)) : new Set([...x, current.id])))}>
           {picked.has(current.id) ? 'Chosen for mark-up' : 'Choose for mark-up'}
         </FilterChip>
       ) : null}
@@ -649,7 +649,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
         <SectionHead title="What changed" number={fixView.marks.items.length} titleLevel={3} />
         <Flow as="ol" gap={0} aria-label="The changes marked on the picture">
           {fixView.marks.items.map((m) => (
-            <ListRow key={m.n} pin={<Pin number={m.n} pinStyle="solid" variant="pink" />} title={m.note} selected={focusMark?.n === m.n} onClick={() => setFocusMark({ n: m.n, at: Date.now() })} />
+            <ListRow key={m.n} pin={<Pin number={m.n} variant="solid" tone="pink" />} title={m.note} selected={focusMark?.n === m.n} onClick={() => setFocusMark({ n: m.n, at: Date.now() })} />
           ))}
         </Flow>
       </Flow>
@@ -676,12 +676,12 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
         filters: (
           <Flow direction="row" gap={8} wrap role="group" aria-label="Which cards">
             {SETS.map((x) => (
-              <FilterChip key={x.id} pressed={set === x.id} onClick={() => setSet(x.id)} ariaLabel={`${x.label}, ${setItems[x.id].length}`}>
+              <FilterChip key={x.id} selected={set === x.id} onClick={() => setSet(x.id)} ariaLabel={`${x.label}, ${setItems[x.id].length}`}>
                 {`${x.label} · ${setItems[x.id].length}`}
               </FilterChip>
             ))}
             {set === 'waiting' && reviewCards.length ? (
-              <FilterChip pressed={allIn} onClick={() => setPicked(allIn ? new Set() : new Set(reviewCards.map((c) => c.id)))}>
+              <FilterChip selected={allIn} onClick={() => setPicked(allIn ? new Set() : new Set(reviewCards.map((c) => c.id)))}>
                 {allIn ? 'All chosen' : `Choose all ${reviewCards.length}`}
               </FilterChip>
             ) : null}

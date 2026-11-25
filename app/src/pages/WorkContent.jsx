@@ -443,11 +443,11 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
         <Flow sticky style={{ background: 'var(--color-background-default)', insetBlockStart: 'calc(var(--spacing-24) * -1)', paddingBlock: 'var(--spacing-24) var(--spacing-8)', marginBlockStart: 'calc(var(--spacing-24) * -1)' }} direction="row" gap={16} wrap justify="between" align="center">
           {!all || (projects?.length ?? 0) < 2 ? <span /> : (
             <Flow direction="row" gap={8} wrap align="center" role="group" aria-label="Project">
-              <FilterChip pressed={!project} onClick={() => project && setProject(null)}>
+              <FilterChip selected={!project} onClick={() => project && setProject(null)}>
                 All
               </FilterChip>
               {projects.map((p) => (
-                <FilterChip key={p.id} pressed={project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase()} onClick={() => setProject(project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase() ? null : p.name)}>
+                <FilterChip key={p.id} selected={project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase()} onClick={() => setProject(project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase() ? null : p.name)}>
                   {p.name}
                 </FilterChip>
               ))}
@@ -590,11 +590,11 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
         {!all || (projects?.length ?? 0) < 2 ? null : (
           <Flow direction="row" gap={16} wrap align="center">
           <Flow direction="row" gap={8} wrap align="center" role="group" aria-label="Project">
-            <FilterChip pressed={!project} onClick={() => project && setProject(null)}>
+            <FilterChip selected={!project} onClick={() => project && setProject(null)}>
               All
             </FilterChip>
             {projects.map((p) => (
-              <FilterChip key={p.id} pressed={project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase()} onClick={() => setProject(project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase() ? null : p.name)}>
+              <FilterChip key={p.id} selected={project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase()} onClick={() => setProject(project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase() ? null : p.name)}>
                 {p.name}
               </FilterChip>
             ))}

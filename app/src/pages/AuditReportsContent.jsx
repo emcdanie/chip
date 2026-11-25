@@ -440,9 +440,9 @@ export default function AuditReportsContent() {
             and filter"): each chip counts the saved runs it shows in the table below, All counts them all; the chip that is
             on is the only mark of the filter (no second row repeating it), and the table sorts by its own column heads. One line that scrolls sideways, with room inside for rings and shadows (25 Nov) */}
         <Flow direction="row" gap={8} swipe role="group" aria-label="Show one audit">
-          <FilterChip size="compact" pressed={!audit} onClick={() => setAudit(null)}>{`All ${audits.reduce((n, x) => n + x.runs, 0)}`}</FilterChip>
+          <FilterChip size="sm" selected={!audit} onClick={() => setAudit(null)}>{`All ${audits.reduce((n, x) => n + x.runs, 0)}`}</FilterChip>
           {audits.map((x) => (
-            <FilterChip key={x.id} size="compact" pressed={audit === x.id} onClick={() => setAudit(audit === x.id ? null : x.id)}>{`${x.label} ${x.runs}`}</FilterChip>
+            <FilterChip key={x.id} size="sm" selected={audit === x.id} onClick={() => setAudit(audit === x.id ? null : x.id)}>{`${x.label} ${x.runs}`}</FilterChip>
           ))}
         </Flow>
       </Flow>

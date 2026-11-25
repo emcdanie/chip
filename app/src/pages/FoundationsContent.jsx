@@ -494,7 +494,7 @@ function Tiers({ bella }) {
             <SearchField label="Find a colour token" placeholder="Find a colour token…" showShortcut={false} value={q} onChange={setQ} />
             <Flow direction="row" gap={8} wrap align="center" aria-label="Which tier">
               {TIERS.map(([k, name]) => (
-                <FilterChip key={k} pressed={tier === k} onClick={() => setTier(k)}>{`${name} ${count(k)}`}</FilterChip>
+                <FilterChip key={k} selected={tier === k} onClick={() => setTier(k)}>{`${name} ${count(k)}`}</FilterChip>
               ))}
             </Flow>
             <TextStack body={tierJob} />
@@ -945,9 +945,9 @@ export default function FoundationsContent({ view: startView = 'cards' }) {
           {/* Figma: the field with its search mark and placeholder, no label row above it (audit 11) */}
           <SearchField label="Filter colour roles" placeholder="Filter colour roles…" showShortcut={false} value={q} onChange={setQ} />
           <Flow direction="row" gap={8} wrap align="center" aria-label="Which roles">
-            <FilterChip pressed={used === 'all'} onClick={() => setUsed('all')}>{`All ${all.length}`}</FilterChip>
-            <FilterChip pressed={used === 'used'} onClick={() => setUsed('used')}>{`Used ${usedN}`}</FilterChip>
-            <FilterChip pressed={used === 'unused'} onClick={() => setUsed('unused')}>{`Used by nothing ${all.length - usedN}`}</FilterChip>
+            <FilterChip selected={used === 'all'} onClick={() => setUsed('all')}>{`All ${all.length}`}</FilterChip>
+            <FilterChip selected={used === 'used'} onClick={() => setUsed('used')}>{`Used ${usedN}`}</FilterChip>
+            <FilterChip selected={used === 'unused'} onClick={() => setUsed('unused')}>{`Used by nothing ${all.length - usedN}`}</FilterChip>
           </Flow>
         </Flow>
         <Flow direction="row" justify="end" stretch={phone}>

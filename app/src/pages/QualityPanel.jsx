@@ -215,7 +215,7 @@ export function QualityCentre({ q, part, mode, setMode, children }) {
         <TextStack subtitle={`${q.pins.length} facts on the part. Pick one to see why it matters and how it is measured.`} />
         <Flow direction="row" gap={8} wrap role="group" aria-label="Show">
           {A11Y_MODES.map((m) => (
-            <FilterChip key={m.id} size="compact" pressed={mode === m.id} onClick={() => setMode(m.id)}>{m.label}</FilterChip>
+            <FilterChip key={m.id} size="sm" selected={mode === m.id} onClick={() => setMode(m.id)}>{m.label}</FilterChip>
           ))}
         </Flow>
       </Flow>
