@@ -93,6 +93,10 @@ test('a waiting A/B page counts the questions she has not picked yet', async () 
   const p = readPage(root, '2026-11-24-tools-row/', REVIEW, JSON.parse('[{"sent":"s","answers":{"url":"/screens/2026-11-24-tools-row/","cards":[{"title":"Chips","answer":"A"}]}}]'));
   assert.deepEqual([p.title, p.questions, p.open], ['Work: where the project chips go', 2, 1]);
   assert.match(p.img, /\/screens\/2026-11-24-tools-row\/A-1440\.png$/);
+  // routed in chat: out of the queue and every count; and no page is listed by default any more
+  writeFileSync(join(root, '2026-11-24-tools-row', 'ROUTED.txt'), 'Answered in chat, 25 Nov.');
+  assert.equal(readPage(root, '2026-11-24-tools-row/', REVIEW, []), null);
+  assert.deepEqual(reviewsWaiting({ screens: root, review: REVIEW, remember: false }).pages, []);
 });
 
 test('on the board: an unanswered area and a page with picks left are cards that need her, with Accept and Change', async () => {

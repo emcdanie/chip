@@ -10,8 +10,10 @@ import { PROGRESS_DIR, REVIEW_URL } from './lanes.mjs';
 
 export const SCREENS_DIR = dirname(PROGRESS_DIR);
 export const FIXES_DIR = '2026-11-24-review-fixes';
-/* The A/B pages waiting on her pick (coordinator, 24 Nov 10:40); a hash opens the page at that section. */
-export const WAITING_PAGES = ['2026-11-24-phone-shell/', '2026-11-24-tools-row/', '2026-11-23-components-gap/#nav', '2026-11-24-prop-decisions/', '2026-11-23-old-pages/'];
+/* A/B pages outside the review-fix folders that wait on her pick; a hash opens the page at that section. Empty since 25 Nov:
+   the five listed here were answered or superseded and still fed 38 open questions into every count, so a question now
+   lives as a folder in FIXES_DIR (read with its choice by readArea), and a page listed here that holds ROUTED.txt is out. */
+export const WAITING_PAGES = [];
 
 // a page's address as answers name it: "/x/index.html" and "/x/" are the same page
 const pathOf = (u) => {
@@ -253,7 +255,8 @@ export function lastAnswer(answers, path) {
 export function readPage(dir, rel, base, answers) {
   const [folder, hash] = rel.split('#');
   const file = join(dir, folder, 'index.html');
-  if (!existsSync(file)) return null;
+  // answered in chat and routed: never a page that waits on her
+  if (!existsSync(file) || existsSync(join(dir, folder, ROUTED_FILE))) return null;
   const html = readFileSync(file, 'utf8');
   const title = (html.match(/<h1[^>]*>([^<]+)/)?.[1] ?? plainName(folder.replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/\/$/, ''))).trim();
   const parts = [...html.matchAll(/<section class="part"[^>]*>\s*<h2[^>]*>([^<]+)/g)].map((m) => m[1].trim());
@@ -339,7 +342,7 @@ export function queueProblems({ open = [], decided = [], routedNames = [], sameA
 }
 
 /** GET /needs/reviews: the review-fix areas and the waiting A/B pages, read now. */
-export function reviewsWaiting({ screens = SCREENS_DIR, review = REVIEW_URL, now = Date.now(), remember = true } = {}) {
+export function reviewsWaiting({ screens = SCREENS_DIR, review = REVIEW_URL, now = Date.now(), remember = true, waiting } = {}) {
   let answers = [];
   try {
     answers = JSON.parse(readFileSync(join(screens, 'progress', 'answers.json'), 'utf8'));
@@ -425,6 +428,6 @@ export function reviewsWaiting({ screens = SCREENS_DIR, review = REVIEW_URL, now
   }
   const open = areas.filter((a) => !a.answered);
   const problems = queueProblems({ open, decided, routedNames, sameAsLastRound });
-  const pages = WAITING_PAGES.map((rel) => readPage(screens, rel, review, answers)).filter(Boolean);
+  const pages = (waiting ?? WAITING_PAGES).map((rel) => readPage(screens, rel, review, answers)).filter(Boolean);
   return { areas, pages, routed, problems, reached: existsSync(fixesDir), at: new Date(now).toISOString() };
 }
