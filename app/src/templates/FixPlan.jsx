@@ -6,7 +6,8 @@
 // one row"): useFixPlan returns the body for the drawer's content and the footer and footerNote for BELLA Drawer.
 //   Start puts the plan on the Work board as a card in Next with its brief; nothing runs and nothing is paid.
 //   Execute now opens the existing plan sheet (RunPlan), where the agent run still needs her approval.
-// plan: { title, from, summary, scope?: { value, options: [{ value, label }], onChange }, brief, outline?, minutes?, youDo, expect }
+// plan: { title, from, summary, scope?: { value, options: [{ value, label }], onChange }, brief, outline?, steps?, minutes?, youDo, expect, onRun? }
+// steps: the approval sheet's numbered steps ([{ id, title, line }]); onRun(run): called once she approves and the run starts.
 // minutes: a measured line ("About 6 min: the average of your last 4 runs") or null; null says it is not measured yet.
 import { useEffect, useState } from 'react';
 import Button from '@bella/components/Button/Button';
@@ -100,7 +101,7 @@ export function useFixPlan(plan, onBefore) {
   };
   const execute = () => {
     onBefore?.(); // the drawer closes first, so the plan sheet opens on top, never under it
-    setTimeout(() => planRun({ title: plan.title, from: plan.from, brief, doneSays: plan.doneSays }).catch(() => {}), 150);
+    setTimeout(() => planRun({ title: plan.title, from: plan.from, brief, doneSays: plan.doneSays, steps: plan.steps }).then((run) => run && plan.onRun?.(run)).catch(() => {}), 150);
   };
   // a step list of "Part: what to do" lines reads as a compact table (part, the fix, the fields), not a sentence per part
   // (23 Nov evening, her Drift drawer: "super text heavy"); any other list stays short bullets
