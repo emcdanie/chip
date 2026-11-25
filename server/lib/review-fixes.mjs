@@ -22,7 +22,9 @@ export const plainName = (slug) => String(slug).replace(/[-_]+/g, ' ').replace(/
 
 /** One picture's place in a pair: its role (after, before, other), its width and the topic it shows. */
 export function pictureOf(path) {
-  const name = path.replace(IMG, '');
+  // a picture with its changes outlined (scripts/mark-changes.py, 25 Nov: <after>-marked.png) is the same view as its plain after
+  const marked = /[-_]marked$/i.test(path.replace(IMG, ''));
+  const name = path.replace(IMG, '').replace(/[-_]marked$/i, '');
   const role = ROLE.find(([, re]) => re.test(name))?.[0] ?? 'other';
   const width = Number(name.match(/(?:^|[-_/])(\d{3,4})(?:px)?(?=[-_/]|$)/)?.[1]) || null;
   const topic =
@@ -32,7 +34,7 @@ export function pictureOf(path) {
       .replace(/(^|[-_/])(chip-)?(light|dark)(?=[-_/]|$)/g, '$1')
       .replace(/[-_/]+/g, ' ')
       .trim() || 'page';
-  return { path, role, width, topic };
+  return marked ? { path, role, width, topic, marked } : { path, role, width, topic };
 }
 
 /** Up to five bullets ("- ..." or "* ..." lines) from a what-changed.md, or [] when there is none. **word** marks a key word. */
@@ -66,7 +68,10 @@ export function readArea(dir, slug, base) {
     } else if (IMG.test(f)) files.push({ path: f, mtime: st.mtimeMs });
   }
   const pics = files.map((f) => ({ ...pictureOf(f.path), mtime: f.mtime, src: `${base}${encodeURI(f.path)}` }));
-  const afters = pics.filter((p) => p.role === 'after');
+  // where an after has its marked twin, the card shows the marked one (every change outlined, 25 Nov), never both
+  const twin = (p) => p.path.replace(IMG, '');
+  const markedOf = new Set(pics.filter((p) => p.marked).map((p) => twin(p).replace(/[-_]marked$/i, '')));
+  const afters = pics.filter((p) => p.role === 'after' && (p.marked || !markedOf.has(twin(p))));
   const shown = afters.length ? afters : pics.filter((p) => p.role === 'other');
   // one topic per thing she looks at, each with its widths; a before of the same topic and width sits behind it
   const topics = new Map();
