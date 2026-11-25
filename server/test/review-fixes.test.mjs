@@ -10,7 +10,7 @@ import { join } from 'node:path';
 process.env.BELLA_DIR ??= join(process.env.HOME, 'DEV', 'bella-parts');
 const { areaOfFiles } = await import('../lib/progress-live.mjs');
 const { prArea } = await import('../lib/lanes.mjs');
-const { readBullets, pictureOf, plainName, readArea, readPage, reviewsWaiting, FIXES_DIR, marksOf, queueProblems, routedOnPage, slugStem, nameWords } = await import('../lib/review-fixes.mjs');
+const { readBullets, pictureOf, plainName, readArea, readPage, reviewsWaiting, FIXES_DIR, marksOf, queueProblems, routedOnPage, slugStem, nameWords, imgOrder } = await import('../lib/review-fixes.mjs');
 const { boardModel, decisionOf, needsOrder, tableStatus, tableArea } = await import('../../app/src/pages/workModel.js');
 const { appOrigins, onlyChip } = await import('../lib/origin.mjs');
 
@@ -346,4 +346,18 @@ test('a round 2 of a decision routed or answered in round 1 passes the queue che
   assert.deepEqual(queueProblems({ open: [{ slug: 'drift-2', round: 2 }], decided: [{ slug: 'drift', how: 'answered' }] }), []);
   // and a round 2 with round 1's picture never reaches the queue: it is a problem of its own
   assert.deepEqual(queueProblems({ sameAsLastRound: [{ slug: 'drift', round: 2 }] }).map((p) => p.kind), ['same-picture']);
+});
+
+test("an A/B card opens on the page's first picture, in the page's img order, not the files' alphabetical order", async () => {
+  assert.deepEqual(imgOrder('<img src="./phone-after-320.png"><img src="accordion-after-1440-marked.png?v=2">'), ['phone-after-320.png', 'accordion-after-1440.png']);
+  const root = screens();
+  const dir = join(root, FIXES_DIR, 'on-a-phone');
+  mkdirSync(dir);
+  for (const f of ['accordion-after-1440.png', 'sheet-after-320.png']) writeFileSync(join(dir, f), 'x');
+  writeFileSync(join(dir, 'index.html'), '<h1>On a phone</h1><section class="part"><h2>Which one?</h2><img src="sheet-after-320.png"><dl><dt>A · Bottom sheet</dt><dd>x</dd><dt>B · Tabs</dt><dd>y</dd></dl><img src="accordion-after-1440.png"></section>');
+  const a = readArea(dir, 'on-a-phone', `${REVIEW}../${FIXES_DIR}/on-a-phone/`);
+  assert.deepEqual(a.topics.map((t) => t.topic), ['sheet', 'accordion']);
+  // without a page, the files' own order stands
+  const plain = join(root, FIXES_DIR, 'needs-you');
+  assert.equal(readArea(plain, 'needs-you', REVIEW).topics[0].topic, 'board');
 });

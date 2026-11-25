@@ -57,6 +57,11 @@ export function marksOf(file) {
   return { image: { width: W, height: H }, items, line: items.length ? `${items.length} change${items.length === 1 ? '' : 's'} marked` : 'No visible change' };
 }
 
+/** The pictures a review page shows, in its own order: each <img src> as a path in the folder (no query, no ./, never
+ *  a -marked twin, which stands for its plain picture). */
+export const imgOrder = (html) =>
+  [...String(html ?? '').matchAll(/<img[^>]+src="([^"]+)"/g)].map((m) => decodeURI(m[1].split(/[?#]/)[0]).replace(/^\.\//, '').replace(/[-_]marked(?=\.\w+$)/i, ''));
+
 /** A folder's name in her words: "needs-you" -> "Needs you", "status-marks" -> "Status marks". */
 export const plainName = (slug) => String(slug).replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
@@ -197,6 +202,17 @@ export function readArea(dir, slug, base) {
     topics.set(p.topic, t);
   }
   for (const t of topics.values()) t.views.sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
+  // the pictures in the page's own order (25 Nov: an A/B card opened on the accordion picture, alphabetically first, not
+  // on its A/B picture): a topic whose picture comes first in index.html's img order shows first; the rest keep file order
+  const page0 = join(dir, 'index.html');
+  const order = existsSync(page0) ? imgOrder(readFileSync(page0, 'utf8')) : [];
+  const rank = (t) => {
+    const at = t.views.flatMap((v) => [v.src, v.before]).filter(Boolean).map((src) => order.indexOf(decodeURI(src.slice(base.length)).replace(/[-_]marked(?=\.\w+$)/i, ''))).filter((i) => i >= 0);
+    return at.length ? Math.min(...at) : Infinity;
+  };
+  const ordered = [...topics.values()].map((t, i) => ({ t, i, r: rank(t) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.t);
+  topics.clear();
+  for (const t of ordered) topics.set(t.topic, t);
   let lede = null;
   let choice = readChoice(null);
   let answersFrom = null;
