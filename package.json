@@ -28,6 +28,7 @@
     "check:routes": "node scripts/route-check.mjs",
     "check:process-lines": "node scripts/process-line-check.mjs",
     "check:system": "node scripts/system-check.mjs",
+    "rules:build": "node scripts/rules-build.mjs",
     "check:rules": "node scripts/rules-check.mjs",
     "check:drawers": "node scripts/rules-check.mjs --rule drawers --width 1440",
     "check:edge": "node scripts/rules-check.mjs --rule edge",
