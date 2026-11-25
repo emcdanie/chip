@@ -100,6 +100,7 @@ export function openAtTop() {
   document.querySelector('.chip-screen__content')?.scrollTo(0, 0);
 }
 import { boardModel } from '../pages/workModel.js';
+import { DRAFTS_EVENT, waitingOnHer } from '../pages/needsYouModel.js';
 import { PROJECT_VIEWS } from './projectViews.js';
 import { useTheme } from '../theme.js';
 import './Screen.css';
@@ -142,6 +143,13 @@ function useShellData() {
   const { data: proj, reload: reloadProj } = useCached(['/projects']);
   const { data: extra, reload: reloadExtra } = useCached(['/work/lanes']);
   const { data: board, reload: reloadBoard } = useCached(['/work/board']);
+  // an answer marked in the review view: the count follows at once
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const on = () => redraw((n) => n + 1);
+    window.addEventListener(DRAFTS_EVENT, on);
+    return () => window.removeEventListener(DRAFTS_EVENT, on);
+  }, []);
   // a move, a run or an Accept anywhere: the count follows at once
   useEffect(() => {
     const on = () => (reload(), reloadExtra(), reloadBoard(), reloadProj());
@@ -155,7 +163,8 @@ function useShellData() {
   // what waits on her: the cards in Now that need her, the number the board's Needs you filter shows
   // ONE source for "Needs you" (second-pass D7: the bell said 12, its panel 5): these cards. The menu badge, the bell,
   // the Work panel's tab and its list all read them.
-  const needsCards = (model.lanes.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs);
+  // a card she answered in the review view leaves the count at once, before Send all (25 Nov)
+  const needsCards = waitingOnHer((model.lanes.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs));
   return { projects, needs: needsCards.length, needsCards };
 }
 

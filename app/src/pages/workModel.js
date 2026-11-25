@@ -434,7 +434,16 @@ export function boardModel({ needs = [], runs = [], runBase = null, lanes: extra
   const checks = needs.map(bNeed);
   // the review-fix areas she has answered stay findable on Needs you under Answered and Change asked (her app review, 24 Nov
   // 15:20), never on the board: an answered area waits on its builder, not on her
-  const answered = (board?.reviews?.areas ?? []).filter((a) => a.answered).map((a) => ({ ...bFixes(a), needs: false, answer: a.answered, status: a.answered.answer === 'Change' ? 'Change asked' : 'Accepted', tone: a.answered.answer === 'Change' ? 'info' : 'success' }));
+  // an A or B, Yes or No reads as what she said ("Picked A", "Said Yes"), an Accept as Accepted
+  const saidWord = (a) => {
+    const x = a.answered.answer ?? '';
+    if (x === 'Change') return 'Change asked';
+    const letter = x.match(/^([A-E]) ·/)?.[1];
+    if (letter) return `Picked ${letter}`;
+    if (/^(Yes|No)$/.test(x)) return `Said ${x}`;
+    return 'Accepted';
+  };
+  const answered = (board?.reviews?.areas ?? []).filter((a) => a.answered).map((a) => ({ ...bFixes(a), needs: false, answer: a.answered, status: saidWord(a), tone: a.answered.answer === 'Change' ? 'info' : 'success' }));
   return { lanes, total: lanes.reduce((s, l) => s + l.cards.length, 0), brief: boardBrief(checks), why: boardWhy(board, extra), components: parts.length, answered };
 }
 

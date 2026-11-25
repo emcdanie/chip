@@ -1,4 +1,5 @@
-// Needs you as a page of decisions (Elleta, 24 Nov 2026 morning review: "a full page of decision cards, picture large, why
+// A board card's own detail drawer (the decision, why and what changes). The Needs you page itself is the review view now
+// (NeedsYouView.jsx, 25 Nov); this file kept the drawer. Earlier: Needs you as a page of decisions (Elleta, 24 Nov 2026 morning review: "a full page of decision cards, picture large, why
 // in one line, the action already written, Yes / No; she goes Yes, Yes, Yes down the list. Nothing sends her to GitHub or
 // another site; a pull request shows what it changes inside CHIP"). Replaces the Work board under the Needs you filter:
 // the breadcrumb stays, the board goes, the cards move up.
@@ -9,7 +10,6 @@
 import { useEffect, useState } from 'react';
 import Button from '@bella/components/Button/Button';
 import Card from '@bella/components/Card/Card';
-import EmptyState from '@bella/components/EmptyState/EmptyState';
 import FilterChip from '@bella/components/FilterChip/FilterChip';
 import Input from '@bella/components/Input/Input';
 import SegmentedControl from '@bella/components/SegmentedControl/SegmentedControl';
@@ -223,7 +223,7 @@ function FixesDecision({ card, onNotice, framed = true }) {
     <Flow gap={16}>
       <Flow gap={8}>
         {framed ? <StatusDot tone={card.tone === 'success' || card.tone === 'info' ? card.tone : 'attention'} label={card.status} /> : null}
-        {framed ? <TextStack title={`${a.title}: does it look right?`} titleAs="h2" subtitle={a.bullets?.length ? undefined : a.line} /> : null}
+        {framed ? <TextStack title={a.choice && a.choice.kind !== 'look' ? a.choice.question : `${a.title}: does it look right?`} titleAs="h2" subtitle={a.bullets?.length ? undefined : a.line} /> : null}
         {a.bullets?.length ? <Bullets list={a.bullets} /> : null}
         {said ? <TextStack subtitle={`You said ${said.answer === 'Change' ? 'Change' : 'Accept'}${said.sent ? `, ${stamp(said.sent)}` : ''}${said.note ? `: ${short(noQuotes(said.note), 140)}` : ''}`} /> : null}
         {a.topics.length > 1 ? (
@@ -260,25 +260,6 @@ function FixesDecision({ card, onNotice, framed = true }) {
 
 const dotTone = (card) => (card.tone === 'danger' ? 'danger' : card.tone === 'success' ? 'success' : card.tone === 'info' ? 'info' : card.tone === 'neutral' ? 'neutral' : 'attention');
 
-function Decision({ card, onDecide, busy }) {
-  const { d, why, media, does, body } = useDecisionView(card);
-  return (
-    <Card media={media ?? undefined}>
-      <Flow gap={16}>
-        <Flow gap={8}>
-          <StatusDot tone={dotTone(card)} label={card.status ?? 'Needs you'} />
-          <TextStack title={d.ask} titleAs="h2" subtitle={why} />
-          {body}
-        </Flow>
-        {/* what the answers do in reading type, then the answers at the right edge (in a card half the page wide the helper and
-            two buttons squeezed each other onto one row, so they stack; the drawer keeps them on one footer row) */}
-        {does ? <TextStack subtitle={does} /> : null}
-        <Answers card={card} d={d} onDecide={onDecide} busy={busy} />
-      </Flow>
-    </Card>
-  );
-}
-
 /** A board card's own detail (24 Nov: "every board card is clickable and opens its detail; she can change things inside
  *  it"): the same question, why and what changes as on Needs you, with what each answer does at the left of the footer and
  *  the answers at its right edge (the drawer footer rule). */
@@ -289,7 +270,7 @@ export function CardDrawer({ card, onClose, handlers }) {
 function FixesDrawer({ card, onClose, onNotice }) {
   const { picture, body, helper, actions } = FixesDecision({ card, onNotice, framed: false });
   return (
-    <ReadingDrawer open onClose={onClose} label={`${card.title}: does it look right?`} status={card.status} answer={card.fixes.bullets?.length ? undefined : card.fixes.line} picture={picture} footer={actions} footerNote={helper}>
+    <ReadingDrawer open onClose={onClose} label={card.fixes.choice && card.fixes.choice.kind !== 'look' ? card.fixes.choice.question : `${card.title}: does it look right?`} status={card.status} answer={card.fixes.bullets?.length ? undefined : card.fixes.line} picture={picture} footer={actions} footerNote={helper}>
       <Flow gap={16} inset>
         {body}
       </Flow>
@@ -347,46 +328,4 @@ export function useDecide({ onOpen, onReview, onSession, onTerminal, onNotice, o
     return undefined;
   };
   return { decide, busy };
-}
-
-/* The page's three views (her app review, 24 Nov 15:20, from the approved review design): what still needs her answer, what she
-   accepted, and what she asked to change (waiting on its builder). */
-const VIEWS = [
-  { id: 'open', label: 'Needs your answer', empty: { mark: '🍵', title: 'Nothing needs you', line: 'Every decision is made. New ones land here.' } },
-  { id: 'accepted', label: 'Answered', empty: { mark: '📭', title: 'Nothing answered yet', line: 'What you accept shows here until its builder hands it over.' } },
-  { id: 'change', label: 'Change asked', empty: { mark: '📭', title: 'No change asked', line: 'What you send back with Change waits here for its builder.' } },
-];
-
-/** cards: the board's cards that need her; answered: the review-fix areas she has answered. onOpen(card, open) opens a drawer
- *  or the review; onNotice({tone,title,message}). */
-export default function NeedsYouList({ cards, answered = [], onOpen, onReview, onSession, onTerminal, onNotice }) {
-  const { decide, busy } = useDecide({ onOpen, onReview, onSession, onTerminal, onNotice });
-  const [view, setView] = useState('open');
-  const lists = { open: cards, accepted: answered.filter((c) => c.answer?.answer !== 'Change'), change: answered.filter((c) => c.answer?.answer === 'Change') };
-  const v = VIEWS.find((x) => x.id === view);
-  const list = lists[view];
-  return (
-    <Flow gap={24}>
-      <Flow direction="row" gap={8} wrap role="group" aria-label="Show">
-        {VIEWS.map((x) => (
-          <FilterChip key={x.id} pressed={view === x.id} onClick={() => setView(x.id)}>
-            {`${x.label} · ${lists[x.id].length}`}
-          </FilterChip>
-        ))}
-      </Flow>
-      {!list.length ? (
-        <EmptyState size="page" mark={v.empty.mark} title={v.empty.title} line={v.empty.line} />
-      ) : (
-        // the page width (24 Nov: cards sat in the left 750 with the right half empty): two columns where two cards of a readable
-        // width fit, one on a phone; cards in a row the same height
-        <Flow as="ul" direction="row" wrap fill gap={24} aria-label={`${v.label}: ${plural(list.length, 'card')}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, calc(var(--spacing-64) * 8)), 1fr))' }}>
-          {list.map((c) => (
-            <li key={c.id}>
-              {c.kind === 'fixes' ? <FixesDecision card={c} onNotice={onNotice} /> : <Decision card={c} onDecide={decide} busy={busy?.id === c.id ? busy.which : null} />}
-            </li>
-          ))}
-        </Flow>
-      )}
-    </Flow>
-  );
 }

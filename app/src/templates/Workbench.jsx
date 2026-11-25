@@ -98,9 +98,11 @@ function notesHref(open) {
  * title, subtitle: what is open and what to decide. count: the number of comments, a Link that opens the panel (open
  * state in the address, ?drawer=comments). notes(close): the panel's content.
  * picture, row: the stage and the one row under it. strip: CardStrip's props. top: the line above (counts and filters).
- * bar: the Send all bar (SendBar with inFlow).
+ * bar: the Send all bar (SendBar with inFlow). after: more under the strip (Needs you's Answered strip).
+ * footer: the answer row pinned to the foot of the window, so the answer never scrolls away (Needs you, 25 Nov: "as I
+ * click accept it moves through so I'm not scrolling all the time").
  */
-export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar }) {
+export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar, after, footer }) {
   const phone = useNarrow(640);
   const [notesOpen, setNotes] = useDrawerUrl('comments');
   // the picture's tools are the picture's own now (PicturePins draws ToolColumn on its corner, her review 24 Nov: the
@@ -143,6 +145,8 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
       {phone ? bar : null}
       {strip ? <CardStrip {...strip} /> : null}
       {phone ? null : bar}
+      {after}
+      {footer ? <div style={{ position: 'sticky', insetBlockEnd: 'var(--spacing-16)', zIndex: 2 }}>{footer}</div> : null}
     </Flow>
   );
 }

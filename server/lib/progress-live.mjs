@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { ROOT } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { BASE } from './checks.mjs';
-import { SESSIONS_DIR, areaOfFiles, isAnswered, warmCheckouts, warmSessions, workBoard } from './lanes.mjs';
+import { PROGRESS_DIR, SESSIONS_DIR, areaOfFiles, isAnswered, warmCheckouts, warmSessions, workBoard } from './lanes.mjs';
 import { projectList } from './projects.mjs';
 import { listRuns } from './runs.mjs';
 import { readDrift } from './drift.mjs';
@@ -232,7 +232,7 @@ async function computeBoard(now, over) {
   let raw = null;
   let answers = null;
   try {
-    const dir = over.progressDir ?? join(homedir(), 'DEV/chip/docs/reference/screens/progress');
+    const dir = over.progressDir ?? PROGRESS_DIR; // the same folder GET /needs/reviews reads: one snapshot of her answers
     raw = JSON.parse(readFileSync(join(dir, 'progress.json'), 'utf8')).items ?? [];
     answers = JSON.parse(readFileSync(join(dir, 'answers.json'), 'utf8'));
   } catch {}

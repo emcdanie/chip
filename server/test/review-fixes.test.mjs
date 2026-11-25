@@ -152,3 +152,85 @@ test('what changed, in plain words: up to five bullets from what-changed.md, els
   assert.deepEqual(a.bullets, ['Cards ask **one question** each', 'Yes and No at the right edge', '3', '4', '5']);
   assert.deepEqual(readBullets(join(dir, 'missing.md')), []);
 });
+
+// A or B on the card itself (25 Nov): the page's own question, options and pick ride with the card, and Needs you's one
+// Send all message (several pages, each card with its from) reads back as answered per page.
+const AB = `<h1>Toasts</h1><section class="part"><h2>Fold Toasts into BELLA Toast as a region?</h2><img src="a.png" alt="">
+<p><span class="l">What it is:</span> BELLA Toast <mark>draws one toast</mark>. CHIP places them.</p>
+<dl class="opts"><dt>A · Add a region to Toast</dt><dd>placement becomes a setting</dd><dt>B · Make it a separate BELLA part</dt><dd>a region part beside Toast</dd><dt>My pick</dt><dd>A · the region is Toast&#39;s missing half</dd></dl></section>`;
+const YN = `<section class="part"><h2>Land the code rails into the app <span class="kind">yes / no</span></h2><p>Once this lands, code is checked.</p><dl class="opts"><dt>My pick: Yes</dt><dd>the session that commits lands it</dd></dl></section>`;
+
+test('a page that asks A or B is an ab card: the question without its tag, each option, my pick and why', async () => {
+  const { readChoice } = await import('../lib/review-fixes.mjs');
+  const c = readChoice(AB);
+  assert.equal(c.kind, 'ab');
+  assert.equal(c.question, 'Fold Toasts into BELLA Toast as a region?');
+  assert.deepEqual(c.options.map((o) => [o.letter, o.label, o.why]), [['A', 'A · Add a region to Toast', 'placement becomes a setting'], ['B', 'B · Make it a separate BELLA part', 'a region part beside Toast']]);
+  assert.deepEqual(c.pick, { letter: 'A', why: "the region is Toast's missing half" });
+  assert.equal(c.why, 'BELLA Toast draws one toast.');
+});
+
+test('a yes / no page is a yesno card, by its kind tag or "My pick: Yes"; a page with no options stays a look', async () => {
+  const { readChoice } = await import('../lib/review-fixes.mjs');
+  const y = readChoice(YN);
+  assert.equal(y.kind, 'yesno');
+  assert.equal(y.question, 'Land the code rails into the app');
+  assert.deepEqual(y.options.map((o) => o.label), ['Yes', 'No']);
+  assert.deepEqual(y.pick, { letter: 'Yes', why: 'the session that commits lands it' });
+  assert.equal(readChoice(YN.replace(/<span class="kind">[^<]*<\/span>/, '').replace('My pick: Yes', 'My pick: No')).pick.letter, 'No');
+  assert.equal(readChoice('<section class="part"><h2>The whole page, 1440</h2><img src="x.png"></section>').kind, 'look');
+  assert.equal(readChoice(null).kind, 'look');
+  assert.equal(readChoice(AB.replace('<section class="part">', '<section class="part" data-decided="true">')).kind, 'look');
+});
+
+test('an area carries its choice; one Send all naming several pages answers each by its from; withdrawn folders never show', async () => {
+  const root = screens();
+  const ab = join(root, FIXES_DIR, 'toasts');
+  mkdirSync(ab);
+  writeFileSync(join(ab, 'index.html'), AB);
+  writeFileSync(join(ab, 'a.png'), 'x');
+  mkdirSync(join(root, FIXES_DIR, 'needs-you-one-card-per-row'));
+  writeFileSync(join(root, FIXES_DIR, 'needs-you-one-card-per-row', 'a.png'), 'x');
+  let r = reviewsWaiting({ screens: root, review: REVIEW });
+  assert.equal(r.areas.find((a) => a.slug === 'toasts').choice.kind, 'ab');
+  assert.equal(r.areas.find((a) => a.slug === 'needs-you').choice.kind, 'look');
+  assert.ok(!r.areas.some((a) => a.slug === 'needs-you-one-card-per-row'));
+  const sent = new Date(Date.now() + 60_000).toISOString();
+  writeFileSync(join(root, 'progress', 'answers.json'), JSON.stringify([
+    { sent, answers: { type: 'batch', page: 'Needs you · 2 answers', url: '/needs-you', cards: [
+      { from: `/screens/${FIXES_DIR}/toasts/`, title: 'Fold Toasts into BELLA Toast as a region?', answer: 'A · Add a region to Toast', thumb: null, note: null },
+      { from: `/screens/${FIXES_DIR}/needs-you/index.html`, title: 'Needs you', answer: 'Accept', thumb: null, note: null },
+    ] } },
+  ]));
+  r = reviewsWaiting({ screens: root, review: REVIEW });
+  assert.equal(r.areas.find((a) => a.slug === 'toasts').answered.answer, 'A · Add a region to Toast');
+  assert.equal(r.areas.find((a) => a.slug === 'needs-you').answered.answer, 'Accept', '/x/index.html and /x/ are one page');
+  const m = boardModel({ board: { reviews: r, progress: { reached: true, items: [], tasks: [] }, board: { place: {}, order: {} } } });
+  assert.equal(m.answered.find((c) => c.id === 'fixes-toasts').status, 'Picked A');
+});
+
+test('one queue: a card she answered here leaves it at once, a sent one stays out until a picture changes', async () => {
+  const { waitingOnHer, fixCardBody } = await import('../../app/src/pages/needsYouModel.js');
+  const fx = (id, changedAt) => ({ id, kind: 'fixes', fixes: { changedAt, url: `${REVIEW}../${FIXES_DIR}/${id}/`, title: id, choice: { kind: 'ab', question: `Which ${id}?` } } });
+  const page = { id: 'p', kind: 'review', line: 'Review page · 1 of 2 to pick', open: { kind: 'page', href: 'http://localhost:3123/screens/x/' } };
+  const cards = [fx('a', 't1'), fx('b', 't1'), fx('c', 't1'), page];
+  const st = { reviews: { '/screens/x/': { done: true } }, reviewSent: {}, fixes: { a: { answer: 'A · one' } }, fixSent: { b: 't1', c: 't0' } };
+  assert.deepEqual(waitingOnHer(cards, st).map((c) => c.id), ['c']);
+  const body = fixCardBody(cards[0].fixes, { answer: 'A · one', note: ' ok ' });
+  assert.deepEqual([body.from, body.title, body.answer, body.note], [`/screens/${FIXES_DIR}/a/`, 'Which a?', 'A · one', 'ok']);
+});
+
+test('a card that summarises a fuller page (meta answers-from) is answered once any answer comes from that page', async () => {
+  const root = screens();
+  const dir = join(root, FIXES_DIR, 'phone-views-research');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'index.html'), '<head><meta name="answers-from" content="/screens/2026-11-25-mobile-patterns/"></head><h1>Phone views</h1>');
+  writeFileSync(join(dir, 'after-1440.png'), 'x');
+  let a = reviewsWaiting({ screens: root, review: REVIEW }).areas.find((x) => x.slug === 'phone-views-research');
+  assert.equal(a.answersFrom, '/screens/2026-11-25-mobile-patterns/');
+  assert.equal(a.answered, null);
+  const sent = new Date(Date.now() + 60_000).toISOString();
+  writeFileSync(join(root, 'progress', 'answers.json'), JSON.stringify([{ sent, answers: { url: '/screens/2026-11-25-mobile-patterns/index.html', cards: [{ title: 'Which places get a tab', answer: 'A · Work, Needs you' }] } }]));
+  a = reviewsWaiting({ screens: root, review: REVIEW }).areas.find((x) => x.slug === 'phone-views-research');
+  assert.equal(a.answered.answer, 'A · Work, Needs you');
+});

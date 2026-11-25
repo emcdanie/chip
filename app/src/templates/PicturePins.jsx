@@ -6,8 +6,8 @@
 // tool column beside the picture). No Mark up mode. Shared by Playground Picks and the Needs
 // you view so both behave alike.
 //
-// BELLA parts: Stage (the plain stage the picture stands on), ToolColumn (zoom in, Fit, zoom out, on the picture's
-// top-left corner; a row under it when the picture is narrow), Pin (comment), Card, Avatar, Input, Button, TextStack.
+// BELLA parts: Stage (the plain stage the picture stands on), ToolColumn (zoom in, Fit, zoom out, one small row at
+// the top right above the picture, never over it), Pin (comment), Card, Avatar, Input, Button, TextStack.
 // BELLA GAPS (named, not drawn here): a Comment popover with a pin (the box is a Card placed by this file); a
 // ToolColumn without Light or dark and Compare (so three Buttons); Stage's frame mode keeps about 130px of
 // padding and a size row around the picture, so the plain stage carries it.
@@ -289,9 +289,8 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
   // Fit always works: from any zoom it goes back to Fit; at Fit it toggles to the whole picture (when Fit fills the
   // width) and back. Zoom out always goes a step down; Esc and 0 go back to Fit.
   const fitToggle = () => setZoom(zoom != null ? null : Math.abs(whole - fit) > 0.001 ? whole : null);
-  const narrowWrap = (room?.w ?? Infinity) < 460;
   const tools = (
-    <ToolColumn tools="view" orientation={narrowWrap ? 'horizontal' : 'vertical'} label="Picture tools" showZoom={false} zoom={Math.round(k * 100)} onZoomChange={(z) => zoomTo(z / 100)} onFit={fitToggle} />
+    <ToolColumn tools="view" orientation="horizontal" label="Picture tools" showZoom={false} zoom={Math.round(k * 100)} onZoomChange={(z) => zoomTo(z / 100)} onFit={fitToggle} />
   );
   const label = (p) => number(p);
   const nextNo = number({ id: 'new', isNew: true });
@@ -315,14 +314,9 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
           }
         }}
       >
-        {/* the picture's tools sit on its top-left corner and stay in view while the page scrolls past the picture
-            (Workbench tools stay in reach, 23 Nov; on the picture, her review 24 Nov): a sticky row of no height, so it
-            takes no room and rides at the top of the window until the picture's foot passes */}
-        {narrowWrap ? null : (
-          <div style={{ position: 'sticky', insetBlockStart: 'var(--spacing-16)', blockSize: 0, zIndex: 1 }}>
-            <div style={{ position: 'absolute', insetBlockStart: 'var(--spacing-16)', insetInlineStart: 'var(--spacing-16)' }}>{tools}</div>
-          </div>
-        )}
+        {/* the picture's tools: one small group at the top right, in a row above the picture, never over it and not in a
+            side column (her decision, 25 Nov: "it's always on top of the images. Aren't they usually on the top right?") */}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBlockEnd: 'var(--spacing-8)' }}>{tools}</div>
         <div
           ref={scroller}
           tabIndex={0}
@@ -330,7 +324,7 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
           aria-label={`${alt}. Enter adds a comment at the centre, plus and minus zoom, 0 fits, hold Space and drag to pan.`}
           onKeyDown={onKeys}
           onPointerDownCapture={startPan}
-          style={{ display: 'flex', overflow: 'auto', blockSize: zoom == null ? Math.min(avail, Math.ceil(size.h * fit)) : avail, inlineSize: '100%', cursor: panning ? 'grabbing' : 'crosshair' }}
+          style={{ display: 'flex', overflow: 'auto', blockSize: zoom == null ? Math.min(avail, Math.ceil(size.h * fit)) : avail, cursor: panning ? 'grabbing' : 'crosshair', inlineSize: '100%' }}
         >
           <div ref={inner} onClick={drop} style={{ position: 'relative', margin: 'auto', flexShrink: 0, inlineSize: size.w * k, blockSize: size.h * k }}>
             <img src={src} alt={alt} draggable={false} style={{ display: 'block', inlineSize: '100%', blockSize: '100%' }} />
@@ -346,11 +340,6 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
             ) : null}
           </div>
         </div>
-        {narrowWrap ? (
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBlockStart: 'var(--spacing-8)' }}>{tools}</div>
-        ) : null}
-        {/* the picture's tools sit on the picture (her review, 24 Nov: the column was "too wide and sits oddly at the
-            side"): BELLA ToolColumn at its top-left corner; under the picture, in a row, when the picture is narrow */}
         {/* no floating "Saved" on the picture (her review, 24 Nov: loose text on the picture); the pin itself, and the page's own
             line or bar (the card's helper, the Send all bar), say a comment is kept */}
         {open && place ? (

@@ -37,7 +37,7 @@ import ResultsBar from '../templates/ResultsBar.jsx';
 import NoResults from '../templates/NoResults.jsx';
 import WorkDrawer from './WorkDrawer.jsx';
 import NeedsYouView from './NeedsYouView.jsx';
-import NeedsYouList, { CardDrawer } from './NeedsYouList.jsx';
+import { CardDrawer } from './NeedsYouList.jsx';
 import useNarrow from '../templates/useNarrow.js';
 import useCached from '../templates/useCached.js';
 import { AREAS, LANES, LANE_TAG, LANE_NAMES, filterFromHash, going, needsOrder, tableArea, tableStatus, projectStats, runnable, saveMove, shown } from './workModel.js';
@@ -646,7 +646,15 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
               onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` })}
             />
           ) : deciding ? (
-            <NeedsYouList cards={needsOrder((model.lanes.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs))} answered={all?.answered ?? []} {...handlers} />
+            // Needs you opens on the review view (25 Nov): the picture large, the answer in a footer that stays put, each
+            // answer moving to the next card at once; the old long list of cards is gone
+            <NeedsYouView
+              cards={needsOrder((model.lanes.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs))}
+              answered={all?.answered ?? []}
+              onBack={() => setFilter(null)}
+              onOpenOther={(c) => open({ ...c, fromNeedsView: true })}
+              onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` })}
+            />
           ) : projectName && stats.cards === 0 && !q ? (
             <EmptyState size="page" {...markOf('🔌')} title={`Nothing from ${projectName} is on the board`} line={`No card is tagged ${projectName}. Start a task for it from New, or connect a Claude Code session working in its folder, and its cards show here.`} />
           ) : model.total === 0 && (filter || q) ? (

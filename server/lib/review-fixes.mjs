@@ -12,6 +12,19 @@ export const FIXES_DIR = '2026-11-24-review-fixes';
 /* The A/B pages waiting on her pick (coordinator, 24 Nov 10:40); a hash opens the page at that section. */
 export const WAITING_PAGES = ['2026-11-24-phone-shell/', '2026-11-24-tools-row/', '2026-11-23-components-gap/#nav', '2026-11-24-prop-decisions/', '2026-11-23-old-pages/'];
 
+// a page's address as answers name it: "/x/index.html" and "/x/" are the same page
+const pathOf = (u) => {
+  if (!u) return null;
+  try {
+    return new URL(u, 'http://x').pathname.replace(/\/index\.html$/, '/');
+  } catch {
+    return null;
+  }
+};
+
+/* Folders whose question was withdrawn (25 Nov: the one-card-per-row card): never offered as a card again. */
+export const WITHDRAWN = new Set(['needs-you-one-card-per-row']);
+
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const ROLE = [
   ['after', /(^|[-_/])(after|now|built)(?=[-_/.]|$)/i],
@@ -50,6 +63,57 @@ export function readBullets(file, max = 5) {
     .slice(0, max);
 }
 
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', middot: '·', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', mdash: '—', ndash: '–', hellip: '…' };
+/** Text of an HTML fragment: tags dropped, entities read, spaces folded. */
+export const textOfHtml = (h) =>
+  String(h ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (ENT[e.toLowerCase()] ?? m)))
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([.,;:?!)])/g, '$1')
+    .trim();
+
+/**
+ * What a review page asks, as decide.js reads it, so the Needs you card can answer it in place (25 Nov: A/B choices on the
+ * card itself). The first <section class="part"> that asks something decides: "A ·", "B ·" terms make it an A/B (kind ab)
+ * with "My pick" naming the letter and why; a "yes / no" kind tag or a "My pick: Yes" term makes it a yes / no; anything
+ * else, or no page, is a look (Accept / Change, as before). question is the h2 without its kind tag.
+ */
+export function readChoice(html) {
+  const look = { kind: 'look', question: null, why: null, options: [], pick: null };
+  if (!html) return look;
+  for (const m of String(html).matchAll(/<section class="part"([^>]*)>([\s\S]*?)<\/section>/g)) {
+    if (/data-decided="true"/.test(m[1])) continue;
+    const sec = m[2];
+    const h2 = sec.match(/<h2[^>]*>([\s\S]*?)<\/h2>/)?.[1];
+    if (h2 == null) continue;
+    const kindTag = textOfHtml(h2.match(/<span class="kind"[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? '');
+    const question = textOfHtml(h2.replace(/<span class="kind"[^>]*>[\s\S]*?<\/span>/g, '')) || null;
+    const terms = [...sec.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*(?:<dd[^>]*>([\s\S]*?)<\/dd>)?/g)].map((t) => ({ dt: textOfHtml(t[1]), dd: textOfHtml(t[2] ?? '') }));
+    const options = terms
+      .map((t) => ({ m: t.dt.match(/^([A-E]) · (.+)$/), why: t.dd, label: t.dt }))
+      .filter((t) => t.m)
+      .map((t) => ({ letter: t.m[1], label: t.label, text: t.m[2].trim(), why: t.why || null }));
+    // the one-line why: the first sentence of the card's first paragraph or bullet
+    const lead = textOfHtml(sec.match(/<(?:p|li)[^>]*>([\s\S]*?)<\/(?:p|li)>/)?.[1] ?? '').replace(/^[^:]{1,24}:\s+/, '');
+    const reason = lead ? lead.split(/(?<=[.?!])\s/)[0] : null;
+    const mp = terms.find((t) => /^my pick\b/i.test(t.dt));
+    // "My pick" + "A · why", or "My pick: Yes" + why
+    const said = mp ? (mp.dt.replace(/^my pick\s*:?\s*/i, '') || mp.dd) : '';
+    const why = mp ? (mp.dt.replace(/^my pick\s*:?\s*/i, '') ? mp.dd : mp.dd.replace(/^([A-E]|Yes|No)\b\s*[·:,-]?\s*/i, '')) || null : null;
+    if (options.length >= 2) {
+      const letter = said.match(/^([A-E])\b/)?.[1] ?? null;
+      return { kind: 'ab', question, why: reason, options, pick: letter && options.some((o) => o.letter === letter) ? { letter, why } : null };
+    }
+    const yn = said.match(/^(Yes|No)\b/i)?.[1];
+    if (/yes\s*\/\s*no/i.test(kindTag) || yn) {
+      const letter = yn ? yn[0].toUpperCase() + yn.slice(1).toLowerCase() : null;
+      return { kind: 'yesno', question, why: reason, options: [{ letter: 'Yes', label: 'Yes', text: 'Yes', why: null }, { letter: 'No', label: 'No', text: 'No', why: null }], pick: letter ? { letter, why } : null };
+    }
+  }
+  return look;
+}
+
 /** An area folder as one card: its pictures paired before and after by topic and width, its newest change, its page line. */
 export function readArea(dir, slug, base) {
   const files = [];
@@ -79,10 +143,15 @@ export function readArea(dir, slug, base) {
   }
   for (const t of topics.values()) t.views.sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
   let lede = null;
+  let choice = readChoice(null);
+  let answersFrom = null;
   const page = join(dir, 'index.html');
   if (existsSync(page)) {
     const html = readFileSync(page, 'utf8');
     lede = (html.match(/<h1[^>]*>([^<]+)/)?.[1] ?? '').trim() || null;
+    choice = readChoice(html);
+    // a card that summarises a fuller page where she answers (25 Nov): <meta name="answers-from" content="/screens/x/">
+    answersFrom = pathOf(html.match(/<meta[^>]+name="answers-from"[^>]+content="([^"]+)"/)?.[1] ?? html.match(/<meta[^>]+content="([^"]+)"[^>]+name="answers-from"/)?.[1] ?? null);
   }
   // what changed, in plain words: up to five "- " bullets from the folder's what-changed.md (24 Nov: "What changed: motion,
   // shape and space…" was file keywords, not what changed); without the file, the line below stands
@@ -98,24 +167,22 @@ export function readArea(dir, slug, base) {
     bullets,
     topics: [...topics.values()],
     pictures: files.length,
+    // what the page asks (ab | yesno | look), its options and the pick, so the card answers it in place
+    choice,
+    answersFrom,
     changedAt: changedAt ? new Date(changedAt).toISOString() : null,
   };
 }
 
-/** Her last answer to one page (answers.json, cards shape, matched by the page's address), with when she sent it. */
+/** Her last answer to one page (answers.json, cards shape), with when she sent it. A card is matched by its own from address
+ *  when it has one (Needs you's Send all posts several pages' answers in one message), else by the message's url. */
 export function lastAnswer(answers, path) {
   let out = null;
   for (const e of Array.isArray(answers) ? answers : []) {
     const a = e?.answers;
-    if (!a?.cards || !a.url) continue;
-    let p;
-    try {
-      p = new URL(a.url, 'http://x').pathname;
-    } catch {
-      continue;
-    }
-    if (p !== path) continue;
-    const hit = a.cards.find((c) => c.answer || c.note);
+    if (!a?.cards) continue;
+    const at = a.url ? pathOf(a.url) : null;
+    const hit = a.cards.find((c) => (c?.answer || c?.note) && (c.from ? pathOf(c.from) : at) === path) ?? (at === path ? a.cards.find((c) => c?.answer || c?.note) : null);
     if (hit) out = { answer: hit.answer ?? null, note: hit.note ?? null, sent: e.sent ?? null };
   }
   return out;
@@ -131,10 +198,12 @@ export function readPage(dir, rel, base, answers) {
   const parts = [...html.matchAll(/<section class="part"[^>]*>\s*<h2[^>]*>([^<]+)/g)].map((m) => m[1].trim());
   const path = new URL(`../${folder}`, base).pathname;
   const answered = new Set();
+  // matched by each card's own from address, else the message's url (one Send all carries several pages)
   for (const e of Array.isArray(answers) ? answers : []) {
     const a = e?.answers;
-    if (!a?.cards || new URL(a.url ?? '/', 'http://x').pathname !== path) continue;
-    for (const c of a.cards) if (c.answer) answered.add(String(c.title).trim());
+    if (!a?.cards) continue;
+    const at = pathOf(a.url ?? '/');
+    for (const c of a.cards) if (c?.answer && (c.from ? pathOf(c.from) : at) === path) answered.add(String(c.title).trim());
   }
   const open = parts.filter((t) => !answered.has(t)).length;
   const img = html.match(/<img[^>]+src="([^"]+)"/)?.[1] ?? null;
@@ -152,11 +221,12 @@ export function reviewsWaiting({ screens = SCREENS_DIR, review = REVIEW_URL, now
   if (existsSync(fixesDir)) {
     for (const slug of readdirSync(fixesDir).sort()) {
       const dir = join(fixesDir, slug);
-      if (!statSync(dir).isDirectory()) continue;
+      if (!statSync(dir).isDirectory() || WITHDRAWN.has(slug)) continue;
       const base = new URL(`../${FIXES_DIR}/${slug}/`, review).href;
       const area = readArea(dir, slug, base);
       if (!area.pictures) continue;
-      const said = lastAnswer(answers, new URL(base).pathname);
+      // her answer on the card's own page, else (answers-from) any answer sent from the fuller page it summarises
+      const said = lastAnswer(answers, new URL(base).pathname) ?? (area.answersFrom ? lastAnswer(answers, area.answersFrom) : null);
       // answered stays answered until a picture changes after her answer
       const stale = said?.sent && area.changedAt && Date.parse(area.changedAt) > Date.parse(said.sent);
       areas.push({ ...area, answered: said && !stale ? said : null, changedSinceAnswer: !!stale });

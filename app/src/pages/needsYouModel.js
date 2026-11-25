@@ -102,3 +102,64 @@ export function countAnswers(state = {}) {
 
 /** The address the review page's server takes answers at: the same server the page came from. */
 export const answersUrl = (pageUrl) => new URL('/answers', pageUrl).href;
+
+/* Her answers on review-fix cards (Accept, Change, A or B, Yes or No), kept on her machine until one Send all (25 Nov: "an
+   answered card leaves the queue at once"). id -> { answer, note, pins }. Every change tells the menu's count at once. */
+const FIX_KEEP = 'chip:needs-you:fixes';
+export const DRAFTS_EVENT = 'chip:needs-drafts';
+const REVIEW_KEEP = 'chip:needs-you';
+const read = (k) => {
+  try {
+    return JSON.parse(localStorage.getItem(k) || '{}');
+  } catch {
+    return {};
+  }
+};
+export const KEEPS = { reviews: REVIEW_KEEP, reviewSent: `${REVIEW_KEEP}:sent`, fixes: FIX_KEEP, fixSent: `${FIX_KEEP}-sent` };
+/** Everything kept on her machine for Needs you: review-page drafts, fix drafts, and what was sent (so a sent card stays out
+ *  of the queue until the board reads her answer back). */
+export const readDrafts = () => ({ reviews: read(KEEPS.reviews), reviewSent: read(KEEPS.reviewSent), fixes: read(KEEPS.fixes), fixSent: read(KEEPS.fixSent) });
+export function writeDraft(key, value) {
+  try {
+    localStorage.setItem(KEEPS[key], JSON.stringify(value));
+  } catch {
+    /* a private window keeps nothing: the answers still send */
+  }
+  try {
+    window.dispatchEvent(new Event(DRAFTS_EVENT));
+  } catch {}
+}
+const pathOf = (href) => {
+  try {
+    return new URL(href, 'http://x').pathname;
+  } catch {
+    return null;
+  }
+};
+/** A card she has answered (not sent yet, or sent and not read back yet): it leaves the queue at once. */
+export function isAnsweredHere(card, st = readDrafts()) {
+  if (card.kind === 'fixes') return !!st.fixes[card.id]?.answer || (card.id in st.fixSent && st.fixSent[card.id] === (card.fixes?.changedAt ?? null));
+  if (card.open?.kind !== 'page') return false;
+  const src = pathOf(card.open.href);
+  return !!st.reviews[src]?.done || st.reviewSent[src] === card.line;
+}
+/** The queue: the cards that still wait on her answer. The menu's count and the review view read this one list. */
+export const waitingOnHer = (cards, st = readDrafts()) => (cards ?? []).filter((c) => !isAnsweredHere(c, st));
+
+/** A review-fix card's answer as one card of the Send all message (decide.js's card shape, from = the area's page path, so
+ *  GET /needs/reviews reads it back with lastAnswer). */
+export function fixCardBody(area, draft) {
+  const path = pathOf(area.url);
+  const said = (draft.pins ?? []).filter((p) => (p.note ?? '').trim());
+  const where = (p) => [p.topic, p.width ? String(p.width) : null, p.side === 'before' ? 'before' : null].filter(Boolean).join(' · ');
+  const note = [(draft.note ?? '').trim() || null, ...said.map((p, i) => `pin ${i + 1}${where(p) ? ` (${where(p)})` : ''}: ${p.note.trim()}`)].filter(Boolean).join(' · ') || null;
+  const question = area.choice?.kind === 'look' ? null : area.choice?.question;
+  return {
+    from: path,
+    title: question || area.title,
+    answer: draft.answer ?? null,
+    thumb: null,
+    note,
+    pins: said.length ? said.map((p, i) => ({ n: i + 1, note: p.note.trim(), x: p.x, y: p.y, picture: p.shot, topic: p.topic, width: p.width ?? null, side: p.side })) : undefined,
+  };
+}
