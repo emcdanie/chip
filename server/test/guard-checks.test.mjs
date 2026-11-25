@@ -19,6 +19,7 @@ function guard(files) {
     cpSync(join(dirname(GUARD), 'lib'), join(root, 'scripts', 'lib'), { recursive: true }); // the guard imports its helpers from scripts/lib
     mkdirSync(join(root, 'data'), { recursive: true });
     writeFileSync(join(root, 'data', 'on-system-baseline.json'), JSON.stringify({ files: {} }));
+    cpSync(join(dirname(GUARD), '..', 'data', 'rules.json'), join(root, 'data', 'rules.json')); // the rails checks read the shared rules file
     mkdirSync(join(root, 'app', 'src', 'pages'), { recursive: true });
     mkdirSync(join(root, 'app', 'src', 'templates'), { recursive: true }); // the guard scans both
     for (const [path, text] of Object.entries(files)) {

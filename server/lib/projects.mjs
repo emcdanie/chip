@@ -21,7 +21,7 @@ const home = (p) => (typeof p === 'string' ? p.replace(/^~(?=\/|$)/, homedir()) 
 // with no "projects" in the config: CHIP and BELLA, which config.mjs already
 // knows, and the Playground's site folder
 const FALLBACK = [
-  { id: 'chip', name: 'CHIP', short: 'CHIP', repo: ROOT, pages: { kind: 'hash', file: 'app/src/App.jsx' } },
+  { id: 'chip', name: 'CHIP', short: 'CHIP', repo: ROOT, pages: { kind: 'hash', file: 'app/src/main.jsx' } },
   { id: 'site', name: 'Site', short: 'Site', repo: process.env.CHIP_PLAY_SITE_DIR || join(homedir(), 'DEV', 'ctrl-alt-design'), pages: { kind: 'next' }, dev: { command: 'npm run dev', port: 3000 } },
   { id: 'bella', name: 'BELLA', short: 'BELLA', repo: BELLA_DIR, pages: { kind: 'storybook' }, dev: { command: 'npm run storybook', port: 6006 } },
 ];
@@ -98,24 +98,13 @@ function nextPages(repo, expand = {}) {
   return out.sort((a, b) => a.route.localeCompare(b.route));
 }
 
-// CHIP: the hash routes in its own nav list ({ id: 'health', label: 'Overview', … }),
-// PAGES today, WORKSPACES on older branches
-function hashPages(repo, file = 'app/src/App.jsx') {
+// CHIP: the hash routes of the pages on the CHIP / Screen template, listed in NEW_PAGES in app/src/main.jsx
+function hashPages(repo, file = 'app/src/main.jsx') {
   const f = join(repo, file);
   if (!existsSync(f)) return [];
-  const src = readFileSync(f, 'utf8');
-  const at = src.search(/const (PAGES|WORKSPACES) = \[/);
-  if (at < 0) return [];
-  const list = src.slice(at, src.indexOf('];', at));
-  const old = [...list.matchAll(/\{\s*id:\s*'([\w-]+)',\s*label:\s*'([^']+)'/g)].map(([, id, label]) => ({ route: `#/${id}`, label, file }));
-  // pages on the new CHIP / Screen template (app/src/main.jsx NEW_PAGES) come
-  // first; an old page is listed only while no new page has its route or its
-  // name (19 Nov audit: the Page menu said "Overview" for the new Health).
-  const main = join(repo, 'app/src/main.jsx');
-  const m = existsSync(main) ? readFileSync(main, 'utf8').match(/const NEW_PAGES = \[([\s\S]*?)\];/) : null;
-  const pages = m ? [...m[1].matchAll(/\{\s*id:\s*'([\w-]+)',\s*label:\s*'([^']+)'/g)].map(([, id, label]) => ({ route: `#/${id}`, label, file: 'app/src/main.jsx' })) : [];
-  for (const o of old) if (!pages.some((p) => p.route === o.route || p.label === o.label || (o.label === 'Overview' && p.label === 'Health'))) pages.push(o);
-  return pages;
+  const m = readFileSync(f, 'utf8').match(/const NEW_PAGES = \[([\s\S]*?)\];/);
+  if (!m) return [];
+  return [...m[1].matchAll(/\{\s*id:\s*'([\w-]+)',\s*label:\s*'([^']+)'/g)].map(([, id, label]) => ({ route: `#/${id}`, label, file }));
 }
 
 // BELLA: one entry per stories file, at its docs page in Storybook (the

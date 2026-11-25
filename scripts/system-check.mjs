@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { RAILS_KINDS } from './lib/on-system-rules.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const g = spawnSync(process.execPath, [join(ROOT, 'scripts/on-system-guard.mjs')], { cwd: ROOT, encoding: 'utf8' });
@@ -19,6 +20,7 @@ for (const f of walk(join(ROOT, 'app/src')).filter((x) => /\.jsx?$/.test(x))) {
   for (const m of readFileSync(f, 'utf8').matchAll(/@bella\/components\/([A-Za-z0-9]+)\//g)) parts.add(m[1]);
 }
 console.log(`on-system guard: ${g.status === 0 ? 'clean' : 'FAILS'}`);
-console.log(`off-system constructs held by the baseline: ${held} in ${files.length} files`);
+const added = files.reduce((s, [, k]) => s + Object.entries(k).filter(([c]) => RAILS_KINDS.has(c)).reduce((a, [, n]) => a + n, 0), 0);
+console.log(`off-system constructs held by the baseline: ${held - added} of the first kinds, plus ${added} of the kinds measured from 25 Nov (${files.length} files)`);
 console.log(`BELLA parts app/src imports: ${parts.size}`);
 process.exit(g.status === 0 ? 0 : 1);

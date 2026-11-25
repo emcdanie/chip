@@ -26,7 +26,8 @@
 
 # Internal setup notes + Claude Code local settings
 /setup/
-/.claude/
+/.claude/*
+!/.claude/settings.json
 /server/.claude/
 
 # Reference mocks: personal, local only
