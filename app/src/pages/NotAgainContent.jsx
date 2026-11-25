@@ -184,8 +184,8 @@ function runAllPlan(todo, data) {
   return {
     title: `Run ${fixes(todo.length)}`,
     from: 'Not again · Library',
-    summary: `${fixes(todo.length)} have ${plural(total, 'part')} to work on now. One run does them all, one fix after the other.`,
-    brief: [`Run ${fixes(todo.length)} from the Library, one after the other. For each part:`, ...lines, 'Change only what each line names. Ask before changing a token.'].join('\n'),
+    summary: `${plural(total, 'part')} to work on now, across ${fixes(todo.length)}. One run does them all, one fix after the other.`,
+    brief: [`Run ${fixes(todo.length)} from the Library, one after the other.`, 'For each part:', ...lines, 'Change only what each line names. Ask before changing a token.'].join('\n'),
     // one short line per fix for reading (no colon, so it stays a list of steps, not a parts table)
     outline: todo.map(({ f, parts }) => `${f.name} on ${plural(parts.length, 'part')} (${few(parts)})`),
     steps: todo.map(({ f, parts }) => ({ id: f.check, title: f.name, line: `${plural(parts.length, 'part')}: ${few(parts)}` })),
