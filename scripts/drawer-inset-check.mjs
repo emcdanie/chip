@@ -2,12 +2,14 @@
 // Health at 1440, 768 and 320 and measures, in px, the left edge of the title text and of every block under it
 // (chart, bars, group rows, rows, headings, notices), and the right edge of the close button against each block's
 // right edge (rows sit bare by the template's rule: their own 16 puts the content on the title's edge, so rows are not measured as boxes). FAILS when any block's left or right differs from the title's by more than 1px. It prints every number,
-// so it cannot pass on nothing. Usage: node scripts/drawer-inset-check.mjs [--app http://localhost:3160]
+// so it cannot pass on nothing. In every drawer and every group it opens it also FAILS a state mark that is not BELLA's
+// StatusDot and its word (a Tag in a Step, a dotted or state-word Tag, StatusPill, a left bar, a diamond or square; 25 Nov). Usage: node scripts/drawer-inset-check.mjs [--app http://localhost:3160]
 // Needs a CHIP server and Playwright in BELLA_DIR. Exit 1 on any failure.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { bellaDir } from './lib/bella-dir.mjs';
 import { createGuard } from './lib/browser-guard.mjs';
+import { collectMarks, judgeMarks } from './lib/status-marks.mjs';
 
 const i = process.argv.indexOf('--app');
 const APP = i > 0 ? process.argv[i + 1] : 'http://localhost:3160';
@@ -69,6 +71,11 @@ for (const width of WIDTHS) {
       acc.lines.push(`${off.length ? 'FAIL' : 'ok  '} ${width} ${d.name}: title left ${res.L}, close right ${res.R}, ${res.rows.length} blocks, ${off.length} off`);
       for (const [n, l, rt] of off.slice(0, 6)) acc.lines.push(`       ${n}: left ${l} right ${rt}`);
       if (off.length) acc.bad++;
+      // one status mark (24 Nov): what the drawer draws as it opens holds no state mark but StatusDot and its word
+      const marks = judgeMarks(await page.evaluate(collectMarks));
+      acc.lines.push(`${marks.length ? 'FAIL' : 'ok  '} ${width} ${d.name}: ${marks.length} state marks that are not the status dot`);
+      for (const m of [...new Set(marks)].slice(0, 6)) acc.lines.push(`       ${m}`);
+      if (marks.length) acc.bad++;
       await page.keyboard.press('Escape');
     });
   }
@@ -153,6 +160,8 @@ for (const width of WIDTHS) {
         if ((res.scrolls && res.empty > 160) || res.empty < -2) problems.push(`${groups[i]}: ${res.empty}px between the last content and the body's end`);
         for (const c of res.cut.slice(0, 2)) problems.push(`${groups[i]}: text ends in an ellipsis ("${c}")`);
         for (const c of res.clipped.slice(0, 2)) problems.push(`${groups[i]}: text is clipped ("${c}")`);
+        // one status mark (24 Nov), inside every group as it opens
+        for (const m of judgeMarks(await page.evaluate(collectMarks))) problems.push(`${groups[i]}: ${m}`);
       }
       acc.measured += groups.length;
       acc.lines.push(`${problems.length ? 'FAIL' : 'ok  '} ${width} ${d.name}: ${groups.length} groups opened and scrolled to the end, ${problems.length} problems`);

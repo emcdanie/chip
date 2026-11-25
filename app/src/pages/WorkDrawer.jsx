@@ -26,7 +26,6 @@ import Disclosure from '@bella/components/Disclosure/Disclosure';
 import ListRow from '@bella/components/ListRow/ListRow';
 import TourStep from '@bella/components/TourStep/TourStep';
 import Step from '@bella/components/Step/Step';
-import Tag from '@bella/components/Tag/Tag';
 import StatCard from '@bella/components/StatCard/StatCard';
 import Progress from '@bella/components/Progress/Progress';
 import Flow from '../templates/Flow.jsx';
@@ -589,7 +588,7 @@ function SessionDrawer({ item, onClose }) {
         {steps.length ? (
           <Flow as="ol" gap={0} aria-label="Steps">
             {steps.map((s, i) => (
-                <Step key={i} layout="vertical" number={i + 1} title={s.text} state={STEP_STATE[s.status] ?? 'pending'} selected={s.status === 'in_progress'} tag={<Tag variant="line" tone={s.status === 'completed' ? 'success' : s.status === 'in_progress' ? 'info' : 'default'}>{s.status === 'completed' ? 'Done' : s.status === 'in_progress' ? 'Now' : 'Left'}</Tag>} showLineAbove={i > 0} showConnector={i < steps.length - 1} />
+                <Step key={i} layout="vertical" number={i + 1} title={s.text} state={STEP_STATE[s.status] ?? 'pending'} selected={s.status === 'in_progress'} tag={s.status === 'completed' ? 'Done' : s.status === 'in_progress' ? 'Now' : 'Left'} showLineAbove={i > 0} showConnector={i < steps.length - 1} />
             ))}
           </Flow>
         ) : (

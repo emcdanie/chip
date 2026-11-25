@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { sourceMark } from './lib/status-marks.mjs';
 import { loadRules, scanRails, fixRails, liveFiles, debtSummary, GAP } from './lib/on-system-rules.mjs';
 import { RECORD, WATCHED, leaderInputsHash, PROCESS_RECORD, PROCESS_WATCHED, processInputsHash, CARD_RECORD, routeWhy, scrollWhy, RESPONSIVE_RECORD, PAGE_ROUTES, responsiveWhy, fileHashes, cardWatched, STRIP_WATCHED, STRIP_RECORD, stripInputsHash, SCROLL_WATCHED, SCROLL_RECORD, scrollInputsHash, DRAWER_WATCHED, DRAWER_RECORD, drawerInputsHash } from './lib/stage-leaders.mjs';
 
@@ -258,6 +259,9 @@ if (leaving.length) {
   const marks = lines.filter(([f, , l]) => MARK.test(l) || (PILL.test(l) && !f.endsWith('specimens.jsx')));
   const waiting = Object.keys(WAITING).filter((k) => lines.some(([, , l]) => l.includes(`<${k}`)));
   for (const k of waiting) console.log(`on-system-guard: waiting on BELLA, ${k}: ${WAITING[k]}.`);
+  // 25 Nov: a Tag used as a state (in Step's tag slot, with a dot, its tone following a state, or saying a state word)
+  // is a state mark too (lib/status-marks.mjs)
+  for (const [f, n, l] of lines) { const why = !f.endsWith('specimens.jsx') && sourceMark(l); if (why) marks.push([f, n, `${why}: ${l}`]); }
   if (marks.length) {
     console.log('on-system-guard: a state mark that is not the status dot. Commit blocked (use BELLA StatusDot and its word; a plain list carries no mark).');
     for (const [f, n, l] of marks) console.log(`  ${f}:${n}  ${l.trim().slice(0, 100)}`);

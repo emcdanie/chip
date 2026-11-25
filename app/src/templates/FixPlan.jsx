@@ -18,7 +18,6 @@ import Flow from './Flow.jsx';
 import { Inset, ListHead, ReadingTable } from './ReadingDrawer.jsx';
 import Marker from '@bella/components/Marker/Marker';
 import Step from '@bella/components/Step/Step';
-import Tag from '@bella/components/Tag/Tag';
 import SectionHead from '@bella/components/SectionHead/SectionHead';
 import { planRun } from './RunPlan.jsx';
 import useCached from './useCached.js';
@@ -195,14 +194,14 @@ export function useFixPlan(plan, onBefore) {
               {/* the brief's opening line is for the agent; a plan with its own read outline says it already (25 Nov: the
                   failure count was said three times) */}
               {lead && !(plan.outline && brief === plan.brief) ? <TextStack body={lead} /> : null}
-              {/* numbered BELLA Steps with Done, Now or Left, as the approval sheet and a session's plan on Work show them
+              {/* numbered BELLA Steps with Done, Now or Left (Step draws the word with its status dot, 25 Nov), as the approval sheet and a session's plan on Work show them
                   (25 Nov: plain bullets did not read as a plan's steps); Now and Done follow this plan's live run */}
               <Flow as="ol" gap={0} aria-label="The plan's steps">
                 {(allSteps ? steps : steps.slice(0, SHOWN)).map((t, i, shown) => {
                   const st = stepState(i);
                   const word = st === 'done' ? 'Done' : st === 'current' ? 'Now' : 'Left';
                   return (
-                    <Step key={i} layout="vertical" number={i + 1} title={t} state={st} selected={st === 'current'} detail={phone ? word : undefined} tag={phone ? undefined : <Tag variant="line" tone={st === 'done' ? 'success' : st === 'current' ? 'info' : 'default'}>{word}</Tag>} showLineAbove={i > 0} showConnector={i < shown.length - 1} />
+                    <Step key={i} layout="vertical" number={i + 1} title={t} state={st} selected={st === 'current'} detail={phone ? word : undefined} tag={phone ? undefined : word} showLineAbove={i > 0} showConnector={i < shown.length - 1} />
                   );
                 })}
               </Flow>

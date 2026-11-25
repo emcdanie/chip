@@ -39,6 +39,7 @@ import FilterChip from '@bella/components/FilterChip/FilterChip';
 import SegmentedControl from '@bella/components/SegmentedControl/SegmentedControl';
 import DataTable from '@bella/components/DataTable/DataTable';
 import Tag from '@bella/components/Tag/Tag';
+import StatusDot from '@bella/components/StatusDot/StatusDot';
 import Link from '@bella/components/Link/Link';
 import SearchField from '@bella/components/SearchField/SearchField';
 import Marker from '@bella/components/Marker/Marker';
@@ -649,7 +650,11 @@ function RolesTable({ rows, total, q = '', onClear }) {
         const note = [ON[r.token] ? `on ${ON[r.token][1]}` : null, ok ? null : `below ${bar}:1`].filter(Boolean).join(', ');
         return (
           <Flow gap={4}>
-            <Tag tone={ok ? 'success' : 'attention'} count={`${r.ratio.toFixed(1)}:1`} />
+            <Flow direction="row" gap={8} wrap align="center">
+              {/* the state as the dot and its word, the number beside it in the number face (25 Nov) */}
+              <StatusDot tone={ok ? 'success' : 'attention'} label={ok ? 'Passes' : 'Too low'} />
+              <Tag tone="count">{`${r.ratio.toFixed(1)}:1`}</Tag>
+            </Flow>
             {note ? <TextStack subtitle={note} /> : null}
           </Flow>
         );

@@ -20,6 +20,7 @@ import Notification from '@bella/components/Notification/Notification';
 import SectionHead from '@bella/components/SectionHead/SectionHead';
 import Select from '@bella/components/Select/Select';
 import Tag from '@bella/components/Tag/Tag';
+import StatusDot from '@bella/components/StatusDot/StatusDot';
 import TextStack from '@bella/components/TextStack/TextStack';
 import Toast from '@bella/components/Toast/Toast';
 import Tooltip from '@bella/components/Tooltip/Tooltip';
@@ -434,7 +435,7 @@ export function NewStart({ variant = 'primary' }) {
             <Inset><SectionHead icon="CheckCircle" iconTone="success" title={`${made.name} is set up`} description="Accept keeps it. Undo removes everything CHIP made." showInfo={false} /></Inset>
             <Flow as="ul" gap={0} aria-label="What CHIP made">
               {(plan?.creates ?? []).map((c, i, a) => (
-                <ListRow key={c} layout="stacked" divider={i < a.length - 1} title={c} tag={<Tag variant="line">Made</Tag>} />
+                <ListRow key={c} layout="stacked" divider={i < a.length - 1} title={c} tag={<StatusDot tone="success" label="Made" />} />
               ))}
             </Flow>
           </Flow>

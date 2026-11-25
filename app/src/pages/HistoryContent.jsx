@@ -14,7 +14,6 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Card from '@bella/components/Card/Card';
 import SectionHead from '@bella/components/SectionHead/SectionHead';
 import Step, { StepDay } from '@bella/components/Step/Step';
-import Tag from '@bella/components/Tag/Tag';
 import TextStack from '@bella/components/TextStack/TextStack';
 import Notification from '@bella/components/Notification/Notification';
 import ListRow from '@bella/components/ListRow/ListRow';
@@ -231,7 +230,7 @@ function Activity({ records, total, open, onOpen, fit }) {
                   time={time(r.date)}
                   // a Tag only where nothing else says it (audit 4, item 4): Merged is what Activity
                   // is made of, so only the other statuses get one; the open record keeps its own
-                  tag={r.status !== 'Merged' ? <Tag tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</Tag> : undefined}
+                  tag={r.status !== 'Merged' ? <StatusDot tone={STATUS_TONE[r.status] ?? 'neutral'} label={r.status} /> : undefined}
                   kind={STEP_KIND[r.type]}
                   icon={STEP_KIND[r.type] ? undefined : 'Clock'}
                   state="done"
@@ -474,7 +473,7 @@ function Record({ id, fit, landing }) {
       <Flow gap={24} scroll={fit} aria-label="The open record" tabIndex={fit ? 0 : undefined}>
         <Flow gap={8}>
           <Flow direction="row" justify="between" wrap gap={8} align="center" head>
-            <Tag tone={STATUS_TONE[rec.status] ?? 'neutral'}>{rec.status}</Tag>
+            <StatusDot tone={STATUS_TONE[rec.status] ?? 'neutral'} label={rec.status} />
             <TextStack subtitle={[day(rec.date), time(rec.date), roleOf(rec.who), rec.repo.toUpperCase() === 'CHIP' ? 'CHIP' : rec.repo === 'bella' ? 'BELLA' : rec.repo].filter(Boolean).join(' · ')} />
           </Flow>
           {/* Figma: the record's title at the subsection size, the biggest thing in the record */}

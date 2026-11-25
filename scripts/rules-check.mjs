@@ -12,7 +12,8 @@
 //            without starting anything and FAILS on a primary or secondary Button in a drawer's body, on footer text under
 //            the buttons, on a primary that is not the last button, and at 1440 on a footer helper not on the buttons'
 //            row, on table text cut or touching its neighbour, on a paragraph over 40 words, and on a drawer that
-//            explains in sentences with no key word marked (BELLA Marker). --shots <dir> [--tag before] also saves a
+//            explains in sentences with no key word marked (BELLA Marker), and (25 Nov) on any state mark that is not
+//            BELLA's StatusDot and its word, in the drawer as it opens and with each closed group opened. --shots <dir> [--tag before] also saves a
 //            picture of each open drawer, for the audit page.
 // Every failure prints rule, page, width and element. Usage:
 //   node scripts/rules-check.mjs [--app http://localhost:3160] [--rule edge,notices] [--route '#/work'] [--width 1440]
@@ -23,6 +24,7 @@ import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
 import { createGuard } from './lib/browser-guard.mjs';
+import { collectMarks, judgeMarks } from './lib/status-marks.mjs';
 import { DRAWER_RECORD, drawerInputsHash } from './lib/stage-leaders.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -356,6 +358,19 @@ if (RULES.includes('drawers')) {
           await page.waitForSelector('dialog[open][data-bella-component="drawer"]', { timeout: 20000 });
           await page.waitForTimeout(900);
           m = await page.evaluate(drawerJs);
+          // one status mark (24 Nov): the drawer as it opens, then with every closed group and Show more opened
+          if (m) {
+            m.marks = judgeMarks(await page.evaluate(collectMarks));
+            const heads = page.locator('dialog[open] [data-bella-component="branch-group"] > button[aria-expanded="false"], dialog[open] [data-bella-component="disclosure"] button[aria-expanded="false"]');
+            for (let k = 0, n = Math.min(await heads.count(), 12); k < n; k++) {
+              const h = heads.first();
+              if (!(await h.count())) break;
+              await h.click({ timeout: 5000 }).catch(() => {});
+              await page.waitForTimeout(300);
+              m.marks.push(...judgeMarks(await page.evaluate(collectMarks)));
+            }
+            m.marks = [...new Set(m.marks)];
+          }
         } catch (e) {
           if (/crashed|Target closed|has been closed/i.test(String(e))) throw e;
           m = null;
@@ -382,6 +397,7 @@ if (RULES.includes('drawers')) {
       if (m.explains && !m.marked) add('drawers', d.route, width, where, 'explains in sentences but marks no key word (BELLA Marker)');
       for (const x of m.clipped ?? []) add('drawers', d.route, width, where, `table text cut or touching its neighbour: "${x}"`);
       if (!m.primaryLast) add('drawers', d.route, width, where, 'the primary is not the last button in the footer');
+      for (const x of m.marks ?? []) add('drawers', d.route, width, where, `${x} (one status mark: BELLA StatusDot and its word)`);
       if (width >= 1440 && m.row === false) add('drawers', d.route, width, where, `footer helper "${m.note}" is not on the buttons' row`);
     }
   }

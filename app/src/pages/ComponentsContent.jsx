@@ -396,9 +396,7 @@ function PartCard({ a, touch, value, onFix }) {
         <Flow gap={8}>
           <TextStack title={a.title} />
           <Flow direction="row">
-            <Tag tone={a.status === 'finding' ? 'attention' : 'success'} showDot>
-              {a.status === 'finding' ? 'Finding' : 'Passes'}
-            </Tag>
+            <StatusDot tone={a.status === 'finding' ? 'attention' : 'success'} label={a.status === 'finding' ? 'Finding' : 'Passes'} />
           </Flow>
           <TextStack body={a.detail} />
         </Flow>

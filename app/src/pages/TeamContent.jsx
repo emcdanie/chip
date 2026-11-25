@@ -289,7 +289,7 @@ export default function TeamContent({ data, draft = null, sent: sentBefore = [],
                     <Fragment key={m.id}>
                       {m.waiting && !sent.some((x) => x.ask?.agent === m.who) ? (
                         <Flow direction="row" gap={8}>
-                          <Tag variant="outline" tone="attention">Waiting on you</Tag>
+                          <StatusDot tone="attention" label="Waiting on you" />
                         </Flow>
                       ) : null}
                       <Reply who={data.thread[i - 1]?.who === m.who ? undefined : m.who} disc={String(m.who ?? '?').slice(0, 1).toUpperCase()} tail={data.thread[i + 1]?.who !== m.who || i === data.thread.length - 1}>

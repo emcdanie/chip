@@ -13,6 +13,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import Stage from '@bella/components/Stage/Stage';
 import Tag from '@bella/components/Tag/Tag';
+import StatusDot from '@bella/components/StatusDot/StatusDot';
 import Swatch from '@bella/components/Swatch/Swatch';
 import ListRow, { ListRowGroup } from '@bella/components/ListRow/ListRow';
 import Flow from '../templates/Flow.jsx';
@@ -249,7 +250,8 @@ export default function A11yStage({ part, mode, facts, variant, label, renderPar
       {mode === 'target' && m ? (
         <Flow direction="row" gap={8} wrap align="center">
           <Tag variant="outline">{`${Math.round(m.w)} × ${Math.round(m.h)} px`}</Tag>
-          <Tag variant="line" tone={m.w < MIN || m.h < MIN ? 'danger' : 'success'} showDot>{`${m.w < MIN || m.h < MIN ? 'Under' : 'Clears'} ${MIN} × ${MIN}`}</Tag>
+          <StatusDot tone={m.w < MIN || m.h < MIN ? 'danger' : 'success'} label={m.w < MIN || m.h < MIN ? 'Under' : 'Clears'} />
+          <Tag tone="count">{`${MIN} × ${MIN}`}</Tag>
           <Tag variant="outline">Dashed: the minimum</Tag>
         </Flow>
       ) : null}
@@ -257,7 +259,8 @@ export default function A11yStage({ part, mode, facts, variant, label, renderPar
         <Flow direction="row" gap={8} wrap align="center">
           <Tag variant="outline">{m.ring.w ? `Ring ${m.ring.w} px wide` : 'Ring from BELLA'}</Tag>
           {m.ring.w ? <Tag variant="outline">{`${m.ring.o} px off the edge`}</Tag> : null}
-          {f?.value ? <Tag variant="line" tone={f.state === 'ok' ? 'success' : 'danger'} showDot>{`${Number(f.value).toFixed(2)}:1, needs ${f.target}:1`}</Tag> : null}
+          {f?.value ? <StatusDot tone={f.state === 'ok' ? 'success' : 'danger'} label={f.state === 'ok' ? 'Passes' : 'Too low'} /> : null}
+          {f?.value ? <Tag tone="count">{`${Number(f.value).toFixed(2)}:1 of ${f.target}:1`}</Tag> : null}
         </Flow>
       ) : null}
       {mode === 'contrast' && m ? (
