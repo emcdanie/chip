@@ -24,7 +24,11 @@ export function collectText() {
     // a squeezed box can report no width at all while its letters spill down (685 wide, 25 Nov): only its height counts
     return r.height > 2 && r.bottom > 0 && r.top < innerHeight;
   };
+  // the inside of a closed <details> is not drawn, though the browser still reports boxes for it (the audit charts behind
+  // Details at 320 read as wrapped while shut)
+  const closed = (el) => { for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) if (!d.open && !el.closest('summary')) return true; return false; };
   for (const el of document.querySelectorAll('body *')) {
+    if (closed(el)) continue;
     if (el.children.length || !el.textContent.trim() || el.closest('script,style,svg,[aria-hidden="true"]') || !visible(el)) continue;
     const s = getComputedStyle(el);
     // screen-reader-only text (1px, clipped) is never drawn

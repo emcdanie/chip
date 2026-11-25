@@ -424,6 +424,7 @@ function sendChange(pick, role, parts) {
 function Tiers({ bella }) {
   // picker beside the chain only where each keeps a readable width (1200 and up); below, they stack
   const narrow = useNarrow(1200);
+  const phone = useNarrow(480); // the chain's tags move into their line below this
   const data = useTokenTiers();
   const [picked, setPicked] = useState(START);
   const [tier, setTier] = useState('component');
@@ -517,8 +518,9 @@ function Tiers({ bella }) {
                 state="pending" showConnector={false}
                 icon="Palette"
                 title={def ? `Plain colour: ${plain(def)}` : 'Plain colour: none found'}
-                detail="The plain scale every colour starts from"
-                tag={def && liveHex(def.name) ? <Tag tone="neutral" count={liveHex(def.name)} /> : undefined}
+                // under 480 the tag beside the title left it two letters a line (25 Nov): the value goes into the line instead
+                detail={`The plain scale every colour starts from${phone && def && liveHex(def.name) ? ` · ${liveHex(def.name)}` : ''}`}
+                tag={!phone && def && liveHex(def.name) ? <Tag tone="neutral" count={liveHex(def.name)} /> : undefined}
               />
               <Step
                 state="pending" showConnector={false}
@@ -530,8 +532,8 @@ function Tiers({ bella }) {
                 state="pending" showConnector={false}
                 icon="Code"
                 title={partList.length ? `Where it is used: ${list(partList)}` : 'Where it is used: no part yet'}
-                detail={partList.length ? "Parts whose CSS reads it, directly or through the part's own token" : `Defined, no part uses it yet${also.length ? '' : '.'}`}
-                tag={partList.length ? <Tag tone="info" count={`${partList.length} ${partList.length === 1 ? 'part' : 'parts'}`} /> : undefined}
+                detail={partList.length ? phone ? `${partList.length} ${partList.length === 1 ? 'part reads' : 'parts read'} it in CSS, directly or through the part's own token` : "Parts whose CSS reads it, directly or through the part's own token" : `Defined, no part uses it yet${also.length ? '' : '.'}`}
+                tag={!phone && partList.length ? <Tag tone="info" count={`${partList.length} ${partList.length === 1 ? 'part' : 'parts'}`} /> : undefined}
               />
             </Flow>
             {shown.length ? (

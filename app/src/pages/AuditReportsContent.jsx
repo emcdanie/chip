@@ -29,7 +29,7 @@ import { planRun } from '../templates/RunPlan.jsx';
 import AuditReading from './AuditReading.jsx';
 import { markOf } from '../templates/marks.js';
 import Loading from '../templates/Loading.jsx';
-import { AUDIT_NAME, buildReport, counts, dayWords, sgn } from './auditReportsModel.js';
+import { AUDIT_NAME, buildReport, counts, dayWords, sgn, spanWords } from './auditReportsModel.js';
 
 const q = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '');
 const NOTE = 'When BELLA has no part for a job, AGENTS.md tells the agent to stop and ask. The Open Design System Benchmark scores that as zero. This is intended (decided 12 Nov).';
@@ -248,7 +248,7 @@ function RunPairs({ title, p, max = 100, note }) {
     const [from, base] = runs[i];
     const gap = Math.round((v - base) * 10) / 10;
     const [word, tone] = stepWord(gap);
-    return { id: `${from}-${day}`, name: `${dayWords(from)} to ${dayWords(day)}`, base, value: v, gap, word, tone };
+    return { id: `${from}-${day}`, name: spanWords(from, day), base, value: v, gap, word, tone };
   }).reverse();
   return (
     <Flow gap={8}>
