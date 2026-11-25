@@ -33,6 +33,18 @@ test('a picture says what it shows: after or before, its width, its topic, which
   assert.equal(plainName('status-marks'), 'Status marks');
 });
 
+test('a marked after (its changes outlined) stands in for its plain after, paired with the same before', async () => {
+  assert.deepEqual(pictureOf('after-board-1440-marked.png'), { path: 'after-board-1440-marked.png', role: 'after', width: 1440, topic: 'board', marked: true });
+  const root = screens();
+  const dir = join(root, FIXES_DIR, 'needs-you');
+  writeFileSync(join(dir, 'after-board-1440-marked.png'), 'x');
+  const a = readArea(dir, 'needs-you', `${REVIEW}../${FIXES_DIR}/needs-you/`);
+  const board = a.topics.find((t) => t.topic === 'board');
+  assert.deepEqual(board.views.map((v) => v.src.split('/').pop()), ['after-board-1440-marked.png', 'after-board-320.png']);
+  assert.match(board.views[0].before, /before-board-1440\.png$/);
+  assert.ok(!a.topics.some((t) => /marked/.test(t.topic)));
+});
+
 test('an area is one card: each topic with its widths, the before of the same width behind it', async () => {
   const root = screens();
   const a = readArea(join(root, FIXES_DIR, 'needs-you'), 'needs-you', `${REVIEW}../${FIXES_DIR}/needs-you/`);
