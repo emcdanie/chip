@@ -102,7 +102,7 @@ function notesHref(open) {
  * footer: the answer row pinned to the foot of the window, so the answer never scrolls away (Needs you, 25 Nov: "as I
  * click accept it moves through so I'm not scrolling all the time").
  */
-export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar, after, footer }) {
+export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar, after, footer, headTools }) {
   const phone = useNarrow(640);
   const [notesOpen, setNotes] = useDrawerUrl('comments');
   // the picture's tools are the picture's own now (PicturePins draws ToolColumn on its corner, her review 24 Nov: the
@@ -112,7 +112,10 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
       <Heading tier="subsection" as="h2" after={subtitle ? <TextStack subtitle={subtitle} /> : null}>
         {title}
       </Heading>
-      {notes ? <Link href={notesHref(!notesOpen)}>{plural(count ?? 0, 'comment')}</Link> : null}
+      <Flow direction="row" gap={12} align="center">
+        {headTools}
+        {notes ? <Link href={notesHref(!notesOpen)}>{plural(count ?? 0, 'comment')}</Link> : null}
+      </Flow>
     </Flow>
   );
   const panel = notesOpen && notes ? notes(() => setNotes(false)) : null;
@@ -142,19 +145,12 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
         </Flow>
       )}
       {footer ? (
-        // with a pinned answer (Needs you, 25 Nov): the waiting cards are ONE sideways strip right under the picture and the
-        // answer row under them; on a wide screen both are pinned together to the foot of the window, so a card never sits
-        // under the footer; on a phone (no room to pin both) the strip follows the pinned footer in the flow, so it shows
-        // when she scrolls to it and never slides under the footer. Then the Send all result and the answered cards, in
-        // their own group below
+        // with a pinned answer (Needs you, 25 Nov): only the answer row is pinned; the picture takes the window above it,
+        // and the waiting cards are ONE sideways strip directly under the picture, reached by scrolling or Next and Back.
+        // Then the Send all result and the answered cards, in their own group below
         <>
-          <div style={{ position: 'sticky', insetBlockEnd: 0, zIndex: 2, background: 'var(--color-background-default)', paddingBlock: 'var(--spacing-8) var(--spacing-16)' }}>
-            <Flow gap={12}>
-              {!phone && strip ? <CardStrip {...strip} /> : null}
-              {footer}
-            </Flow>
-          </div>
-          {phone && strip ? <CardStrip {...strip} /> : null}
+          {strip ? <CardStrip {...strip} /> : null}
+          <div style={{ position: 'sticky', insetBlockEnd: 0, zIndex: 2, background: 'var(--color-background-default)', paddingBlockEnd: 'var(--spacing-16)' }}>{footer}</div>
           {bar}
           {after}
         </>

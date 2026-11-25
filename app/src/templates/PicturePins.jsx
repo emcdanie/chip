@@ -12,6 +12,7 @@
 // ToolColumn without Light or dark and Compare (so three Buttons); Stage's frame mode keeps about 130px of
 // padding and a size row around the picture, so the plain stage carries it.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Button from '@bella/components/Button/Button';
 import EmptyState from '@bella/components/EmptyState/EmptyState';
 import Input from '@bella/components/Input/Input';
@@ -48,7 +49,7 @@ function useSize(src, again = 0) {
  * onCommit(pin): after a new comment is saved (Playground sends it; Needs you keeps it for Send all).
  * numberOf(pin): the pin's number on the picture; the list's order by default.
  */
-export default function PicturePins({ src, alt, pins, setPins, onCommit, numberOf, commitLabel = 'Send', summary, zoom: zoomProp, onZoomChange, onFitChange, reserve }) {
+export default function PicturePins({ src, alt, pins, setPins, onCommit, numberOf, commitLabel = 'Send', summary, zoom: zoomProp, onZoomChange, onFitChange, reserve, reserveBelow, toolsTarget }) {
   const [again, setAgain] = useState(0); // Try again on a picture that didn't load
   const size = useSize(src, again);
   const scroller = useRef(null);
@@ -90,7 +91,14 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
   }, []);
   // reserve: the window height the page keeps for what sits above and below the picture (the Workbench's title, row,
   // strip and Send all bar stay in the first view, as in Workbench A); otherwise 65% of the window
-  const avail = reserve != null ? Math.max(288, vh - reserve) : Math.max(384, Math.round(vh * 0.65));
+  // reserveBelow: the picture takes the window from its own top down to the room kept below it (Needs you, 25 Nov: the
+  // picture fills the space between the top row and the pinned answer)
+  const [top, setTop] = useState(null);
+  useLayoutEffect(() => {
+    if (reserveBelow == null || !wrap.current) return;
+    setTop(wrap.current.getBoundingClientRect().top + window.scrollY);
+  }, [reserveBelow, vh, size?.w]);
+  const avail = reserveBelow != null && top != null ? Math.max(288, Math.round(vh - top - reserveBelow)) : reserve != null ? Math.max(288, vh - reserve) : Math.max(384, Math.round(vh * 0.65));
   // Fit never draws a picture larger than its own pixels, so it stays sharp (her review, 24 Nov 15:20: "blurry pictures";
   // a 1036-wide picture was drawn at 1096); zoom in still goes past 100% when she asks.
   // whole: the whole picture in view. With the page holding the zoom (the Workbench), Fit fills the stage's width from
@@ -316,7 +324,8 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
       >
         {/* the picture's tools: one small group at the top right, in a row above the picture, never over it and not in a
             side column (her decision, 25 Nov: "it's always on top of the images. Aren't they usually on the top right?") */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBlockEnd: 'var(--spacing-8)' }}>{tools}</div>
+        {/* toolsTarget: the page's own title row holds them (Needs you), so the picture starts higher */}
+        {toolsTarget ? createPortal(tools, toolsTarget) : <div style={{ display: 'flex', justifyContent: 'flex-end', marginBlockEnd: 'var(--spacing-8)' }}>{tools}</div>}
         <div
           ref={scroller}
           tabIndex={0}

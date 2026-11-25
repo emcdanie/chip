@@ -46,7 +46,7 @@ const letterOf = (label) => label.match(/^([A-E])\s*·/)?.[1] ?? label;
 
 /* the picture: fits the room, a click drops a pin and its comment box, like Figma comments (PicturePins, shared with
    Playground); a comment here is kept for Send all */
-function Picture({ card, shot, pins, onPins, page, zoom, onZoom, reserve }) {
+function Picture({ card, shot, pins, onPins, page, zoom, onZoom, reserveBelow, toolsTarget }) {
   // a review whose pictures are drawn by its own script has no img to show: the page itself opens here, inside CHIP
   // (the storyboard's scene 5: Component quality view); only a card with no page at all says there is no picture
   if (!shot && page) return <iframe title={`${card.title}, the review page`} src={page} width="100%" height="560" loading="lazy" />;
@@ -61,7 +61,8 @@ function Picture({ card, shot, pins, onPins, page, zoom, onZoom, reserve }) {
       commitLabel="Save"
       zoom={zoom}
       onZoomChange={onZoom}
-      reserve={reserve}
+      reserveBelow={reserveBelow}
+      toolsTarget={toolsTarget}
       setPins={(next) =>
         onPins((all) => {
           const here = all.filter((p) => p.shot === shot.src);
@@ -82,7 +83,7 @@ const saidWord = (x) => (x === 'Change' ? 'Change asked' : x?.match(/^([A-E]) ·
 
 /* A review-fix area's pictures: the picture large on the card; what changed (chips), the width and before or after sit in
    its Details (25 Nov: "just show me what I need to accept or change"). */
-function useFixView({ area, pins, onPins, zoom, onZoom, reserve }) {
+function useFixView({ area, pins, onPins, zoom, onZoom, reserveBelow, toolsTarget }) {
   const [t, setT] = useState(0);
   const [w, setW] = useState(0);
   const [side, setSide] = useState('after');
@@ -120,7 +121,8 @@ function useFixView({ area, pins, onPins, zoom, onZoom, reserve }) {
       commitLabel="Keep"
       zoom={zoom}
       onZoomChange={onZoom}
-      reserve={reserve}
+      reserveBelow={reserveBelow}
+      toolsTarget={toolsTarget}
       setPins={(next) =>
         onPins((all) => {
           const mine = all.filter((p) => p.shot === src);
@@ -150,6 +152,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const [msg, setMsg] = useState(null);
   const [zoom, setZoom] = useState(null); // null = Fit; held here for the tool column
   const [openId, setOpenId] = useState(startId ?? null);
+  const [toolsAt, setToolsAt] = useState(null); // the title row's slot the picture's zoom tools go into
   const phone = useNarrow(640);
   useEffect(() => writeDraft('reviews', answers), [answers]);
   useEffect(() => writeDraft('fixes', fixes), [fixes]);
@@ -284,7 +287,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     setSending(false);
   }
 
-  const fixView = useFixView({ area, pins, zoom, onZoom: setZoom, reserve: phone ? 580 : 740, onPins: (next) => setFix((d) => ({ pins: typeof next === 'function' ? next(d.pins ?? []) : next })) });
+  const fixView = useFixView({ area, pins, zoom, onZoom: setZoom, reserveBelow: 118, toolsTarget: toolsAt, onPins: (next) => setFix((d) => ({ pins: typeof next === 'function' ? next(d.pins ?? []) : next })) });
   // the confirmation or a failed send only: Send all itself sits in the footer, beside the answer
   const bar = <SendBar count={0} onSend={() => send()} sending={sending} result={msg?.result} failed={msg?.failed} onBack={onBack} onDismiss={() => setMsg(null)} inFlow />;
   // the answered cards, one strip under the queue: a draft reads Marked until Send all, then Sent, then what she said
@@ -363,7 +366,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           ) : null}
         </Flow>
       ) : null}
-      <Picture card={shownCard} shot={shot} page={href} pins={pins} zoom={zoom} onZoom={setZoom} reserve={phone ? 360 : 580} onPins={(next) => setState((s) => ({ ...s, pins: typeof next === 'function' ? next(s.pins ?? []) : next }))} />
+      <Picture card={shownCard} shot={shot} page={href} pins={pins} zoom={zoom} onZoom={setZoom} reserveBelow={118} toolsTarget={toolsAt} onPins={(next) => setState((s) => ({ ...s, pins: typeof next === 'function' ? next(s.pins ?? []) : next }))} />
     </Flow>
   );
 
@@ -583,6 +586,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       bar={bar}
       after={doneStrip}
       footer={footer}
+      headTools={<span ref={setToolsAt} />}
     />
   );
 }
