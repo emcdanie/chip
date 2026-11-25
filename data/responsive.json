@@ -1,5 +1,5 @@
 {
- "at": "2026-11-25T15:29:11.525Z",
+ "at": "2026-11-25T15:42:35.798Z",
  "files": {
   "app/src/templates/Flow.jsx": "f1294dcbd1ff34d6c04dfaecf30c1fdeda9816f9",
   "app/src/templates/Screen.jsx": "7210d9b2cf57830f4ae41abd5d6a4e3052cc4501",
@@ -16,7 +16,7 @@
   "app/src/pages/SystemMapContent.jsx": "f0049d920617a116f4070eec8132096db855a994",
   "app/src/pages/TeamContent.jsx": "5c0fb5c69527f7ab3c62508c1371e4fbf10d886b",
   "app/src/pages/WorkContent.jsx": "8fd05d9ef5b0711a29396146a1df1ee880915992",
-  "app/src/pages/NeedsYouView.jsx": "635baf04b2500d1ddf4daae6cfaaa3645d203be4",
+  "app/src/pages/NeedsYouView.jsx": "f03210f7bc65c8d50622dc6b5488479b784741e4",
   "app/src/pages/NeedsYouList.jsx": "eab2b8ff167795e95173394591f836bdc96182be",
   "app/src/pages/needsYouModel.js": "14b989a2f77639b71ede4ee3c133a333aa7e75de",
   "app/src/pages/workModel.js": "d745e8d0e526f11185b4cf7caf149f658719b5f1",
@@ -33,9 +33,9 @@
  "routes": {
   "#/work": true,
   "#/health": true,
-  "#/health/audits": true,
+  "#/health/audits": false,
   "#/system/components": true,
-  "#/system/foundations": true,
+  "#/system/foundations": false,
   "#/system/history": true,
   "#/playground": true,
   "#/system-map": true,
@@ -47,8 +47,8 @@
   "#/work+panel": true,
   "#/work+markup": true
  },
- "ok": true,
- "clean": 120,
- "total": 120,
- "texts": 17313
+ "ok": false,
+ "clean": 176,
+ "total": 180,
+ "texts": 23942
 }

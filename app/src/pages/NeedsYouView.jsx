@@ -544,11 +544,14 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       {asking}
       {noteOpen ? comment : null}
       {phone ? steps : null}
-      <Flow direction="row" gap={8} align="center" justify="end" grow={phone ? undefined : 'first'}>
+      {/* one row only when it fits (25 Nov, 685 and 768 wide: the helper was squeezed to one letter a line): the row wraps,
+          each group keeps a real minimum width, the buttons never shrink and move under at the right edge when the row is
+          full, and inside the left group the helper line goes under the steps before it would narrow */}
+      <Flow direction="row" gap={8} align="center" justify="end" wrap>
         {phone ? null : (
-          <Flow direction="row" gap={16} align="center" grow="first">
-            <Flow style={{ minInlineSize: 'calc(var(--spacing-48) * 4)', maxInlineSize: 'calc(var(--spacing-48) * 7)', flex: '1 1 0' }}>{steps}</Flow>
-            <Flow direction="row" gap={8} align="center" role="status">
+          <Flow direction="row" gap={16} align="center" wrap style={{ flex: '1 1 calc(var(--spacing-48) * 9)', minInlineSize: 'min(100%, calc(var(--spacing-48) * 4))' }}>
+            <Flow style={{ flex: '1 1 calc(var(--spacing-48) * 4)', minInlineSize: 'calc(var(--spacing-48) * 4)', maxInlineSize: 'calc(var(--spacing-48) * 7)' }}>{steps}</Flow>
+            <Flow direction="row" gap={8} align="center" wrap role="status" style={{ flex: '1 1 calc(var(--spacing-48) * 5)', minInlineSize: 'calc(var(--spacing-48) * 4)' }}>
               {/* an A/B or yes / no card's buttons already say each option by name, so the helper line stays off and the row keeps its room */}
               {area && standing ? <StatusDot tone={fix.answer ? 'info' : 'success'} label={standing} /> : area && choice.kind !== 'look' ? null : <TextStack subtitle={helper} />}
               {area && fix.answer ? (
@@ -559,10 +562,12 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
             </Flow>
           </Flow>
         )}
-        {/* on a phone a look card's Change opens the comment itself, so the row keeps to Change, Accept and Send all */}
-        {phone && area && choice.kind === 'look' && !noteOpen ? null : answerControls || comment ? commentButton : null}
-        {answerControls}
-        {sendAll}
+        <Flow direction="row" gap={8} align="center" justify="end" style={{ flex: '0 0 auto', marginInlineStart: 'auto', maxInlineSize: '100%' }}>
+          {/* on a phone a look card's Change opens the comment itself, so the row keeps to Change, Accept and Send all */}
+          {phone && area && choice.kind === 'look' && !noteOpen ? null : answerControls || comment ? commentButton : null}
+          {answerControls}
+          {sendAll}
+        </Flow>
       </Flow>
     </Flow>
   ) : null;

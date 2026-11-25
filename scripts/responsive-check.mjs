@@ -5,7 +5,8 @@
 //   (c) overlap: two pieces of text drawn over each other,
 //   (d) unstyled text: text that is not in Lexend or Geist Mono (the browser's own face showing through),
 //   (e) controls (25 Nov: the Needs you review view's toolbar broke at 320 and passed): a button, link or field outside
-//       the window, cut by its box, or drawn over a picture (scripts/lib/control-rules.mjs).
+//       the window, cut by its box, or drawn over a picture (scripts/lib/control-rules.mjs),
+//   (f) squeezed text: a box narrower than its longest word, or one letter a line (scripts/lib/text-rules.mjs).
 // Besides the pages it opens the views and overlays drawn over them (STATES in scripts/lib/stage-leaders.mjs: the Needs
 // you review view, an open drawer, the Work panel, Mark up on); a state that does not open fails.
 // It prints the matrix (pages by widths, light and dark) and what it measured, so it cannot pass on nothing. A full
@@ -21,6 +22,7 @@ import { bellaDir } from './lib/bella-dir.mjs';
 import { createGuard } from './lib/browser-guard.mjs';
 import { RESPONSIVE_RECORD, RESPONSIVE_ROUTES, STATES, fileHashes } from './lib/stage-leaders.mjs';
 import { controlsSource } from './lib/control-rules.mjs';
+import { textSource } from './lib/text-rules.mjs';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -32,7 +34,8 @@ const ONLY_ROUTE = arg('route', null);
 const ONLY_WIDTH = arg('width', null);
 // the routes and states come from the one map the commit gate reads, so a page or state can never be gated and unmeasured
 const ROUTES = RESPONSIVE_ROUTES.filter((r) => !ONLY_ROUTE || r === ONLY_ROUTE);
-const WIDTHS = [1440, 1024, 768, 320].filter((w) => !ONLY_WIDTH || w === Number(ONLY_WIDTH));
+// 900 and 685 too (25 Nov: the Needs you footer broke between the four widths)
+const WIDTHS = [1440, 1024, 900, 768, 685, 320].filter((w) => !ONLY_WIDTH || w === Number(ONLY_WIDTH));
 const THEMES = ['light', 'dark'];
 const { chromium } = createRequire(join(bellaDir(), 'package.json'))('playwright');
 mkdirSync(OUT, { recursive: true });
@@ -123,6 +126,8 @@ const measure = () => {
 };
 // (e) controls: the in-page collector and the pure rule, handed to the page as source
 const measureControls = controlsSource();
+// (f) squeezed text: narrower than its longest word, or one letter a line
+const measureText = textSource();
 
 console.log(`${'page'.padEnd(26)}${WIDTHS.map((w) => String(w).padEnd(14)).join('')}`);
 const guard = createGuard({ chromium, name: 'responsive-check', pageBudgetMs: 120000, runBudgetMs: 30 * 60000 });
@@ -155,7 +160,7 @@ for (const route of ROUTES) {
         for (let y = 0; ; y += Math.max(200, Math.round(room.c * 0.7))) {
           await p.evaluate(([sel, top]) => { const e = document.querySelector(sel); if (e) e.scrollTop = top; }, [scroller, y]);
           const one = await p.evaluate(measure);
-          one.bad.push(...(await p.evaluate(measureControls)));
+          one.bad.push(...(await p.evaluate(measureControls)), ...(await p.evaluate(measureText)));
           m.bad.push(...one.bad.filter((b) => !m.bad.includes(b)));
           m.texts += one.texts;
           if (y + room.c >= room.h - 1) break;
