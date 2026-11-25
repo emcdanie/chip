@@ -112,11 +112,12 @@ function notesHref(open) {
 // marked on the picture, 25 Nov), in the column the comments panel uses.
 export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar, after, footer, headTools, aside }) {
   const phone = useNarrow(640);
+  const sideNarrow = useNarrow(1200);
   const [notesOpen, setNotes] = useDrawerUrl('comments');
   // the picture's tools are the picture's own now (PicturePins draws ToolColumn on its corner, her review 24 Nov: the
   // side column was "too wide and sits oddly at the side"), so the picture takes the bench's whole width
   const head = (
-    <Flow direction={phone ? 'column' : 'row'} gap={phone ? 4 : 12} align="start" justify="between">
+    <Flow direction={phone ? 'column' : 'row'} gap={phone ? 4 : 12} align="start" justify="between" wrap>
       <Heading tier="subsection" as="h2" after={subtitle ? <TextStack subtitle={subtitle} /> : null}>
         {title}
       </Heading>
@@ -147,7 +148,8 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
   return (
     <Flow gap={16}>
       {top}
-      {phone ? (
+      {/* the side column only from 1200 up: at 900 the picture's head (title, tools, comments) ran into it (25 Nov) */}
+      {phone || (panel && sideNarrow) ? (
         <Flow gap={16}>
           {centre}
           {panel}

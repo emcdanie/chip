@@ -1,14 +1,14 @@
 {
- "at": "2026-11-25T15:42:35.798Z",
+ "at": "2026-11-25T15:58:54.614Z",
  "files": {
   "app/src/templates/Flow.jsx": "f1294dcbd1ff34d6c04dfaecf30c1fdeda9816f9",
   "app/src/templates/Screen.jsx": "7210d9b2cf57830f4ae41abd5d6a4e3052cc4501",
   "app/src/templates/Screen.css": "fb916e73188cf673158d2f7b90ae360b1cc19972",
-  "app/src/pages/AuditReportsContent.jsx": "ec4e6efde10a3f72cd8be23d34f9e34e615f820c",
+  "app/src/pages/AuditReportsContent.jsx": "94efbf6fac9f6207029513fd9036cf43191b0f1d",
   "app/src/pages/ComponentsContent.jsx": "b62d479b58789c682836ca74c9b513b1cad01a21",
   "app/src/pages/ConnectorsContent.jsx": "cd32e101ff245a27974b1970959cf86c7bda1a3f",
   "app/src/pages/DocsContent.jsx": "c0269d663c3714d424b457e391be4bcf94b39d61",
-  "app/src/pages/FoundationsContent.jsx": "b57a5dcb99c991133eda2a1755b85b963f35e530",
+  "app/src/pages/FoundationsContent.jsx": "245e3ccc4538cfb61d24a628f7426cdbea5532bd",
   "app/src/pages/HealthContent.jsx": "26ba9df0666421ee6e22fc2b961e6c37d1a9ff9d",
   "app/src/pages/HistoryContent.jsx": "a9ef8dba2379ed91b407af8c8597168b643b9e7c",
   "app/src/pages/NotAgainContent.jsx": "f6e07804b5fd510a3f0246de6f244294bf07c66d",
@@ -22,7 +22,7 @@
   "app/src/pages/workModel.js": "d745e8d0e526f11185b4cf7caf149f658719b5f1",
   "app/src/pages/WorkDrawer.jsx": "8e3f92e97a8414c8f82c1bd4ca21e9c83d63a507",
   "app/src/templates/PicturePins.jsx": "1ec562db41dc28fa1270ba144da198ef860cb351",
-  "app/src/templates/Workbench.jsx": "9ff45ada64b0c3478f0adb52c82882900ce6c8b6",
+  "app/src/templates/Workbench.jsx": "27f577c9351cd552fb839ff9921f23332e402f16",
   "app/src/templates/MarkUp.jsx": "17e22c6478b4b473d698942cb7fa79c03ed237ed",
   "app/src/templates/WorkDock.jsx": "3ebb3282e915b097fc4ed033f279a47a45c6007d",
   "app/src/templates/ReadingDrawer.jsx": "ec6b269ca409e6ebb6ebc65c6a8901255c709130",
@@ -33,9 +33,9 @@
  "routes": {
   "#/work": true,
   "#/health": true,
-  "#/health/audits": false,
+  "#/health/audits": true,
   "#/system/components": true,
-  "#/system/foundations": false,
+  "#/system/foundations": true,
   "#/system/history": true,
   "#/playground": true,
   "#/system-map": true,
@@ -47,8 +47,8 @@
   "#/work+panel": true,
   "#/work+markup": true
  },
- "ok": false,
- "clean": 176,
+ "ok": true,
+ "clean": 180,
  "total": 180,
- "texts": 23942
+ "texts": 23961
 }
