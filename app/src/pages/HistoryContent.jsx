@@ -680,6 +680,7 @@ export default function HistoryContent() {
               </Flow>
             </Flow>
           </form>
+          {/* one line that scrolls sideways; its inner 8 of room keeps every chip's ring and shadow inside the scroller (25 Nov) */}
           <Flow direction="row" gap={8} swipe aria-label="Kinds">
             <FilterChip size="compact" pressed={!kind} onClick={() => setKind(null)}>
               All {all?.total ?? ''}

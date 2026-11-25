@@ -18,8 +18,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
 import { RESPONSIVE_RECORD, RESPONSIVE_ROUTES, STATES, fileHashes } from './lib/stage-leaders.mjs';
-import { collectControls, controlFindings } from './lib/control-rules.mjs';
+import { controlsSource } from './lib/control-rules.mjs';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -117,60 +118,62 @@ const measure = () => {
   return { bad: [...new Set(bad)].slice(0, 12), texts: leaves.length };
 };
 // (e) controls: the in-page collector and the pure rule, handed to the page as source
-const measureControls = `(${controlFindings.toString()})((${collectControls.toString()})())`;
+const measureControls = controlsSource();
 
 console.log(`${'page'.padEnd(26)}${WIDTHS.map((w) => String(w).padEnd(14)).join('')}`);
-const browser = await chromium.launch();
+const guard = createGuard({ chromium, name: 'responsive-check', pageBudgetMs: 120000, runBudgetMs: 30 * 60000 });
 const results = [];
-// one browser, one page per width reused for every route and both themes (five sessions share this machine)
-const pages = {};
-for (const w of WIDTHS) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
-  pages[w] = await ctx.newPage();
-  await pages[w].goto(`${APP}/#/work`, { waitUntil: 'load' });
-}
+// one budgeted unit per page and width (both themes inside); a stuck or crashed one is tried once more, then fails by name
 for (const route of ROUTES) {
   const row = [];
   for (const w of WIDTHS) {
-    const p = pages[w];
-    const state = STATES[route];
-    const hash = route.split('+')[0];
-    // a state starts from a fresh load, so nothing opened for the one before it is still open
-    if (state) await p.goto(`${APP}/${hash}`, { waitUntil: 'load' });
-    else await p.evaluate((r) => { location.hash = r; }, hash);
-    await p.waitForTimeout(1200);
-    let opened = true;
-    if (state?.open?.startsWith('event:')) await p.evaluate((e) => window.dispatchEvent(new CustomEvent(e, { detail: {} })), state.open.slice(6));
-    if (state?.open?.startsWith('click:')) await p.click(state.open.slice(6), { timeout: 3000 }).catch(() => (opened = false));
-    // the state's proof may wait on the page's data (the board reads five sources): up to 10 s
-    if (state) opened = opened && (await p.waitForSelector(state.proof, { timeout: 10000 }).then(() => true, () => false));
-    if (state) await p.waitForTimeout(400);
-    const cell = [];
-    for (const theme of THEMES) {
-      await p.evaluate((t) => document.documentElement.setAttribute('data-theme', t === 'dark' ? 'chip-dark' : 'chip-light'), theme);
-      await p.waitForTimeout(150);
-      const m = { bad: [], texts: 0 };
-      const scroller = '.chip-screen__content';
-      const room = await p.evaluate((sel) => { const e = document.querySelector(sel); return e ? { h: e.scrollHeight, c: e.clientHeight } : { h: 0, c: 0 }; }, scroller);
-      for (let y = 0; ; y += Math.max(200, Math.round(room.c * 0.7))) {
-        await p.evaluate(([sel, top]) => { const e = document.querySelector(sel); if (e) e.scrollTop = top; }, [scroller, y]);
-        const one = await p.evaluate(measure);
-        one.bad.push(...(await p.evaluate(measureControls)));
-        m.bad.push(...one.bad.filter((b) => !m.bad.includes(b)));
-        m.texts += one.texts;
-        if (y + room.c >= room.h - 1) break;
+    const unit = await guard.page(`${route} ${w}`, { context: { viewport: { width: w, height: 900 } } }, async (p) => {
+      const out = [];
+      const state = STATES[route];
+      const hash = route.split('+')[0];
+      await p.goto(`${APP}/#/work`, { waitUntil: 'load', timeout: 30000 });
+      // a state starts from a fresh load of its own address, so nothing opened before it is still open
+      if (state) await p.goto(`${APP}/${hash}`, { waitUntil: 'load', timeout: 30000 });
+      else await p.evaluate((r) => { location.hash = r; }, hash);
+      await p.waitForTimeout(1200);
+      let opened = true;
+      if (state?.open?.startsWith('event:')) await p.evaluate((e) => window.dispatchEvent(new CustomEvent(e, { detail: {} })), state.open.slice(6));
+      if (state?.open?.startsWith('click:')) await p.click(state.open.slice(6), { timeout: 3000 }).catch(() => (opened = false));
+      // the state's proof may wait on the page's data (the board reads five sources): up to 10 s
+      if (state) opened = opened && (await p.waitForSelector(state.proof, { timeout: 10000 }).then(() => true, () => false));
+      if (state) await p.waitForTimeout(400);
+      for (const theme of THEMES) {
+        await p.evaluate((t) => document.documentElement.setAttribute('data-theme', t === 'dark' ? 'chip-dark' : 'chip-light'), theme);
+        await p.waitForTimeout(150);
+        const m = { bad: [], texts: 0 };
+        const scroller = '.chip-screen__content';
+        const room = await p.evaluate((sel) => { const e = document.querySelector(sel); return e ? { h: e.scrollHeight, c: e.clientHeight } : { h: 0, c: 0 }; }, scroller);
+        for (let y = 0; ; y += Math.max(200, Math.round(room.c * 0.7))) {
+          await p.evaluate(([sel, top]) => { const e = document.querySelector(sel); if (e) e.scrollTop = top; }, [scroller, y]);
+          const one = await p.evaluate(measure);
+          one.bad.push(...(await p.evaluate(measureControls)));
+          m.bad.push(...one.bad.filter((b) => !m.bad.includes(b)));
+          m.texts += one.texts;
+          if (y + room.c >= room.h - 1) break;
+        }
+        if (!opened) m.bad.unshift(`state: ${route} did not open (no ${state.proof}), so it was not measured`);
+        out.push({ label: `${route} ${w} ${theme}`, route, w, theme, bad: m.bad, texts: m.texts });
+        if (m.bad.length) await p.screenshot({ path: join(OUT, `${route.replace(/\W+/g, '-')}-${w}-${theme}.png`), timeout: 15000 }).catch(() => {});
       }
-      if (!opened) m.bad.unshift(`state: ${route} did not open (no ${state.proof}), so it was not measured`);
-      results.push({ label: `${route} ${w} ${theme}`, route, w, theme, bad: m.bad, texts: m.texts });
-      if (m.bad.length) await p.screenshot({ path: join(OUT, `${route.replace(/\W+/g, '-')}-${w}-${theme}.png`) }).catch(() => {});
-      cell.push(m.bad.length ? 'FAIL' : 'ok');
+      return out;
+    });
+    const cell = [];
+    if (unit.ok) {
+      for (const r of unit.value) { results.push(r); cell.push(r.bad.length ? 'FAIL' : 'ok'); }
+    } else {
+      for (const theme of THEMES) { results.push({ label: `${route} ${w} ${theme}`, route, w, theme, bad: [`${unit.error}: this page was not measured`], texts: 0 }); cell.push('FAIL'); }
     }
     row.push(cell.join('/').padEnd(14));
   }
   // each page prints as soon as it is measured
   console.log(`${route.padEnd(26)}${row.join('')}`);
 }
-await browser.close();
+await guard.close();
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));
 
 // the matrix: one row per page, one column per width, light/dark each marked ok or FAIL
@@ -183,4 +186,4 @@ if (!ONLY_ROUTE && !ONLY_WIDTH) {
   writeFileSync(RESPONSIVE_RECORD, JSON.stringify({ at: new Date().toISOString(), files: fileHashes(), routes, ok: !failed, clean: results.length - failed, total: results.length, texts }, null, 1));
 }
 console.log(`responsive-check: ${results.length - failed} of ${results.length} page-widths clean · ${texts} text boxes measured · ${OUT}`);
-process.exit(failed ? 1 : 0);
+process.exit(guard.finish(failed));

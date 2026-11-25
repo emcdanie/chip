@@ -61,3 +61,27 @@ test('a Needs you file needs the review view clean; a template needs every route
   assert.equal(responsiveWhy({ files: now, routes: { '#/work?filter=needs': true } }, [f], now), null);
   assert.equal(responsiveWhy(null, ['server/lib/x.mjs'], now), null, 'a file no page draws is not gated');
 });
+
+const { seenThrough } = await import('../../scripts/lib/control-rules.mjs');
+test("a control under a box's own scroll fold is reached by scrolling, not cut, even inside a box that hides overflow", () => {
+  // a board card 50px below its lane's fold: the lane scrolls, the board around it hides its overflow
+  const card = box(10, 650, 200, 100);
+  const lane = { rect: box(0, 0, 220, 700), clipX: true, clipY: true, scrollsX: false, scrollsY: true };
+  const board = { rect: box(0, 0, 900, 700), clipX: true, clipY: true, scrollsX: false, scrollsY: false };
+  assert.deepEqual(seenThrough(card, [lane, board]).seen, card);
+  assert.deepEqual(run(ctl({ rect: card, seen: seenThrough(card, [lane, board]).seen })), []);
+  // the same box hiding its overflow with no scroll anywhere inside it: cut
+  const cut = seenThrough(card, [{ ...lane, scrollsY: false }, board]);
+  assert.match(run(ctl({ rect: card, seen: cut.seen }))[0], /is cut by 0 x 50px/);
+  // a sideways scroll makes the row reachable that way, and is passed on as hScroll
+  assert.equal(seenThrough(card, [{ ...lane, scrollsX: true }]).hScroll, true);
+});
+
+const { mustShow, controlsSource } = await import('../../scripts/lib/control-rules.mjs');
+test('only a fixed layer or an open dialog must be on screen; a sticky table header lower on the page is reached by scrolling', () => {
+  assert.equal(mustShow([{ position: 'static' }, { position: 'sticky' }, { position: 'relative' }]), false);
+  assert.equal(mustShow([{ position: 'static' }, { position: 'fixed' }]), true);
+  assert.equal(mustShow([{ position: 'static', openDialog: true }]), true);
+  // the page-side source carries both helpers in, so it runs on its own
+  assert.doesNotMatch(controlsSource(), /SEEN_THROUGH|MUST_SHOW/);
+});

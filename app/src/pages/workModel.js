@@ -278,11 +278,15 @@ const bPr = (p) => ({
   project: p.project,
 });
 
+// a review-fix card's title is her words for the decision: the page's question (A/B, yes / no), else its h1 line, never
+// the folder name (25 Nov)
+export const fixTitle = (a) => (a.choice && a.choice.kind !== 'look' && a.choice.question) || a.heading || `${a.title}: does it look right?`;
 const bFixes = (a) => ({
   id: a.id,
   kind: 'fixes',
-  title: a.title,
-  line: a.changedSinceAnswer ? 'Review fixes · changed since your answer' : `Review fixes · ${a.topics.length} ${a.topics.length === 1 ? 'thing' : 'things'} to look at`,
+  title: fixTitle(a),
+  // a card back after her Change says so first (25 Nov): "Round 2, after your note: …"
+  line: a.round >= 2 && a.line ? a.line : a.changedSinceAnswer ? 'Review fixes · changed since your answer' : `Review fixes · ${a.topics.length} ${a.topics.length === 1 ? 'thing' : 'things'} to look at`,
   status: 'Your look',
   tone: 'attention',
   needs: true,
@@ -604,7 +608,7 @@ function decide(c) {
   if (c.kind === 'run' && (c.status === 'Failed' || c.status === 'Sign in'))
     return { ask: `Run ${c.title} again?`, why: c.progress?.now ? `It stopped: ${c.progress.now}` : 'It stopped before it finished; nothing was kept.', yes: c.runBrief ? { label: 'Yes, run it again', does: 'opens its plan first, then starts a new run on a new branch', call: { again: true } } : { label: 'See why it stopped', does: 'opens the run with what it did and where it stopped', call: { open: c.open } }, no: { label: 'No, close it', does: 'closes it here; nothing is deleted', call: { post: `/runs/${c.id}/close` } }, picture: { kind: 'run', id: c.id } };
   if (c.kind === 'fixes')
-    return { ask: `${c.title}: does it look right?`, why: c.fixes.line, yes: { label: 'Accept', does: 'says it looks right; the builder hands it over', call: { fixAnswer: 'Accept' } }, no: { label: 'Change', does: 'sends your note on what to change to the builder', call: { fixAnswer: 'Change', note: true } }, picture: null };
+    return { ask: fixTitle(c.fixes), why: c.fixes.line, yes: { label: 'Accept', does: 'says it looks right; the builder hands it over', call: { fixAnswer: 'Accept' } }, no: { label: 'Change', does: 'sends your note on what to change to the builder', call: { fixAnswer: 'Change', note: true } }, picture: null };
   if (c.kind === 'pr-old') {
     const landed = typeof c.by !== 'number';
     const cmd = c.prs.map((p) => `gh pr close ${p.number} --comment "${landed ? `Already in ${c.by}` : `Replaced by #${c.by}`}"`).join(' && ');

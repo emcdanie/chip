@@ -102,7 +102,9 @@ function notesHref(open) {
  * footer: the answer row pinned to the foot of the window, so the answer never scrolls away (Needs you, 25 Nov: "as I
  * click accept it moves through so I'm not scrolling all the time").
  */
-export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar, after, footer }) {
+// aside: what sits beside the picture on a wide screen and under it on a phone (Needs you: the numbered list of the changes
+// marked on the picture, 25 Nov), in the column the comments panel uses.
+export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar, after, footer, headTools, aside }) {
   const phone = useNarrow(640);
   const [notesOpen, setNotes] = useDrawerUrl('comments');
   // the picture's tools are the picture's own now (PicturePins draws ToolColumn on its corner, her review 24 Nov: the
@@ -112,15 +114,26 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
       <Heading tier="subsection" as="h2" after={subtitle ? <TextStack subtitle={subtitle} /> : null}>
         {title}
       </Heading>
-      {notes ? <Link href={notesHref(!notesOpen)}>{plural(count ?? 0, 'comment')}</Link> : null}
+      <Flow direction="row" gap={12} align="center">
+        {headTools}
+        {notes ? <Link href={notesHref(!notesOpen)}>{plural(count ?? 0, 'comment')}</Link> : null}
+      </Flow>
     </Flow>
   );
-  const panel = notesOpen && notes ? notes(() => setNotes(false)) : null;
+  const notesPanel = notesOpen && notes ? notes(() => setNotes(false)) : null;
+  const panel = aside || notesPanel ? (
+    <Flow gap={16}>
+      {aside}
+      {notesPanel}
+    </Flow>
+  ) : null;
+  // with a pinned answer the row (Details) goes under the strip, so the next cards sit right under the picture and are on
+  // the first screen at 1440 x 900 (25 Nov)
   const centre = (
     <Flow gap={12} id={id} aria-label={typeof title === 'string' ? title : undefined}>
       {head}
       {picture}
-      {row}
+      {footer ? null : row}
     </Flow>
   );
   // one Flow for the whole bench: 16 between its groups (line, bench, strip, bar), 8 and 12 inside them, so the groups
@@ -141,12 +154,44 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
           {panel ? <Flow style={{ gridColumn: 'span 3' }}>{panel}</Flow> : null}
         </Flow>
       )}
-      {/* Workbench A: the Send all bar under the strip on a wide screen, above it on a phone */}
-      {phone ? bar : null}
-      {strip ? <CardStrip {...strip} /> : null}
-      {phone ? null : bar}
-      {after}
-      {footer ? <div style={{ position: 'sticky', insetBlockEnd: 'var(--spacing-16)', zIndex: 2 }}>{footer}</div> : null}
+      {footer ? (
+        // with a pinned answer (Needs you, 25 Nov): only the answer row is pinned; the picture takes the window above it,
+        // and the waiting cards are ONE sideways strip directly under the picture, reached by scrolling or Next and Back.
+        // Then the Send all result and the answered cards, in their own group below
+        <>
+          {strip ? <CardStrip {...strip} /> : null}
+          {row}
+          {/* a real page footer (25 Nov: "make it look like a footer of the page"): its own surface across the view, a top
+              line at 3:1 or more against both the page and the footer, and the footer shadow BELLA's Drawer casts upward */}
+          <footer
+            data-review-footer
+            style={{
+              position: 'sticky',
+              // the page keeps 64 of end room under its content; the footer sits over it, on the window's foot
+              insetBlockEnd: 'calc(var(--spacing-64) * -1)',
+              zIndex: 2,
+              marginInline: 'calc(var(--layout-container-pad) * -1)',
+              paddingInline: 'var(--layout-container-pad)',
+              paddingBlock: 'var(--spacing-12)',
+              background: 'var(--color-background-surface)',
+              borderBlockStart: 'var(--border-width-1) solid var(--color-border-strong)',
+              boxShadow: 'var(--shadow-md-up)',
+            }}
+          >
+            {footer}
+          </footer>
+          {bar}
+          {after}
+        </>
+      ) : (
+        <>
+          {/* Workbench A: the Send all bar under the strip on a wide screen, above it on a phone */}
+          {phone ? bar : null}
+          {strip ? <CardStrip {...strip} /> : null}
+          {phone ? null : bar}
+          {after}
+        </>
+      )}
     </Flow>
   );
 }

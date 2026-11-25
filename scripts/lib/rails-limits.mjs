@@ -51,23 +51,37 @@ export function jsxToastPlacements(jsx) {
   return out;
 }
 
-/** Failures for a list of placements: anything at the bottom or in a corner, or with no top. */
+/** Failures for a list of placements (her rule, 25 Nov: toasts are centred; top centre from 768, bottom centre on a
+ * phone). A selector scoped to the phone ([data-place='phone']) must sit at the bottom, centred; every other one at
+ * the top, centred; and the phone placement must exist, so a phone toast is never left at the top by accident. */
 export function judgeToastPlacements(placements) {
   const out = [];
+  const isPhone = (p) => /\[data-place=['"]?phone['"]?\]/.test(p.selector);
   for (const p of placements) {
-    if (p.vertical === 'bottom') out.push(`${p.selector}: placed at the bottom; toasts sit at the top centre`);
-    else if (p.vertical === 'unset' && p.horizontal !== 'corner') out.push(`${p.selector}: no top placement; toasts sit at the top centre`);
-    if (p.horizontal === 'corner') out.push(`${p.selector}: placed in a corner; toasts sit at the top centre`);
+    const want = isPhone(p) ? 'bottom' : 'top';
+    const where = isPhone(p) ? 'on a phone toasts sit at the bottom centre' : 'from 768 toasts sit at the top centre';
+    if (p.vertical !== want) out.push(`${p.selector}: ${p.vertical === 'unset' ? `no ${want} placement` : `placed at the ${p.vertical}`}; ${where}`);
+    if (p.horizontal === 'corner') out.push(`${p.selector}: placed in a corner; ${where}`);
   }
+  if (placements.some((p) => !isPhone(p)) && !placements.some(isPhone)) out.push("no phone placement ([data-place='phone']): on a phone toasts sit at the bottom centre");
   return out;
 }
 
 /** Browser half: a measured toast rect against the window, the work area's centre and an open drawer. */
-export function judgeToastRect({ rect, viewport, drawer }) {
+export function judgeToastRect({ rect, viewport, drawer, drawerParts }) {
   const out = [];
-  if (rect.top > viewport.height * 0.25) out.push(`toast top is ${Math.round(rect.top)}px down a ${viewport.height}px window; it belongs at the top`);
+  const phone = viewport.width < 768;
+  const hit = (r) => r && rect.left < r.right && rect.right > r.left && rect.top < r.bottom && rect.bottom > r.top;
+  if (!phone && rect.top > viewport.height * 0.25) out.push(`toast top is ${Math.round(rect.top)}px down a ${viewport.height}px window; from 768 it belongs at the top`);
+  if (phone && rect.bottom < viewport.height * 0.75) out.push(`toast foot is ${Math.round(rect.bottom)}px down a ${viewport.height}px window; on a phone it belongs at the bottom`);
+  // centred on the window, or on the free space beside an open drawer
+  const covers = drawer && drawer.right - drawer.left >= viewport.width * 0.9;
+  const [l, r] = drawer && !covers && !phone ? (drawer.left > viewport.width - drawer.right ? [0, drawer.left] : [drawer.right, viewport.width]) : [0, viewport.width];
   const mid = rect.left + rect.width / 2;
-  if (Math.abs(mid - viewport.width / 2) > viewport.width * 0.3) out.push('toast is not centred');
-  if (drawer && rect.left < drawer.right && rect.right > drawer.left && rect.top < drawer.bottom && rect.bottom > drawer.top) out.push('toast overlaps the open drawer');
+  if (Math.abs(mid - (l + r) / 2) > (r - l) * 0.3) out.push('toast is not centred');
+  if (rect.left < 0 || rect.right > viewport.width) out.push('toast runs off the window');
+  // a drawer that leaves room is never covered; one that covers the screen (a phone) keeps its title row and buttons clear
+  if (drawer && !covers && hit(drawer)) out.push('toast overlaps the open drawer');
+  if (drawer && covers) for (const [name, part] of Object.entries(drawerParts ?? {})) if (hit(part)) out.push(`toast covers the drawer's ${name}`);
   return out;
 }

@@ -19,7 +19,7 @@ import Flow from '../templates/Flow.jsx';
 import PicturePins from '../templates/PicturePins.jsx';
 import { planRun } from '../templates/RunPlan.jsx';
 import ReadingDrawer from '../templates/ReadingDrawer.jsx';
-import { decisionOf, noQuotes, saveMove } from './workModel.js';
+import { decisionOf, fixTitle, noQuotes, saveMove } from './workModel.js';
 import { answersUrl } from './needsYouModel.js';
 import Marker from '@bella/components/Marker/Marker';
 import Keyed from '../templates/Keyed.jsx';
@@ -223,7 +223,7 @@ function FixesDecision({ card, onNotice, framed = true }) {
     <Flow gap={16}>
       <Flow gap={8}>
         {framed ? <StatusDot tone={card.tone === 'success' || card.tone === 'info' ? card.tone : 'attention'} label={card.status} /> : null}
-        {framed ? <TextStack title={a.choice && a.choice.kind !== 'look' ? a.choice.question : `${a.title}: does it look right?`} titleAs="h2" subtitle={a.bullets?.length ? undefined : a.line} /> : null}
+        {framed ? <TextStack title={fixTitle(a)} titleAs="h2" subtitle={a.bullets?.length ? undefined : a.line} /> : null}
         {a.bullets?.length ? <Bullets list={a.bullets} /> : null}
         {said ? <TextStack subtitle={`You said ${said.answer === 'Change' ? 'Change' : 'Accept'}${said.sent ? `, ${stamp(said.sent)}` : ''}${said.note ? `: ${short(noQuotes(said.note), 140)}` : ''}`} /> : null}
         {a.topics.length > 1 ? (
@@ -270,7 +270,7 @@ export function CardDrawer({ card, onClose, handlers }) {
 function FixesDrawer({ card, onClose, onNotice }) {
   const { picture, body, helper, actions } = FixesDecision({ card, onNotice, framed: false });
   return (
-    <ReadingDrawer open onClose={onClose} label={card.fixes.choice && card.fixes.choice.kind !== 'look' ? card.fixes.choice.question : `${card.title}: does it look right?`} status={card.status} answer={card.fixes.bullets?.length ? undefined : card.fixes.line} picture={picture} footer={actions} footerNote={helper}>
+    <ReadingDrawer open onClose={onClose} label={fixTitle(card.fixes)} status={card.status} answer={card.fixes.bullets?.length ? undefined : card.fixes.line} picture={picture} footer={actions} footerNote={helper}>
       <Flow gap={16} inset>
         {body}
       </Flow>

@@ -34,6 +34,27 @@ export function controlFindings({ W, H, controls }) {
   return out;
 }
 
+/** What of a box is seen through the boxes around it (inside out); pure, so it is tested without a browser. */
+export function seenThrough(rect, chain, win = null) {
+  const o = { ...rect };
+  let reachX = false;
+  let reachY = false;
+  for (const a of chain) {
+    if (a.scrollsX) reachX = true;
+    else if (a.clipX && !reachX) (o.left = Math.max(o.left, a.rect.left)), (o.right = Math.min(o.right, a.rect.right));
+    if (a.scrollsY) reachY = true;
+    else if (a.clipY && !reachY) (o.top = Math.max(o.top, a.rect.top)), (o.bottom = Math.min(o.bottom, a.rect.bottom));
+  }
+  if (win) (o.left = Math.max(o.left, 0)), (o.right = Math.min(o.right, win.W)), (o.top = Math.max(o.top, 0)), (o.bottom = Math.min(o.bottom, win.H));
+  return { seen: o.right - o.left > 1 && o.bottom - o.top > 1 ? o : null, hScroll: reachX };
+}
+
+/** Whether a control must be on screen, from its own box out (each { position, openDialog }): only a fixed layer or an open
+ *  dialog; sticky is page content reached by scrolling. Pure, so it is tested without a browser. */
+export function mustShow(steps) {
+  return steps.some((s) => s.position === 'fixed' || s.openDialog);
+}
+
 /** Runs in the page: every visible control with its box, what of it is seen, its layer and the pictures it is drawn over. */
 export function collectControls() {
   const W = innerWidth;
@@ -48,33 +69,32 @@ export function collectControls() {
   };
   const hidden = (el) => el.closest('[aria-hidden="true"], [inert], details:not([open]) > :not(summary)');
   const label = (el) => `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || '').trim().replace(/\s+/g, ' ').slice(0, 28)}"`;
+  // a control that must be on screen: in a fixed layer or an open dialog. A sticky header lower down the page is reached by
+  // scrolling (25 Nov: the audit table's sort buttons), so it counts as page content. Mirrors mustShow below.
   const fixedOf = (el) => {
-    for (let p = el; p && p !== document.body; p = p.parentElement) {
-      const pos = getComputedStyle(p).position;
-      if (pos === 'fixed' || pos === 'sticky') return true;
-      if (p.tagName === 'DIALOG' && p.open) return true;
-    }
-    return false;
+    const steps = [];
+    for (let p = el; p && p !== document.body; p = p.parentElement) steps.push({ position: getComputedStyle(p).position, openDialog: p.tagName === 'DIALOG' && p.open });
+    return MUST_SHOW(steps);
   };
+  // what of a box is seen, through the boxes around it from the inside out (each { rect, clipX, clipY, scrollsX, scrollsY }):
+  // a box that hides overflow cuts it; once a box scrolls in an axis, the control is reachable by scrolling there, so
+  // nothing further out cuts it in that axis (25 Nov: the Work board's cards below a lane's own scroll fold, inside a board
+  // that hides its overflow, are scrolled to, not cut). A fixed layer is also cut by the window. Mirrors seenThrough below.
+  const seenThrough = SEEN_THROUGH;
   const scrollsX = (p, s) => /auto|scroll/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1;
   const scrollsY = (p, s) => /auto|scroll/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 1;
   // what of a box is seen: cut by every ancestor that hides overflow, except along an axis that ancestor scrolls (content
   // under a scroll is reached by scrolling, not cut); a fixed layer is also cut by the window
   const seenOf = (el, fixed) => {
     const r = el.getBoundingClientRect();
-    const o = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-    let hScroll = false;
+    const chain = [];
     for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
       const s = getComputedStyle(p);
       if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
       const q = p.getBoundingClientRect();
-      const sx = scrollsX(p, s), sy = scrollsY(p, s);
-      if (sx) hScroll = true;
-      if (!sx && s.overflowX !== 'visible') (o.left = Math.max(o.left, q.left)), (o.right = Math.min(o.right, q.right));
-      if (!sy && s.overflowY !== 'visible') (o.top = Math.max(o.top, q.top)), (o.bottom = Math.min(o.bottom, q.bottom));
+      chain.push({ rect: { left: q.left, right: q.right, top: q.top, bottom: q.bottom }, clipX: s.overflowX !== 'visible', clipY: s.overflowY !== 'visible', scrollsX: scrollsX(p, s), scrollsY: scrollsY(p, s) });
     }
-    if (fixed) (o.left = Math.max(o.left, 0)), (o.right = Math.min(o.right, W)), (o.top = Math.max(o.top, 0)), (o.bottom = Math.min(o.bottom, H));
-    return { seen: o.right - o.left > 1 && o.bottom - o.top > 1 ? o : null, hScroll };
+    return seenThrough({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }, chain, fixed ? { W, H } : null);
   };
   // the part of a picture that is drawn: cut by every box around it that hides or scrolls its overflow (a zoomed picture
   // in its stage is only the stage's window)
@@ -130,3 +150,6 @@ export function collectControls() {
   }
   return { W, H, controls };
 }
+
+/** The page-side source of rule (e): the collector with seenThrough set in, then the rule over what it collects. */
+export const controlsSource = () => `(${controlFindings.toString()})((${collectControls.toString().replace('SEEN_THROUGH', `(${seenThrough.toString()})`).replace('MUST_SHOW', `(${mustShow.toString()})`)})())`;

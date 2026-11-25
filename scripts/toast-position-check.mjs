@@ -1,9 +1,10 @@
-// Toast position check (Elleta, 25 Nov 2026, Connectors: "Notifications sit at the top": toasts at the top centre on every
-// page, never at the bottom, never over the content they refer to).
-//   static (default, no browser): every toast or notification box in app/src CSS and JSX must be placed at the top centre;
-//     fails on bottom or corner placement. It reads the CSS the app loads, so a retired stylesheet cannot pass for it.
-//   --browser: opens Connectors, Set up Notion, runs Test it, and asserts the toast sits at the top, centred, and does not
-//     overlap the open drawer. NOT YET RUN (25 Nov): one session holds the browser at a time on this Mac.
+// Toast position check (her rule, 25 Nov 2026, "Notifications sit at the top", then "toasts are centred"): from 768 a
+// toast sits at the top centre, under the page's top row, never over a drawer; on a phone (under 768) at the bottom
+// centre, in thumb reach, never over a covering drawer's title row or buttons.
+//   static (default, no browser): every toast or notification box in app/src CSS and JSX is checked: the phone-scoped
+//     one ([data-place='phone']) must be bottom centre, every other one top centre, and the phone one must exist.
+//   --browser: opens Connectors, Set up Notion, runs Test it, at 1440 and 320, and measures the toast against the window
+//     and the open drawer.
 // Usage: node scripts/toast-position-check.mjs [--browser] [--app http://localhost:3160]
 import { createRequire } from 'node:module';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -38,8 +39,16 @@ if (process.argv.includes('--browser')) {
     const toast = page.locator('.chip-toasts [data-bella-component="toast"]').first();
     await toast.waitFor({ timeout: 15000 });
     const rect = await toast.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, width: r.width }; });
-    const drawer = await page.locator('[role="dialog"]').first().evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right, bottom: r.bottom }; }).catch(() => null);
-    for (const m of judgeToastRect({ rect, viewport, drawer })) fails.push(`Connectors, Set up Notion at ${viewport.width}: ${m}`);
+    await page.waitForTimeout(400); // the drawer's slide and the toast's measured place settle
+    const measured = await page.evaluate(([toastSel]) => {
+      const b = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, width: r.width }; };
+      const d = [...document.querySelectorAll('dialog[open][data-bella-component="drawer"]')].pop();
+      const last = d?.lastElementChild;
+      const footer = last && last !== d.firstElementChild && last.getAttribute('role') !== 'region' ? last : null;
+      return { rect: b(document.querySelector(toastSel)), drawer: b(d), drawerParts: d ? { 'title row': b(d.firstElementChild), ...(footer ? { footer: b(footer) } : {}) } : {} };
+    }, ['.chip-toasts [data-bella-component="toast"]']);
+    const { drawer, drawerParts } = measured;
+    for (const m of judgeToastRect({ rect: measured.rect ?? rect, viewport, drawer, drawerParts })) fails.push(`Connectors, Set up Notion at ${viewport.width}: ${m}`);
     console.log(`toast-position (browser) ${viewport.width}: toast top ${Math.round(rect.top)}px, drawer ${drawer ? 'open' : 'not found'}.`);
     await page.close();
   }

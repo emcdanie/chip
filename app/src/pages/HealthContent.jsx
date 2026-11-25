@@ -722,7 +722,7 @@ function AuditCard({ a }) {
 function AuditsSection() {
   const { data } = useCached(['/audits'], { live: true });
   const audits = data?.[0] ?? null;
-  if (!audits) return <Loading title="Reading the audits" sources={[{ url: '/audits', label: "each audit's saved report" }]} />;
+  if (!audits) return <Loading place="section" title="Reading the audits" sources={[{ url: '/audits', label: "each audit's saved report" }]} />;
   const runAll = () =>
     planRun({
       title: `Run all ${audits.length} audits`,

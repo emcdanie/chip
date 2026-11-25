@@ -242,6 +242,8 @@ export function readArea(dir, slug, base) {
     id: `fixes-${slug}`,
     slug,
     title: plainName(slug),
+    // her words for the card: the page's h1 line (a look card's title when it asks no question)
+    heading: lede,
     url: base,
     page: existsSync(page) ? `${base}index.html` : null,
     line: lede ?? (topics.size ? `What changed: ${[...topics.keys()].join(', ')}` : 'No pictures yet'),

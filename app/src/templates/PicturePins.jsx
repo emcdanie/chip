@@ -12,11 +12,14 @@
 // ToolColumn without Light or dark and Compare (so three Buttons); Stage's frame mode keeps about 130px of
 // padding and a size row around the picture, so the plain stage carries it.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Button from '@bella/components/Button/Button';
 import EmptyState from '@bella/components/EmptyState/EmptyState';
 import Input from '@bella/components/Input/Input';
+import Pin from '@bella/components/Pin/Pin';
 import Stage from '@bella/components/Stage/Stage';
 import TextStack from '@bella/components/TextStack/TextStack';
+import Tooltip from '@bella/components/Tooltip/Tooltip';
 import ToolColumn, { ZOOM_STEPS } from '@bella/components/ToolColumn/ToolColumn';
 import Flow from './Flow.jsx';
 import { CommentBubble, CommentPin, NewComment, PIN_AT } from './Comment.jsx';
@@ -48,7 +51,13 @@ function useSize(src, again = 0) {
  * onCommit(pin): after a new comment is saved (Playground sends it; Needs you keeps it for Send all).
  * numberOf(pin): the pin's number on the picture; the list's order by default.
  */
-export default function PicturePins({ src, alt, pins, setPins, onCommit, numberOf, commitLabel = 'Send', summary, zoom: zoomProp, onZoomChange, onFitChange, reserve }) {
+/**
+ * marks: the measured changes, live over the picture (25 Nov 2026, her ask: "can you make it so I can hover on it?"): the mark
+ * script's sidecar as the server reads it, { image: { width, height }, items: [{ n, box: { x, y, w, h }, note }] } in the
+ * picture's own pixels. Each is a pink dashed outline and a numbered Pin; hover, focus or a tap shows its note at full size
+ * (Tooltip, rich). focusMark: { n, at } zooms and scrolls the picture to that mark (the note list beside the picture).
+ */
+export default function PicturePins({ src, alt, pins, setPins, onCommit, numberOf, commitLabel = 'Send', summary, zoom: zoomProp, onZoomChange, onFitChange, reserve, reserveBelow, toolsTarget, marks, focusMark }) {
   const [again, setAgain] = useState(0); // Try again on a picture that didn't load
   const size = useSize(src, again);
   const scroller = useRef(null);
@@ -90,7 +99,14 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
   }, []);
   // reserve: the window height the page keeps for what sits above and below the picture (the Workbench's title, row,
   // strip and Send all bar stay in the first view, as in Workbench A); otherwise 65% of the window
-  const avail = reserve != null ? Math.max(288, vh - reserve) : Math.max(384, Math.round(vh * 0.65));
+  // reserveBelow: the picture takes the window from its own top down to the room kept below it (Needs you, 25 Nov: the
+  // picture fills the space between the top row and the pinned answer)
+  const [top, setTop] = useState(null);
+  useLayoutEffect(() => {
+    if (reserveBelow == null || !wrap.current) return;
+    setTop(wrap.current.getBoundingClientRect().top + window.scrollY);
+  }, [reserveBelow, vh, size?.w]);
+  const avail = reserveBelow != null && top != null ? Math.max(288, Math.round(vh - top - reserveBelow)) : reserve != null ? Math.max(288, vh - reserve) : Math.max(384, Math.round(vh * 0.65));
   // Fit never draws a picture larger than its own pixels, so it stays sharp (her review, 24 Nov 15:20: "blurry pictures";
   // a 1036-wide picture was drawn at 1096); zoom in still goes past 100% when she asks.
   // whole: the whole picture in view. With the page holding the zoom (the Workbench), Fit fills the stage's width from
@@ -135,6 +151,30 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
     if (next) zoomTo(next / 100);
   };
 
+  // choosing a note zooms to its mark: the box takes about half the picture's room, centred
+  const goingTo = useRef(null);
+  const [lit, setLit] = useState(null); // the mark shown lit: chosen in the list or tapped
+  const [hot, setHot] = useState(null); // the mark under the pointer or focus
+  useEffect(() => {
+    if (!focusMark || !marks?.items?.length || !size?.w || !room) return;
+    const m = marks.items.find((x) => x.n === focusMark.n);
+    if (!m) return;
+    const r = size.w / (marks.image?.width || size.w);
+    const want = Math.min(MAX, Math.max(fit, Math.min((room.w * 0.5) / (m.box.w * r), (avail * 0.5) / (m.box.h * r))));
+    goingTo.current = { x: (m.box.x + m.box.w / 2) * r, y: (m.box.y + m.box.h / 2) * r };
+    setZoom(Math.abs(want - fit) < 0.001 ? null : want);
+    setLit(m.n);
+  }, [focusMark?.n, focusMark?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const g = goingTo.current;
+    const sc = scroller.current;
+    if (!g || !sc) return;
+    goingTo.current = null;
+    sc.scrollLeft = g.x * k - sc.clientWidth / 2;
+    sc.scrollTop = g.y * k - sc.clientHeight / 2;
+    // the picture itself comes into view in the page, without moving more than it needs
+    wrap.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [k, focusMark?.at]);
   // pinch (a trackpad sends Ctrl + wheel) and Cmd/Ctrl + scroll zoom; a plain scroll pans, as in Figma. Caught on the
   // whole picture area, tools included, so a pinch never zooms the browser page instead (her review, 24 Nov: "zoomed in
   // on Pages she got stuck and had to refresh")
@@ -316,7 +356,8 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
       >
         {/* the picture's tools: one small group at the top right, in a row above the picture, never over it and not in a
             side column (her decision, 25 Nov: "it's always on top of the images. Aren't they usually on the top right?") */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBlockEnd: 'var(--spacing-8)' }}>{tools}</div>
+        {/* toolsTarget: the page's own title row holds them (Needs you), so the picture starts higher */}
+        {toolsTarget ? createPortal(tools, toolsTarget) : <div style={{ display: 'flex', justifyContent: 'flex-end', marginBlockEnd: 'var(--spacing-8)' }}>{tools}</div>}
         <div
           ref={scroller}
           tabIndex={0}
@@ -328,13 +369,35 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
         >
           <div ref={inner} onClick={drop} style={{ position: 'relative', margin: 'auto', flexShrink: 0, inlineSize: size.w * k, blockSize: size.h * k }}>
             <img src={src} alt={alt} draggable={false} style={{ display: 'block', inlineSize: '100%', blockSize: '100%' }} />
+            {/* the measured changes, live: a dashed outline in BELLA's pink accent and a numbered Pin at its top left corner,
+                placed in the picture's pixels so they follow zoom; made to sit on the picture (data-on-picture) */}
+            {marks?.items?.length ? (
+              <span data-on-picture aria-label="Changes marked on the picture" role="group">
+                {marks.items.map((m) => {
+                  const r = (size.w / (marks.image?.width || size.w)) * k;
+                  return (
+                    <span key={m.n}>
+                      {marks.baked ? null : (
+                        <span aria-hidden="true" style={{ position: 'absolute', insetInlineStart: m.box.x * r, insetBlockStart: m.box.y * r, inlineSize: m.box.w * r, blockSize: m.box.h * r, border: `var(--border-width-2) dashed var(--color-border-accent-1)`, borderRadius: 'var(--border-radius-4)', pointerEvents: 'none', boxShadow: lit === m.n ? '0 0 0 var(--border-width-2) var(--color-border-focus)' : undefined }} />
+                      )}
+                      {/* the pin under the pointer or focus comes to the front, so its note is never under the next pin */}
+                      <span style={{ position: 'absolute', insetInlineStart: m.box.x * r, insetBlockStart: m.box.y * r, translate: '-50% -50%', zIndex: hot === m.n ? 3 : 1 }} onClick={(e) => e.stopPropagation()} onPointerDownCapture={(e) => e.stopPropagation()} onPointerEnter={() => setHot(m.n)} onPointerLeave={() => setHot(null)} onFocus={() => setHot(m.n)} onBlur={() => setHot(null)}>
+                        <Tooltip kind="rich" placement="bottom" label={`Change ${m.n}`} rows={[m.note]}>
+                          <Pin number={m.n} pinStyle="solid" variant="pink" active={lit === m.n} ariaLabel={`Change ${m.n}: ${m.note}`} onClick={() => setLit((x) => (x === m.n ? null : m.n))} />
+                        </Tooltip>
+                      </span>
+                    </span>
+                  );
+                })}
+              </span>
+            ) : null}
             {pins.map((p) => (
-              <span key={p.id} style={{ position: 'absolute', insetInlineStart: p.x * k, insetBlockStart: p.y * k, translate: PIN_AT }} onClick={(e) => e.stopPropagation()}>
+              <span key={p.id} data-on-picture style={{ position: 'absolute', insetInlineStart: p.x * k, insetBlockStart: p.y * k, translate: PIN_AT }} onClick={(e) => e.stopPropagation()}>
                 <CommentPin n={label(p)} sent={p.sent} onClick={() => setOpen({ id: p.id, x: p.x, y: p.y, text: p.note })} />
               </span>
             ))}
             {open?.id === 'new' ? (
-              <span style={{ position: 'absolute', insetInlineStart: open.x * k, insetBlockStart: open.y * k, translate: PIN_AT }} onClick={(e) => e.stopPropagation()}>
+              <span data-on-picture style={{ position: 'absolute', insetInlineStart: open.x * k, insetBlockStart: open.y * k, translate: PIN_AT }} onClick={(e) => e.stopPropagation()}>
                 <CommentPin n={nextNo} />
               </span>
             ) : null}

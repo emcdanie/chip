@@ -163,3 +163,61 @@ export function fixCardBody(area, draft) {
     pins: said.length ? said.map((p, i) => ({ n: i + 1, note: p.note.trim(), x: p.x, y: p.y, picture: p.shot, topic: p.topic, width: p.width ?? null, side: p.side })) : undefined,
   };
 }
+
+/** What she has marked and not sent: review pages with any answer, and review-fix cards with an answer, a comment or a
+ *  noted pin. The unsent bar, Send all and the leave guard all read this one count (25 Nov: her Sessions Accept never
+ *  reached the board, marked and never sent). */
+export function markedCountOf(cards, st = readDrafts()) {
+  const pages = Object.values(st.reviews ?? {}).filter((s) => countAnswers(s) > 0).length;
+  const fixes = (cards ?? []).filter((c) => {
+    const d = c.kind === 'fixes' ? st.fixes?.[c.id] : null;
+    return d && (d.answer || (d.note ?? '').trim() || (d.pins ?? []).some((p) => (p.note ?? '').trim()));
+  }).length;
+  return pages + fixes;
+}
+
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** Her pile as steps (25 Nov, after Vitaly Friedman's progress patterns: say where you are and what is left): done is every
+ *  card she has answered here, marked or sent; the line says what is still unsent. */
+export function pileProgress({ total, waiting, marked }) {
+  const done = Math.max(0, total - waiting);
+  const line = `${done} of ${total}${marked ? ` · ${marked} marked, not sent` : ''}`;
+  return { done, total, marked, line, fill: total ? Math.round((100 * done) / total) : 0, summary: `${plural(done, 'card')} of ${total} answered${marked ? `, ${marked} marked and not sent yet` : ''}.` };
+}
+
+/** Leaving with answers marked and not sent asks first (25 Nov): null when nothing is unsent or the address stays on the
+ *  review view (#/work?filter=needs), else what to ask. */
+export function leaveAsk(marked, to) {
+  if (!marked) return null;
+  let hash = String(to ?? '');
+  try {
+    hash = new URL(hash, 'http://x/').hash || hash;
+  } catch {}
+  const [path, q = ''] = hash.replace(/^#?\/?/, '').split('?');
+  if (path.replace(/\/$/, '') === 'work' && new URLSearchParams(q).get('filter') === 'needs') return null;
+  return { n: marked, title: `Send ${plural(marked, 'answer')} first?`, line: `${plural(marked, 'answer')} marked here ${marked === 1 ? 'has' : 'have'} not been sent. Leaving keeps them as drafts on this machine.` };
+}
+
+/** The three sets of the review view's one chip row: what waits on her, what she accepted or picked, what she asked to change. */
+export const SETS = [
+  { id: 'waiting', label: 'Needs your answer' },
+  { id: 'answered', label: 'Answered' },
+  { id: 'change', label: 'Change asked' },
+];
+export const isChangeAsked = (said) => /change/i.test(String(said ?? ''));
+
+/** An answer button's words (25 Nov, CHIP rule "A and B are named, everywhere she picks"): the option's name from the page's
+ *  dt, never a bare letter: "A · Bottom sheet · my pick". Shortened to whole words to fit; on a phone the first word only.
+ *  The accessible name always carries the whole name. option: { letter, text } or a dt label "A · Bottom sheet". */
+export function optionButton(option, { pick = false, narrow = false, max = 26 } = {}) {
+  const m = String(option.label ?? '').match(/^([A-E])\s*·\s*(.+)$/);
+  const letter = option.letter ?? m?.[1] ?? String(option.label ?? '');
+  const text = String(option.text ?? m?.[2] ?? '').trim().replace(/[.:]$/, '');
+  const full = !text || text === letter ? letter : `${letter} · ${text}`;
+  const ariaLabel = `${full}${pick ? ', my pick' : ''}`;
+  if (!text || text === letter) return { label: pick && !narrow ? `${letter} · my pick` : letter, ariaLabel };
+  const words = text.split(/\s+/);
+  let short = words[0];
+  if (!narrow) for (const w of words.slice(1)) if (`${short} ${w}`.length <= max) short = `${short} ${w}`; else break;
+  return { label: `${letter} · ${short}${pick && !narrow ? ' · my pick' : ''}`, ariaLabel };
+}

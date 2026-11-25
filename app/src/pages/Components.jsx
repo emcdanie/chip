@@ -1,5 +1,5 @@
 // Components: the CHIP / Screen template plus Components · content (her design,
-// CHIP · Dashboard 690:492657), on CHIP's own data. #/components/<id> opens one part. The old
+// CHIP · Dashboard 690:492657), on CHIP's own data. #/system/components/<id>/<tab> opens one part on one tab (Inspect when none). The old
 // Atlas stays at #/atlas until Elleta has seen what it has that Figma
 // doesn't ("Nothing made is lost").
 import { useEffect, useState } from 'react';
@@ -7,7 +7,7 @@ import Screen from '../templates/Screen.jsx';
 import { projectTabs } from '../templates/projectViews.js';
 import ComponentsContent from './ComponentsContent.jsx';
 import { useComponents } from './componentsModel.js';
-import { partFromHash } from '../templates/routes.js';
+import { partFromHash, partHash } from '../templates/routes.js';
 
 const fromHash = () => partFromHash();
 // #/components?filter=needs opens on Needs work (Health's "See all N fixes")
@@ -28,12 +28,18 @@ export default function Components({ model: given, filter: startFilter = 'all', 
       setPartId(id);
       setFilter(filterFromHash() ?? 'all');
     };
+    // Back and Forward between parts and tabs (pushState addresses) arrive as popstate
     window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
+    window.addEventListener('popstate', on);
+    return () => {
+      window.removeEventListener('hashchange', on);
+      window.removeEventListener('popstate', on);
+    };
   }, [given]);
+  // picking a part is a step Back undoes, and it always opens on Inspect (25 Nov)
   const pick = (id) => {
     setPartId(id);
-    if (!given) window.history.replaceState(null, '', `#/system/components/${id}`);
+    if (!given && window.location.hash.split('?')[0] !== partHash(id, 'inspect')) window.history.pushState(null, '', partHash(id, 'inspect'));
   };
   return (
     <Screen place="projects" header={{ title: 'System' }} tabs={projectTabs('components')}>

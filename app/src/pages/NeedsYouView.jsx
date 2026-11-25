@@ -16,13 +16,16 @@
 // Input, Card, TextStack, Tag, EmptyState, Notification.
 // BELLA GAPS (named for the coordinator, none drawn here): a checkbox for choosing cards (a FilterChip stands in); see
 // PicturePins for the comment popover gap.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '@bella/components/Button/Button';
 import Card from '@bella/components/Card/Card';
 import Disclosure from '@bella/components/Disclosure/Disclosure';
 import EmptyState from '@bella/components/EmptyState/EmptyState';
 import FilterChip from '@bella/components/FilterChip/FilterChip';
 import Input from '@bella/components/Input/Input';
+import ListRow from '@bella/components/ListRow/ListRow';
+import Pin from '@bella/components/Pin/Pin';
+import Progress from '@bella/components/Progress/Progress';
 import Notification from '@bella/components/Notification/Notification';
 import SectionHead from '@bella/components/SectionHead/SectionHead';
 import SegmentedControl from '@bella/components/SegmentedControl/SegmentedControl';
@@ -36,16 +39,16 @@ import useNarrow from '../templates/useNarrow.js';
 import Marker from '@bella/components/Marker/Marker';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import { CardStrip } from '../templates/Workbench.jsx';
-import { answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isPicture, markupBody, parseReview, picturePage, readDrafts, writeDraft } from './needsYouModel.js';
+import { fixTitle } from './workModel.js';
+import { SETS, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
 import { markOf } from '../templates/marks.js';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // an option's short name on the segmented control: its letter ("A · Tools fixed" -> A), else its words
-const letterOf = (label) => label.match(/^([A-E])\s*·/)?.[1] ?? label;
 
 /* the picture: fits the room, a click drops a pin and its comment box, like Figma comments (PicturePins, shared with
    Playground); a comment here is kept for Send all */
-function Picture({ card, shot, pins, onPins, page, zoom, onZoom, reserve }) {
+function Picture({ card, shot, pins, onPins, page, zoom, onZoom, reserveBelow, toolsTarget }) {
   // a review whose pictures are drawn by its own script has no img to show: the page itself opens here, inside CHIP
   // (the storyboard's scene 5: Component quality view); only a card with no page at all says there is no picture
   if (!shot && page) return <iframe title={`${card.title}, the review page`} src={page} width="100%" height="560" loading="lazy" />;
@@ -60,7 +63,8 @@ function Picture({ card, shot, pins, onPins, page, zoom, onZoom, reserve }) {
       commitLabel="Save"
       zoom={zoom}
       onZoomChange={onZoom}
-      reserve={reserve}
+      reserveBelow={reserveBelow}
+      toolsTarget={toolsTarget}
       setPins={(next) =>
         onPins((all) => {
           const here = all.filter((p) => p.shot === shot.src);
@@ -81,16 +85,18 @@ const saidWord = (x) => (x === 'Change' ? 'Change asked' : x?.match(/^([A-E]) ·
 
 /* A review-fix area's pictures: the picture large on the card; what changed (chips), the width and before or after sit in
    its Details (25 Nov: "just show me what I need to accept or change"). */
-function useFixView({ area, pins, onPins, zoom, onZoom, reserve }) {
+function useFixView({ area, pins, onPins, zoom, onZoom, reserveBelow, toolsTarget, focusMark }) {
   const [t, setT] = useState(0);
   const [w, setW] = useState(0);
   const [side, setSide] = useState('after');
   useEffect(() => (setT(0), setW(0), setSide('after')), [area?.id]);
-  if (!area) return { controls: null, picture: null };
+  if (!area) return { controls: null, picture: null, marks: null };
   const topic = area.topics[t] ?? area.topics[0];
   const view = topic?.views[Math.min(w, (topic?.views.length ?? 1) - 1)];
   const src = side === 'before' && view?.before ? view.before : view?.src;
   const at = side === 'before' ? view?.beforeAt : view?.at;
+  // the changes measured on the after picture, laid over it live (25 Nov); the before has none
+  const marks = side === 'after' && view?.marks?.items?.length ? view.marks : null;
   const controls = (
     <Flow gap={8}>
       <Flow direction="row" gap={8} wrap align="center">
@@ -119,7 +125,10 @@ function useFixView({ area, pins, onPins, zoom, onZoom, reserve }) {
       commitLabel="Keep"
       zoom={zoom}
       onZoomChange={onZoom}
-      reserve={reserve}
+      reserveBelow={reserveBelow}
+      toolsTarget={toolsTarget}
+      marks={marks}
+      focusMark={focusMark}
       setPins={(next) =>
         onPins((all) => {
           const mine = all.filter((p) => p.shot === src);
@@ -131,7 +140,7 @@ function useFixView({ area, pins, onPins, zoom, onZoom, reserve }) {
   ) : (
     <EmptyState size="lane" {...markOf('🖼')} title="No picture on this card" line={area.line} />
   );
-  return { controls, picture };
+  return { controls, picture, marks, line: side === 'after' ? view?.marks?.line ?? null : null };
 }
 
 /** cards: the cards that need her (the board's Now cards that need her); answered: the review-fix areas the board has read
@@ -149,7 +158,14 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const [msg, setMsg] = useState(null);
   const [zoom, setZoom] = useState(null); // null = Fit; held here for the tool column
   const [openId, setOpenId] = useState(startId ?? null);
+  const [toolsAt, setToolsAt] = useState(null); // the title row's slot the picture's zoom tools go into
   const phone = useNarrow(640);
+  // the room kept under the picture: the pinned footer, and on a wide screen the strip's head and the top of its cards, so
+  // the next cards are on the first screen at 1440 x 900 (25 Nov); on a phone the footer only
+  const below = phone ? 136 : 264;
+  const [set, setSet] = useState('waiting'); // the strip's set: Needs your answer, Answered, Change asked (one chip row)
+  const [focusMark, setFocusMark] = useState(null); // { n, at }: a note chosen in the list zooms to its mark
+  const [leaving, setLeaving] = useState(null); // what the leave guard asks, and where she was going
   useEffect(() => writeDraft('reviews', answers), [answers]);
   useEffect(() => writeDraft('fixes', fixes), [fixes]);
   useEffect(() => writeDraft('reviewSent', sentAt), [sentAt]);
@@ -204,7 +220,42 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const pageOf = (c) => (c.open?.kind === 'page' ? pages[c.open.href]?.page : null);
   const touched = useMemo(() => Object.entries(answers).filter(([, s]) => countAnswers(s) > 0), [answers]);
   const fixTouched = cards.filter((c) => c.kind === 'fixes' && (fixes[c.id]?.answer || (fixes[c.id]?.note ?? '').trim() || (fixes[c.id]?.pins ?? []).some((p) => (p.note ?? '').trim())));
-  const markedCount = touched.length + fixTouched.length;
+  // one count for the footer's steps, Send all and the leave guard (needsYouModel)
+  const markedCount = markedCountOf(cards, st);
+  const pile = pileProgress({ total: cards.length, waiting: queue.length, marked: markedCount });
+
+  // leaving with answers marked and not sent asks first (25 Nov: her Accept was marked and never sent): closing the tab
+  // gets the browser's own question; going to another page in CHIP gets ours in the footer, with Send and Leave anyway
+  const bypass = useRef(false);
+  useEffect(() => {
+    if (!markedCount) return undefined;
+    const unload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    const nav = (e) => {
+      if (bypass.current || e.navigationType === 'reload' || !e.cancelable) return;
+      const ask = leaveAsk(markedCount, e.destination?.url);
+      if (!ask) return;
+      e.preventDefault();
+      setLeaving({ ...ask, to: e.destination.url });
+    };
+    window.addEventListener('beforeunload', unload);
+    window.navigation?.addEventListener('navigate', nav);
+    return () => (window.removeEventListener('beforeunload', unload), window.navigation?.removeEventListener('navigate', nav));
+  }, [markedCount]);
+  const leave = (to) => {
+    bypass.current = true;
+    setLeaving(null);
+    if (to === 'back') onBack();
+    else window.location.href = to;
+    setTimeout(() => (bypass.current = false), 500);
+  };
+  const back = () => {
+    const ask = leaveAsk(markedCount, '#/work');
+    if (ask) setLeaving({ ...ask, to: 'back' });
+    else leave('back');
+  };
 
   // one pass for the ones she chose: a thumb, or one comment, on every card of every chosen page
   const reviewCards = cards.filter((c) => c.open?.kind === 'page');
@@ -277,28 +328,31 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       setMsg({ result: { n, at: done.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) } });
       onNotice?.({ tone: 'success', title: 'Sent', message: `${plural(n, 'answer')} reached the coordinator in one message.` });
       window.dispatchEvent(new Event('chip:changed'));
+      setSending(false);
+      return true;
     } catch {
       setMsg({ failed: 'Not sent: the review server on localhost:3123 did not answer. Your marks are kept here.' });
     }
     setSending(false);
+    return false;
   }
 
-  const fixView = useFixView({ area, pins, zoom, onZoom: setZoom, reserve: phone ? 580 : 530, onPins: (next) => setFix((d) => ({ pins: typeof next === 'function' ? next(d.pins ?? []) : next })) });
+  const fixView = useFixView({ area, pins, zoom, onZoom: setZoom, focusMark, reserveBelow: below, toolsTarget: toolsAt, onPins: (next) => setFix((d) => ({ pins: typeof next === 'function' ? next(d.pins ?? []) : next })) });
   // the confirmation or a failed send only: Send all itself sits in the footer, beside the answer
-  const bar = <SendBar count={0} onSend={() => send()} sending={sending} result={msg?.result} failed={msg?.failed} onBack={onBack} onDismiss={() => setMsg(null)} inFlow />;
+  const bar = <SendBar count={0} onSend={() => send()} sending={sending} result={msg?.result} failed={msg?.failed} onBack={back} onDismiss={() => setMsg(null)} inFlow />;
   // the answered cards, one strip under the queue: a draft reads Marked until Send all, then Sent, then what she said
   const doneItems = done.map((c) => {
     const draft = c.kind === 'fixes' ? fixes[c.id] : null;
     const said = c.answer?.answer;
     const status = draft?.answer ? `Marked · ${saidWord(draft.answer)}` : c.kind === 'fixes' && c.id in fixSent && !said ? 'Sent' : said ? saidWord(said) : c.open?.kind === 'page' && answers[pathOfHref(c.open.href)]?.done ? 'Marked' : 'Sent';
-    return { id: c.id, title: c.title, line: c.fixes?.choice?.question ?? c.line, status, tone: /^Marked/.test(status) ? 'info' : 'success' };
+    return { id: c.id, title: c.title, line: c.line, status, tone: /^Marked/.test(status) ? 'info' : 'success', change: isChangeAsked(draft?.answer ?? said) };
   });
   const doneStrip = doneItems.length ? <CardStrip title="Answered" items={doneItems} currentId={current?.id} onPick={setOpenId} label={`Answered, ${doneItems.length}. Left and right arrows move.`} /> : null;
 
   if (!current)
     return (
       <Flow gap={16}>
-        <EmptyState size="page" {...markOf('✅')} title="Nothing needs you" line={markedCount ? 'Every card has your answer. Send all sends them in one message.' : 'Every review is answered.'} actions={<Button variant="secondary" onClick={onBack}>{`Back to the ${backLabel.toLowerCase()}`}</Button>} />
+        <EmptyState size="page" {...markOf('✅')} title="Nothing needs you" line={markedCount ? 'Every card has your answer. Send all sends them in one message.' : 'Every review is answered.'} actions={<Button variant="secondary" onClick={back}>{`Back to the ${backLabel.toLowerCase()}`}</Button>} />
         {bar}
         {doneStrip}
       </Flow>
@@ -362,7 +416,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           ) : null}
         </Flow>
       ) : null}
-      <Picture card={shownCard} shot={shot} page={href} pins={pins} zoom={zoom} onZoom={setZoom} reserve={phone ? 360 : 580} onPins={(next) => setState((s) => ({ ...s, pins: typeof next === 'function' ? next(s.pins ?? []) : next }))} />
+      <Picture card={shownCard} shot={shot} page={href} pins={pins} zoom={zoom} onZoom={setZoom} reserveBelow={below} toolsTarget={toolsAt} onPins={(next) => setState((s) => ({ ...s, pins: typeof next === 'function' ? next(s.pins ?? []) : next }))} />
     </Flow>
   );
 
@@ -440,7 +494,8 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
         label={choice.question ?? 'Your answer'}
         value={fix.answer ?? ''}
         onChange={(v) => (fix.answer === v ? setFix({ answer: undefined }) : answerFix(v))}
-        options={choice.options.map((o) => ({ value: o.label, label: choice.pick?.letter === o.letter && !phone ? `${o.letter} · my pick` : o.letter, ariaLabel: choice.pick?.letter === o.letter ? `${o.label}, my pick` : o.label }))}
+        // each button says its option's name (CHIP rule, 25 Nov): "A · Bottom sheet · my pick"; a phone keeps the first word
+        options={choice.options.map((o) => ({ value: o.label, ...optionButton(o, { pick: choice.pick?.letter === o.letter, narrow: phone }) }))}
       />
     )
   ) : isReview && shownCard ? (
@@ -450,7 +505,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           label="Option"
           value={A[shownCard.id] ?? ''}
           onChange={(v) => toggle('A', shownCard.id, v)}
-          options={shownCard.options.map((o) => ({ value: o.label, label: o.pick && !phone ? `${letterOf(o.label)} · my pick` : letterOf(o.label), ariaLabel: o.pick ? `${o.label}, my pick` : o.label }))}
+          options={shownCard.options.map((o) => ({ value: o.label, ...optionButton({ label: o.label }, { pick: o.pick, narrow: phone }) }))}
         />
       ) : null}
       <Button variant="secondary" iconOnly icon="ThumbsUp" ariaLabel="Looks right" ariaPressed={T[shownCard.id] === 'up'} onClick={() => toggle('T', shownCard.id, 'up')} />
@@ -458,7 +513,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     </>
   ) : null;
   const helper = area
-    ? standing ?? (choice.kind === 'look' ? 'Accept says it looks right. Change asks for a comment.' : choice.kind === 'ab' ? `Pick ${choice.options.map((o) => o.letter).join(' or ')}${choice.pick ? `; my pick is ${choice.pick.letter}` : ''}.` : `Yes or No${choice.pick ? `; my pick is ${choice.pick.letter}` : ''}.`)
+    ? standing ?? (choice.kind === 'look' ? 'Accept says it looks right. Change asks for a comment.' : choice.kind === 'ab' ? `Pick ${choice.options.map((o) => optionButton(o).label).join(' or ')}${choice.pick ? `; my pick is ${choice.pick.letter}` : ''}.` : `Yes or No${choice.pick ? `; my pick is ${choice.pick.letter}` : ''}.`)
     : mine.length
       ? 'Saved, not sent yet'
       : page && sentAt[page.src]
@@ -469,12 +524,30 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   ) : isReview && shownCard ? (
     <Input label="Comment" labelPosition={phone ? 'top' : 'inline'} value={N[shownCard.id] ?? ''} onChange={(v) => setState((s) => ({ ...s, N: { ...s.N, [shownCard.id]: v } }))} placeholder="Say what you think…" />
   ) : null;
-  const footer = answerControls || comment ? (
-    <Card>
-      <Flow gap={12} role="group" aria-label={`Your answer for ${(area && choice.question) || (area ? area.title : shownCard?.title ?? current.title)}`}>
-        {noteOpen ? comment : null}
-        <Flow direction="row" gap={8} align="center" justify="end" grow={phone ? undefined : 'first'}>
-          {phone ? null : (
+  // her pile as steps, in the footer where she answers (25 Nov, after Vitaly Friedman's progress patterns: where you are,
+  // what is left, what is not done yet): "4 of 10 · 3 marked, not sent". Never the running sessions: that is the top row's
+  const steps = <Progress label="Answered" value={pile.line} fill={pile.fill} tone={markedCount ? 'attention' : 'info'} summary={pile.summary} />;
+  // the leave guard's question, at the foot where Send all is
+  const asking = leaving ? (
+    <Notification
+      tone="attention"
+      title={leaving.title}
+      message={leaving.line}
+      action={{ label: 'Send', onClick: async () => ((await send()) ? leave(leaving.to) : setLeaving(null)) }}
+      secondAction={{ label: 'Leave anyway', onClick: () => leave(leaving.to) }}
+      onClose={() => setLeaving(null)}
+      closeLabel="Stay here"
+    />
+  ) : null;
+  const footer = answerControls || comment || markedCount ? (
+    <Flow gap={12} role="group" aria-label={`Your answer for ${(area && choice.question) || (area ? area.title : shownCard?.title ?? current.title)}`}>
+      {asking}
+      {noteOpen ? comment : null}
+      {phone ? steps : null}
+      <Flow direction="row" gap={8} align="center" justify="end" grow={phone ? undefined : 'first'}>
+        {phone ? null : (
+          <Flow direction="row" gap={16} align="center" grow="first">
+            <Flow style={{ minInlineSize: 'calc(var(--spacing-48) * 4)', maxInlineSize: 'calc(var(--spacing-48) * 7)', flex: '1 1 0' }}>{steps}</Flow>
             <Flow direction="row" gap={8} align="center" role="status">
               {area && standing ? <StatusDot tone={fix.answer ? 'info' : 'success'} label={standing} /> : <TextStack subtitle={helper} />}
               {area && fix.answer ? (
@@ -483,13 +556,14 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
                 </Button>
               ) : null}
             </Flow>
-          )}
-          {commentButton}
-          {answerControls}
-          {sendAll}
-        </Flow>
+          </Flow>
+        )}
+        {/* on a phone a look card's Change opens the comment itself, so the row keeps to Change, Accept and Send all */}
+        {phone && area && choice.kind === 'look' && !noteOpen ? null : answerControls || comment ? commentButton : null}
+        {answerControls}
+        {sendAll}
       </Flow>
-    </Card>
+    </Flow>
   ) : null;
   const row = area ? details : isReview && shownCard ? (
     <Flow gap={12}>
@@ -537,10 +611,10 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const top = (
     <Flow direction="row" gap={12} align="center" justify="between" wrap>
       <Flow direction="row" gap={8} align="center" wrap>
-        <Button variant="tertiary" icon="NavArrowLeft" leadingIcon onClick={onBack}>
+        <Button variant="tertiary" icon="NavArrowLeft" leadingIcon onClick={back}>
           {backLabel}
         </Button>
-        <TextStack title={`${queue.length} need your answer${markedCount ? ` · ${markedCount} marked, not sent` : ''}${chosen.length ? ` · ${chosen.length} chosen` : ''}`} />
+        {chosen.length ? <TextStack title={`${chosen.length} chosen for mark-up`} /> : null}
       </Flow>
       {isReview && page ? (
         <FilterChip pressed={picked.has(current.id)} onClick={() => setPicked((x) => (x.has(current.id) ? new Set([...x].filter((y) => y !== current.id)) : new Set([...x, current.id])))}>
@@ -550,37 +624,69 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     </Flow>
   );
 
+  // the three sets of the one strip: what waits on her, what she answered, what she asked to change
+  const setItems = {
+    waiting: queue.map((c) => {
+      const p = pageOf(c);
+      const n = p ? countAnswers(answers[p.src]) : 0;
+      return c.open?.kind === 'page'
+        ? { id: c.id, title: c.title, line: [picked.has(c.id) ? 'Chosen for mark-up' : 'Review page', n ? plural(n, 'mark') : null].filter(Boolean).join(' · '), status: n ? 'Marked' : 'Needs you', tone: 'attention' }
+        : { id: c.id, title: c.title, line: c.line, status: c.status ?? 'Needs you', tone: c.tone ?? 'attention' };
+    }),
+    answered: doneItems.filter((d) => !d.change),
+    change: doneItems.filter((d) => d.change),
+  };
+  // the changes marked on the picture as a numbered list beside it (under it on a phone): choosing one zooms to its mark
+  const markList = area && fixView.marks ? (
+    <Card>
+      <Flow gap={8}>
+        <SectionHead title="What changed" number={fixView.marks.items.length} titleLevel={3} />
+        <Flow as="ol" gap={0} aria-label="The changes marked on the picture">
+          {fixView.marks.items.map((m) => (
+            <ListRow key={m.n} pin={<Pin number={m.n} pinStyle="solid" variant="pink" />} title={m.note} selected={focusMark?.n === m.n} onClick={() => setFocusMark({ n: m.n, at: Date.now() })} />
+          ))}
+        </Flow>
+      </Flow>
+    </Card>
+  ) : null;
   const question = area && choice.kind !== 'look' ? choice.question : null;
   return (
     <Workbench
       id="needs-stage"
       top={top}
-      title={question ?? (area ? `${area.title}: does it look right?` : shownCard?.title ?? current.title)}
-      subtitle={area ? (question ? choice.why ?? area.title : (area.bullets?.[0] ?? area.line).replace(/\*\*/g, '')) : [current.line, shownCard?.options.length ? `${shownCard.options.map((o) => letterOf(o.label)).join(' or ')}?` : null].filter(Boolean).join(' · ')}
+      title={area ? fixTitle(area) : shownCard?.title ?? current.title}
+      subtitle={area ? (question ? choice.why ?? undefined : area.bullets?.[0] ? area.bullets[0].replace(/\*\*/g, '') : area.line !== area.heading ? area.line : undefined) : [current.line, shownCard?.options.length ? `${shownCard.options.map((o) => optionButton({ label: o.label }).label).join(' or ')}?` : null].filter(Boolean).join(' · ')}
       count={pins.length}
       notes={isReview || area ? panel : null}
       picture={picture}
       row={row}
       strip={{
-        title: 'Needs your answer',
+        // the chip already names the set: the head says only which card is open (never a second "Needs your answer")
+        title: 'Cards',
         currentId: current.id,
         onPick: setOpenId,
-        action: reviewCards.length ? (
-          <FilterChip pressed={allIn} onClick={() => setPicked(allIn ? new Set() : new Set(reviewCards.map((c) => c.id)))}>
-            {allIn ? 'All chosen' : `Choose all ${reviewCards.length}`}
-          </FilterChip>
-        ) : null,
-        items: queue.map((c) => {
-          const p = pageOf(c);
-          const n = p ? countAnswers(answers[p.src]) : 0;
-          return c.open?.kind === 'page'
-            ? { id: c.id, title: c.title, line: [picked.has(c.id) ? 'Chosen for mark-up' : 'Review page', n ? plural(n, 'mark') : null].filter(Boolean).join(' · '), status: n ? 'Marked' : 'Needs you', tone: 'attention' }
-            : { id: c.id, title: c.title, line: c.fixes?.choice?.question ?? c.line, status: c.status ?? 'Needs you', tone: c.tone ?? 'attention' };
-        }),
+        // ONE chip row (25 Nov: "can that not be a filter chip I select"): Needs your answer, Answered, Change asked, each
+        // with its count, one on; the strip below shows that set. Choose all sits with them while the queue shows
+        action: (
+          <Flow direction="row" gap={8} wrap role="group" aria-label="Which cards">
+            {SETS.map((x) => (
+              <FilterChip key={x.id} pressed={set === x.id} onClick={() => setSet(x.id)} ariaLabel={`${x.label}, ${setItems[x.id].length}`}>
+                {`${x.label} · ${setItems[x.id].length}`}
+              </FilterChip>
+            ))}
+            {set === 'waiting' && reviewCards.length ? (
+              <FilterChip pressed={allIn} onClick={() => setPicked(allIn ? new Set() : new Set(reviewCards.map((c) => c.id)))}>
+                {allIn ? 'All chosen' : `Choose all ${reviewCards.length}`}
+              </FilterChip>
+            ) : null}
+          </Flow>
+        ),
+        items: setItems[set],
       }}
       bar={bar}
-      after={doneStrip}
+      aside={markList}
       footer={footer}
+      headTools={<span ref={setToolsAt} />}
     />
   );
 }
