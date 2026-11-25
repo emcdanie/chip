@@ -214,9 +214,12 @@ export function readArea(dir, slug, base) {
   // a card that comes back after her Change says so (25 Nov: "it keeps showing me the same things over and over"): the
   // builder's what-changed.md opens with "Round 2" (any heading marks allowed)
   let round = 1;
+  let roundLine = null;
   try {
     const first = readFileSync(join(dir, 'what-changed.md'), 'utf8').split('\n').find((l) => l.trim());
     round = Number(first?.match(/^[#\s*_-]*round\s+(\d+)\b/i)?.[1]) || 1;
+    // the builder's own line, her note already in plain, spelled words: the card quotes this, never answers.json
+    if (round > 1) roundLine = first.replace(/^[#\s*_-]+/, '').replace(/\*\*/g, '').trim();
   } catch {}
   const changedAt = files.length ? Math.max(...files.map((f) => f.mtime)) : null;
   return {
@@ -228,6 +231,7 @@ export function readArea(dir, slug, base) {
     line: lede ?? (topics.size ? `What changed: ${[...topics.keys()].join(', ')}` : 'No pictures yet'),
     bullets,
     round,
+    roundLine,
     topics: [...topics.values()],
     pictures: files.length,
     // what the page asks (ab | yesno | look), its options and the pick, so the card answers it in place
@@ -393,8 +397,9 @@ export function reviewsWaiting({ screens = SCREENS_DIR, review = REVIEW_URL, now
       const back = (stale && isChange(said)) || area.round >= 2;
       if (back) {
         area.round = Math.max(2, area.round);
-        area.line = said?.note ? `Round ${area.round}, after your note: ${said.note}` : `Round ${area.round}, after your Change`;
-        area.lastNote = said?.note ?? null;
+        // her note is never quoted raw from answers.json (her typos stay out of sight): the builder's what-changed.md line
+        // says it in plain, spelled words; without one, no quote at all
+        area.line = area.roundLine ?? `Round ${area.round}, after your Change`;
         const before = rounds[slug]?.hashes ?? [];
         const nowHashes = afterFiles.map(hashOf).filter(Boolean);
         if (before.length && nowHashes.length && nowHashes.every((h) => before.includes(h))) {

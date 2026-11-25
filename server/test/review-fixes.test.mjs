@@ -309,7 +309,12 @@ test('a card back after her Change says Round 2 with her note, and fails when it
   utimesSync(join(dir, 'after-board-1440.png'), later, later);
   r = reviewsWaiting({ screens: root, review: REVIEW });
   assert.equal(r.areas[0].round, 2);
-  assert.equal(r.areas[0].line, 'Round 2, after your note: tools cut at 320');
+  assert.equal(r.areas[0].line, 'Round 2, after your Change', 'her note is never quoted raw from answers.json');
+  // the builder's own line, spelled right, is the one the card shows
+  writeFileSync(join(dir, 'what-changed.md'), '- Round 2, after your note: the tools are cut at 320\n- tools fit\n');
+  utimesSync(join(dir, 'what-changed.md'), sent, sent);
+  r = reviewsWaiting({ screens: root, review: REVIEW });
+  assert.equal(r.areas[0].line, 'Round 2, after your note: the tools are cut at 320');
   assert.deepEqual(r.problems, []);
 });
 
