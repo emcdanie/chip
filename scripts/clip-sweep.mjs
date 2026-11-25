@@ -31,6 +31,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -244,7 +245,7 @@ function measure() {
   return hits;
 }
 
-const browser = await chromium.launch();
+const guard = createGuard({ chromium, name: 'clip-sweep', pageBudgetMs: 60000, runBudgetMs: 45 * 60000 });
 mkdirSync(OUT, { recursive: true });
 
 // Self-test: real clips must stay hits, faded or scrolled-clear ones must not.
@@ -268,75 +269,91 @@ button:focus-visible{outline:4px solid #2b8fd0;outline-offset:4px}
 // f6: a card at a scroller's fold, more to scroll to: not a cut; f7: the scroller's real end cuts it: a cut
 const EXPECT = { 'f1-shadow-cut': 'shadow', 'f2-shadow-faded': null, 'f3-ring-cut': 'ring', 'f4-ring-room': null, 'f5-ring-no-room': 'ring', 'f6-shadow-fold': null, 'f7-shadow-scroll-end': 'shadow' };
 {
-  const p = await browser.newPage({ viewport: { width: 1300, height: 400 } });
-  await p.setContent(FIXTURE);
-  await p.keyboard.press('Tab'); // so focus() draws :focus-visible rings
-  const hits = await p.evaluate(measure);
-  await p.screenshot({ path: join(OUT, 'self-test-fixtures.png') });
-  await p.close();
+  const st = await guard.page('self-test fixtures', { context: { viewport: { width: 1300, height: 400 } } }, async (p) => {
+    await p.setContent(FIXTURE);
+    await p.keyboard.press('Tab'); // so focus() draws :focus-visible rings
+    const hits = await p.evaluate(measure);
+    await p.screenshot({ path: join(OUT, 'self-test-fixtures.png'), timeout: 15000 });
+    return hits;
+  });
+  if (!st.ok) {
+    console.log(`clip-sweep self-test: could not run (${st.error})`);
+    await guard.close();
+    process.exit(2);
+  }
+  const hits = st.value;
   const bad = Object.entries(EXPECT).filter(([f, kind]) => {
     const got = hits.filter((h) => h.by.includes(f) && (h.kind === 'shadow' || h.kind === 'ring')).map((h) => h.kind);
     return kind ? !got.includes(kind) : got.length > 0;
   });
   console.log(`clip-sweep self-test: ${Object.keys(EXPECT).length - bad.length} of ${Object.keys(EXPECT).length} fixtures as expected${bad.length ? `; WRONG: ${bad.map(([f]) => f).join(', ')}` : ''}`);
   if (bad.length) {
-    await browser.close();
+    await guard.close();
     process.exit(2);
   }
   if (process.argv.includes('--self-test')) {
-    await browser.close();
+    await guard.close();
     process.exit(0);
   }
 }
 const found = new Map(); // one entry per page + kind + element + ancestor
+let unmeasured = 0;
 for (const page of PAGES) {
   for (const theme of THEMES) {
     for (const w of WIDTHS) {
       for (const drawer of DRAWER) {
-        const p = await browser.newPage({ viewport: { width: w, height: 900 } });
-        if (MARKUP) await p.addInitScript(() => { try { sessionStorage.setItem('chip.markup.on', '1'); } catch {} });
-        await p.goto(`${APP}/#/${page}`);
-        await p.waitForTimeout(2500);
-        if (theme === 'dark') await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'chip-dark'));
-        if (drawer === 'open') {
-          await p.keyboard.press('Meta+j');
-          await p.getByRole('dialog').first().waitFor({ timeout: 5000 }).catch(() => {});
-        }
-        await p.waitForTimeout(500); // past the 150 ms transitions
-        const hits = await p.evaluate(measure);
-        for (const h of hits) {
-          const key = `${page}|${h.kind}|${h.el}|${h.by}`;
-          const at = `${w} ${theme}${drawer === 'open' ? ' drawer' : ''}`;
-          if (found.has(key)) {
-            found.get(key).at.push(at);
-            continue;
+        const at = `${w} ${theme}${drawer === 'open' ? ' drawer' : ''}`;
+        // one budgeted unit per page, theme, width and drawer; it returns its hits and they are merged once, after it ends
+        const unit = await guard.page(`${page} ${at}`, { context: { viewport: { width: w, height: 900 } }, init: MARKUP ? (ctx) => ctx.addInitScript(() => { try { sessionStorage.setItem('chip.markup.on', '1'); } catch {} }) : undefined }, async (p) => {
+          await p.goto(`${APP}/#/${page}`, { timeout: 30000 });
+          await p.waitForTimeout(2500);
+          if (theme === 'dark') await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'chip-dark'));
+          if (drawer === 'open') {
+            await p.keyboard.press('Meta+j');
+            await p.getByRole('dialog').first().waitFor({ timeout: 5000 }).catch(() => {});
           }
-          const file = `${String(found.size + 1).padStart(3, '0')}-${page}-${h.kind}-${w}-${theme}${drawer === 'open' ? '-drawer' : ''}.png`;
-          // 100% picture: the clipping box with room round it, the element outlined
-          await p.evaluate(([x, y, wd, ht]) => {
-            const o = document.createElement('div');
-            o.id = '__clip_mark';
-            Object.assign(o.style, { position: 'fixed', left: `${x - 2}px`, top: `${y - 2}px`, width: `${wd + 4}px`, height: `${ht + 4}px`, outline: '2px dashed magenta', zIndex: 2147483647, pointerEvents: 'none' });
-            document.body.appendChild(o);
-          }, h.box);
-          const [cx, cy, cw, ch] = h.clip;
-          const clip = { x: Math.max(0, cx - 24), y: Math.max(0, cy - 24), width: Math.min(w, cw + 48), height: Math.min(900, ch + 48) };
-          clip.width = Math.min(clip.width, w - clip.x);
-          clip.height = Math.min(clip.height, 900 - clip.y);
-          if (clip.width > 0 && clip.height > 0) await p.screenshot({ path: join(OUT, file), clip }).catch(() => {});
-          await p.evaluate(() => document.getElementById('__clip_mark')?.remove());
-          found.set(key, { page, ...h, box: h.box.map(Math.round), clip: h.clip.map(Math.round), at: [at], picture: file });
+          await p.waitForTimeout(500); // past the 150 ms transitions
+          const hits = await p.evaluate(measure);
+          const seen = new Set();
+          let fresh = 0;
+          const out = [];
+          for (const h of hits) {
+            const key = `${page}|${h.kind}|${h.el}|${h.by}`;
+            if (found.has(key) || seen.has(key)) { out.push({ key, h, file: null }); continue; }
+            seen.add(key);
+            fresh += 1;
+            const file = `${String(found.size + fresh).padStart(3, '0')}-${page}-${h.kind}-${w}-${theme}${drawer === 'open' ? '-drawer' : ''}.png`;
+            // 100% picture: the clipping box with room round it, the element outlined
+            await p.evaluate(([x, y, wd, ht]) => {
+              const o = document.createElement('div');
+              o.id = '__clip_mark';
+              Object.assign(o.style, { position: 'fixed', left: `${x - 2}px`, top: `${y - 2}px`, width: `${wd + 4}px`, height: `${ht + 4}px`, outline: '2px dashed magenta', zIndex: 2147483647, pointerEvents: 'none' });
+              document.body.appendChild(o);
+            }, h.box);
+            const [cx, cy, cw, ch] = h.clip;
+            const clip = { x: Math.max(0, cx - 24), y: Math.max(0, cy - 24), width: Math.min(w, cw + 48), height: Math.min(900, ch + 48) };
+            clip.width = Math.min(clip.width, w - clip.x);
+            clip.height = Math.min(900 - clip.y, clip.height);
+            if (clip.width > 0 && clip.height > 0) await p.screenshot({ path: join(OUT, file), clip, timeout: 15000 }).catch(() => {});
+            await p.evaluate(() => document.getElementById('__clip_mark')?.remove());
+            out.push({ key, h, file });
+          }
+          return out;
+        });
+        if (!unit.ok) { unmeasured += 1; console.log(`FAIL ${page} ${at}: ${unit.error}: this page was not measured`); continue; }
+        for (const { key, h, file } of unit.value) {
+          if (found.has(key)) found.get(key).at.push(at);
+          else found.set(key, { page, ...h, box: h.box.map(Math.round), clip: h.clip.map(Math.round), at: [at], picture: file });
         }
-        await p.close();
       }
     }
   }
 }
-await browser.close();
+await guard.close();
 const list = [...found.values()];
 writeFileSync(join(OUT, 'hits.json'), JSON.stringify(list, null, 2));
 const by = (k) => list.reduce((m, h) => ((m[h[k]] = (m[h[k]] ?? 0) + 1), m), {});
 console.log(`clip-sweep: ${list.length} hits`, JSON.stringify(by('kind')), JSON.stringify(by('page')));
 for (const h of list) console.log(`${h.page} ${h.kind} ${h.el}  ⟂ ${h.by}  ${h.over}  [${h.at.length}× e.g. ${h.at[0]}]  ${h.picture}`);
 console.log(`pictures and hits.json: ${OUT}`);
-process.exitCode = list.length ? 1 : 0;
+process.exitCode = guard.finish(list.length + unmeasured);

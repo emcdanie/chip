@@ -22,6 +22,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
 import { DRAWER_RECORD, drawerInputsHash } from './lib/stage-leaders.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -338,32 +339,41 @@ const drawerJs = () => {
   out.twoLine = rows.filter((r) => r.getBoundingClientRect().height > 72).length;
   return out;
 };
+const guard = createGuard({ chromium, name: 'rules-check', pageBudgetMs: 90000, runBudgetMs: 40 * 60000 });
 const drawerReport = [];
 if (RULES.includes('drawers')) {
   const shots = arg('shots', null);
   const tag = arg('tag', 'now');
   const only = arg('drawer', null);
-  const b = await chromium.launch();
   for (const width of WIDTHS) {
     for (const d of DRAWERS.filter((x) => !only || only.split(',').includes(x.id))) {
-      const page = await b.newPage({ viewport: { width, height: 900 } });
-      await page.goto(`${APP}/${d.route}`);
-      let m = null;
-      try {
-        await d.open(page);
-        await page.waitForSelector('dialog[open][data-bella-component="drawer"]', { timeout: 20000 });
-        await page.waitForTimeout(900);
-        m = await page.evaluate(drawerJs);
-      } catch (e) {
-        m = null;
+      // one budgeted unit per drawer and width; a stuck or crashed one is tried once more, then fails by name
+      const unit = await guard.page(`drawer ${d.id} @${width}`, { context: { viewport: { width, height: 900 } } }, async (page) => {
+        await page.goto(`${APP}/${d.route}`, { timeout: 30000 });
+        let m = null;
+        try {
+          await d.open(page);
+          await page.waitForSelector('dialog[open][data-bella-component="drawer"]', { timeout: 20000 });
+          await page.waitForTimeout(900);
+          m = await page.evaluate(drawerJs);
+        } catch (e) {
+          if (/crashed|Target closed|has been closed/i.test(String(e))) throw e;
+          m = null;
+        }
+        if (m && shots) await page.screenshot({ path: join(shots, `${d.id}-${tag}-${width}.png`), timeout: 15000 });
+        return m;
+      });
+      if (!unit.ok) {
+        drawerReport.push({ id: d.id, width, opened: false });
+        add('drawers', d.route, width, `${d.name} (${d.file})`, `${unit.error}: this drawer was not measured`);
+        continue;
       }
+      const m = unit.value;
       if (!m) {
         drawerReport.push({ id: d.id, width, opened: false });
         console.log(`  drawers ${d.id} @${width}: could not open (no such item on this server)`);
-        await page.close();
         continue;
       }
-      if (shots) await page.screenshot({ path: join(shots, `${d.id}-${tag}-${width}.png`) });
       drawerReport.push({ id: d.id, name: d.name, file: d.file, width, opened: true, ...m });
       const where = `${d.name} (${d.file})`;
       for (const x of m.inBody) add('drawers', d.route, width, where, `${x} sits in the drawer's body; actions go in the footer`);
@@ -373,10 +383,8 @@ if (RULES.includes('drawers')) {
       for (const x of m.clipped ?? []) add('drawers', d.route, width, where, `table text cut or touching its neighbour: "${x}"`);
       if (!m.primaryLast) add('drawers', d.route, width, where, 'the primary is not the last button in the footer');
       if (width >= 1440 && m.row === false) add('drawers', d.route, width, where, `footer helper "${m.note}" is not on the buttons' row`);
-      await page.close();
     }
   }
-  await b.close();
   if (shots) writeFileSync(join(shots, `drawers-${tag}-${WIDTHS.join('-')}${only ? `-${only}` : ''}.json`), JSON.stringify(drawerReport, null, 1));
   // a full run (every drawer, 1440 among the widths) is the record the commit guard reads
   if (!only && WIDTHS.includes(1440)) {
@@ -386,57 +394,68 @@ if (RULES.includes('drawers')) {
 }
 const live = RULES.filter((r) => ['edge', 'notices', 'bold', 'state', 'tabs', 'branches', 'menus'].includes(r));
 const pageRules = live.length;
-const browser = await chromium.launch();
 let loads = 0;
 const matrix = [];
 for (const width of pageRules ? WIDTHS : []) {
   for (const hash of ROUTES) {
     loads += 1;
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
-    const errs = [];
-    page.on('pageerror', (e) => errs.push(String(e).slice(0, 80)));
-    await page.goto(`${APP}/${hash}`);
-    await page.waitForTimeout(3000);
-    const before = findings.length;
-    const found = await page.evaluate(measure, { rules: live.filter((r) => r !== 'menus'), width });
-    for (const f of found) add(f.rule, hash, width, f.element, f.detail);
-    let menus = 0;
-    if (live.includes('menus') && (width === WIDTHS[0] || width === WIDTHS[WIDTHS.length - 1])) {
-      const ids = await page.evaluate(triggersJs);
-      for (const i of ids.slice(0, 10)) {
-        for (const how of ['outside click', 'Esc']) {
-          try {
-            if (menus || i || how === 'Esc') {
-              await page.reload();
-              await page.waitForTimeout(1500);
-              await page.evaluate(triggersJs);
+    // one budgeted unit per page and width (its menu tries inside); its findings are added once it ends well
+    const unit = await guard.page(`${hash} @${width}`, { context: { viewport: { width, height: 900 } } }, async (page) => {
+      const errs = [];
+      const menuFindings = [];
+      page.on('pageerror', (e) => errs.push(String(e).slice(0, 80)));
+      await page.goto(`${APP}/${hash}`, { timeout: 30000 });
+      await page.waitForTimeout(3000);
+      const found = await page.evaluate(measure, { rules: live.filter((r) => r !== 'menus'), width });
+      let menus = 0;
+      if (live.includes('menus') && (width === WIDTHS[0] || width === WIDTHS[WIDTHS.length - 1])) {
+        const ids = await page.evaluate(triggersJs);
+        for (const i of ids.slice(0, 10)) {
+          for (const how of ['outside click', 'Esc']) {
+            try {
+              if (menus || i || how === 'Esc') {
+                await page.reload();
+                await page.waitForTimeout(1500);
+                await page.evaluate(triggersJs);
+              }
+              const trig = page.locator(`[data-rc-trigger="${i}"]`);
+              const was = await page.evaluate(stateJs, i);
+              await trig.scrollIntoViewIfNeeded({ timeout: 1500 });
+              await trig.click({ timeout: 1500 });
+              await page.waitForTimeout(400);
+              const open = await page.evaluate(stateJs, i);
+              const hasPopup = await trig.evaluate((e) => !!e.getAttribute('aria-haspopup') && e.getAttribute('aria-haspopup') !== 'false');
+              if (!(open.popups > was.popups) && !(hasPopup && open.expanded && !was.expanded)) break; // it did not open a menu: not one
+              menus += 1;
+              if (how === 'Esc') await page.keyboard.press('Escape');
+              else await page.mouse.click(width - 3, 897);
+              await page.waitForTimeout(400);
+              const after = await page.evaluate(stateJs, i);
+              if (after.expanded || after.popups > was.popups) menuFindings.push([await page.evaluate(describeTrigger, i), `stays open after ${how}`]);
+            } catch (e) {
+              // a crash is the guard's to handle; any other error here means this trigger is not a menu
+              if (/crashed|Target closed|has been closed/i.test(String(e))) throw e;
+              if (process.env.RC_DEBUG) console.log('menu error', hash, i, how, String(e).slice(0, 120));
+              break;
             }
-            const trig = page.locator(`[data-rc-trigger="${i}"]`);
-            const was = await page.evaluate(stateJs, i);
-            await trig.scrollIntoViewIfNeeded({ timeout: 1500 });
-            await trig.click({ timeout: 1500 });
-            await page.waitForTimeout(400);
-            const open = await page.evaluate(stateJs, i);
-            const hasPopup = await trig.evaluate((e) => !!e.getAttribute('aria-haspopup') && e.getAttribute('aria-haspopup') !== 'false');
-            if (!(open.popups > was.popups) && !(hasPopup && open.expanded && !was.expanded)) break; // it did not open a menu: not one
-            menus += 1;
-            if (how === 'Esc') await page.keyboard.press('Escape');
-            else await page.mouse.click(width - 3, 897);
-            await page.waitForTimeout(400);
-            const after = await page.evaluate(stateJs, i);
-            if (after.expanded || after.popups > was.popups) add('menus', hash, width, await page.evaluate(describeTrigger, i), `stays open after ${how}`);
-          } catch (e) {
-            if (process.env.RC_DEBUG) console.log('menu error', hash, i, how, String(e).slice(0, 120));
-            break;
           }
         }
       }
-    }
+      return { found, menus, menuFindings, errs };
+    });
+    const before = findings.length;
+    let menus = 0;
+    let errs = [];
+    if (unit.ok) {
+      for (const f of unit.value.found) add(f.rule, hash, width, f.element, f.detail);
+      for (const [el, detail] of unit.value.menuFindings) add('menus', hash, width, el, detail);
+      menus = unit.value.menus;
+      errs = unit.value.errs;
+    } else add(live[0], hash, width, 'page', `${unit.error}: this page was not measured`);
     matrix.push(`${hash} @${width}: ${findings.length - before} failure(s)${live.includes('menus') ? `, ${menus} menu open(s) tried` : ''}${errs.length ? `, page error: ${errs[0]}` : ''}`);
-    await page.close();
   }
 }
-await browser.close();
+await guard.close();
 
 /* ---------- report ---------- */
 const uniq = new Map();
@@ -453,4 +472,4 @@ for (const m of matrix) console.log(`  ${m}`);
 const out = join(tmpdir(), 'chip-rules-check.json');
 writeFileSync(out, JSON.stringify(list, null, 1));
 console.log(`Report: ${out}`);
-process.exit(list.length ? 1 : 0);
+process.exit(guard.finish(list.length));

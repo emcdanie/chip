@@ -17,6 +17,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
 import { RECORD, leaderInputsHash } from './lib/stage-leaders.mjs';
 
 const arg = (name, fallback) => {
@@ -152,31 +153,33 @@ function judgeLegend(g, n) {
   return bad;
 }
 
-const browser = await chromium.launch();
+const guard = createGuard({ chromium, name: 'stage-leader-check', pageBudgetMs: 90000, runBudgetMs: 30 * 60000 });
 const results = [];
 for (const motion of ['normal', 'reduced']) {
 for (const part of parts) {
   for (const width of motion === 'reduced' ? [1440] : WIDTHS) {
-    const page = await browser.newPage({ viewport: { width, height: 1000 }, colorScheme: 'light', reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' });
-    await page.goto(`${APP}/#/components/${part.id ?? part.name.toLowerCase()}?tab=inspect`, { waitUntil: 'load' }); // the anatomy stage: a part opens on Accessibility (23 Nov)
-    await page.waitForSelector('[data-stage-chip]', { timeout: 20000 }).catch(() => {});
-    await page.waitForTimeout(1800); // the part settles into the largest size its labels fit
-    // a leader that draws in (BELLA Leader draw map 900ms, pick 250ms) is measured once it has finished
-    await page.waitForFunction(() => document.getAnimations().length === 0, null, { timeout: 5000 }).catch(() => {});
-    const g = await page.evaluate(measure, part.parts.map(({ key, n, title, kind, target, zone }) => ({ key, n, title, kind, target, zone })));
-    const bad = !g ? ['no stage'] : g.legend ? [...judgeLegend(g, part.parts.length), ...judgeDots(g)] : g.chips.length === part.parts.length ? [...judge(g), ...judgeDots(g)] : [`${g.chips.length} of ${part.parts.length} labels drawn`];
-    const mode = g?.legend ? 'legend' : 'labels';
-    await page.locator('[data-bella-component="stage"]').first().screenshot({ path: join(OUT, `${part.name}-${width}${motion === 'reduced' ? '-reduced' : ''}.png`) }).catch(() => {});
-    results.push({ part: part.name, width: motion === 'reduced' ? `${width} reduced` : width, mode, pins: part.parts.length, leaders: g?.leaders.length ?? 0, ok: !bad.length, bad });
-    await page.close();
+    const shownWidth = motion === 'reduced' ? `${width} reduced` : width;
+    const unit = await guard.page(`${part.name} ${shownWidth}`, { context: { viewport: { width, height: 1000 }, colorScheme: 'light', reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' } }, async (page) => {
+      await page.goto(`${APP}/#/components/${part.id ?? part.name.toLowerCase()}?tab=inspect`, { waitUntil: 'load', timeout: 30000 }); // the anatomy stage: a part opens on Accessibility (23 Nov)
+      await page.waitForSelector('[data-stage-chip]', { timeout: 20000 }).catch(() => {});
+      await page.waitForTimeout(1800); // the part settles into the largest size its labels fit
+      // a leader that draws in (BELLA Leader draw map 900ms, pick 250ms) is measured once it has finished
+      await page.waitForFunction(() => document.getAnimations().length === 0, null, { timeout: 5000 }).catch(() => {});
+      const g = await page.evaluate(measure, part.parts.map(({ key, n, title, kind, target, zone }) => ({ key, n, title, kind, target, zone })));
+      const bad = !g ? ['no stage'] : g.legend ? [...judgeLegend(g, part.parts.length), ...judgeDots(g)] : g.chips.length === part.parts.length ? [...judge(g), ...judgeDots(g)] : [`${g.chips.length} of ${part.parts.length} labels drawn`];
+      const mode = g?.legend ? 'legend' : 'labels';
+      await page.locator('[data-bella-component="stage"]').first().screenshot({ path: join(OUT, `${part.name}-${width}${motion === 'reduced' ? '-reduced' : ''}.png`), timeout: 15000 }).catch(() => {});
+      return { part: part.name, width: shownWidth, mode, pins: part.parts.length, leaders: g?.leaders.length ?? 0, ok: !bad.length, bad };
+    });
+    results.push(unit.ok ? unit.value : { part: part.name, width: shownWidth, mode: 'none', pins: part.parts.length, leaders: 0, ok: false, bad: [`${unit.error}: this part was not measured`] });
   }
 }
 }
-await browser.close();
+await guard.close();
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));
 for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.part.padEnd(10)} ${String(r.width).padStart(4)}  ${r.pins} pins · ${r.mode}${r.ok ? '' : `: ${[...new Set(r.bad)].join('; ')}`}`);
 const failed = results.filter((r) => !r.ok).length;
 // the record the guard reads: only a full run counts (every part, every width)
 writeFileSync(RECORD, JSON.stringify({ at: new Date().toISOString(), hash: leaderInputsHash(), full: !ONLY, ok: !failed, clean: results.length - failed, total: results.length }, null, 1));
 console.log(`stage-leader-check: ${results.length - failed} of ${results.length} part-widths clean · ${OUT}`);
-process.exit(failed ? 1 : 0);
+process.exit(guard.finish(failed));
