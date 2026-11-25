@@ -1,68 +1,68 @@
 {
- "at": "2026-11-24T16:53:46.023Z",
+ "at": "2026-11-25T12:48:19.188Z",
  "routes": {
   "#/work": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 24
   },
   "#/health": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
-   "total": 31
+   "total": 32
   },
   "#/system/components": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 12
   },
   "#/system/foundations": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 12
   },
   "#/system/history": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 12
   },
   "#/playground": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 8
   },
   "#/system-map": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 10
   },
   "#/connectors": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 8
   },
   "#/team": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 8
   },
   "#/not-again": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 8
   },
   "#/health/audits": {
-   "hash": "768ca47cf634f44bf9755afa0aa760a218d1cc55",
+   "hash": "c335a816ecd135c0b13feb33c9e7e72549c1acbc",
    "ok": true,
    "bad": 0,
    "total": 8

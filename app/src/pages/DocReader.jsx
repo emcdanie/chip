@@ -10,6 +10,7 @@
 import { Fragment, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import Disclosure from '@bella/components/Disclosure/Disclosure';
 import ListRow, { ListRowGroup } from '@bella/components/ListRow/ListRow';
+import useNarrow from '../templates/useNarrow.js';
 import IconWell from '@bella/components/IconWell/IconWell';
 import Tag from '@bella/components/Tag/Tag';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
@@ -399,6 +400,9 @@ export function ContractCard({ name, bare = false }) {
     }).catch(() => {});
   const groups = c?.found ? contractGroups(c, { onSpec: () => {}, onStory: () => {} }).filter((g) => g.items.length && g.name !== 'Spec status') : [];
   const st = c ? STATUS[c.status.state] : null;
+  // on the smallest phones the spec's state goes under its name, so the row and its arrow keep inside the card (25 Nov:
+  // "Behind the code" pushed the arrow past the card's edge at 320)
+  const tiny = useNarrow(420);
   const rows = [
     ...groups.map((g) => ({ name: g.name, n: g.items.length })),
   ];
@@ -418,7 +422,7 @@ export function ContractCard({ name, bare = false }) {
         ) : null}
         {c?.found ? (
           <Flow as="ul" gap={0} aria-label="Contract">
-            <ListRow title="Spec" layout="inline" valueLabel={<StatusDot tone={st.tone} label={st.word} />} trailing="NavArrowRight" onClick={() => setOpen('Spec status')} />
+            <ListRow title="Spec" {...(tiny ? { layout: 'stacked', description: <StatusDot tone={st.tone} label={st.word} /> } : { layout: 'inline', valueLabel: <StatusDot tone={st.tone} label={st.word} /> })} trailing="NavArrowRight" onClick={() => setOpen('Spec status')} />
             {rows.map((r) => (
               <ListRow key={r.name} title={r.name} layout="inline" value={r.n} trailing="NavArrowRight" onClick={() => setOpen(r.name)} />
             ))}

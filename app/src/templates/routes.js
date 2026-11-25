@@ -76,6 +76,28 @@ function moved(hash) {
   return `#/${to}${query}`;
 }
 
+// A part's tabs on System > Components, in the order she works (25 Nov: Inspect first, then Accessibility, then Quality;
+// look at it, check it can be used, check it is right, then act and look back). The address names the tab by its label.
+export const PART_TABS = ['inspect', 'accessibility', 'quality', 'checks', 'fix', 'changes'];
+// the ids the page used before the tab moved into the path (?tab=access, ?tab=history)
+const OLD_TAB = { access: 'accessibility', history: 'changes' };
+
+/** The tab open on System > Components: the path's fourth part (#/system/components/Button/quality), else an old
+ *  ?tab= link, else Inspect, which every part opens on. */
+export function tabFromHash(hash = window.location.hash) {
+  const to = canon(hash);
+  const [path, query = ''] = to.split('?');
+  const raw = path.split('/')[4] ?? new URLSearchParams(query).get('tab') ?? '';
+  const id = OLD_TAB[raw.toLowerCase()] ?? raw.toLowerCase();
+  return PART_TABS.includes(id) ? id : 'inspect';
+}
+
+/** The address of a part and one of its tabs, with what else the view keeps (filter, search, variant) as its query. */
+export function partHash(part, tab = 'inspect', query = '') {
+  const qs = String(query).replace(/^\?/, '');
+  return `#/system/components/${encodeURIComponent(part)}/${PART_TABS.includes(tab) ? tab : 'inspect'}${qs ? `?${qs}` : ''}`;
+}
+
 /** The part open on System > Components, from either address form. */
 export function partFromHash(hash = window.location.hash) {
   const id = canon(hash).split('?')[0].split('/')[3];

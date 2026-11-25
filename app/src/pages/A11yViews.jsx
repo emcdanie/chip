@@ -267,11 +267,13 @@ export default function A11yStage({ part, mode, facts, variant, label, renderPar
           {ratio ? <Tag variant="line" tone={ratio >= need ? 'success' : 'danger'} showDot>{`${ratio.toFixed(2)}:1, needs ${need}:1`}</Tag> : <Tag variant="outline">Not measured: the part has no fill to read</Tag>}
         </Flow>
       ) : null}
+      {/* words in the word slot (valueLabel, Lexend): Geist Mono is for numbers only (25 Nov: the role, name and state read
+          as stray mono labels) */}
       {mode === 'reader' && m ? (
         <ListRowGroup ariaLabel="What a screen reader says">
-          <ListRow layout="inline" title="Role" value={m.role ?? fact('role')?.value ?? m.tag} showDivider />
-          <ListRow layout="inline" title="Name" value={m.name || 'None'} showDivider />
-          <ListRow layout="inline" title="State" value={[m.disabled ? 'dimmed' : 'available', m.busy ? 'busy' : null].filter(Boolean).join(', ')} />
+          <ListRow layout="inline" title="Role" valueLabel={m.role ?? fact('role')?.value ?? m.tag} showDivider />
+          <ListRow layout="inline" title="Name" valueLabel={m.name || 'None'} showDivider />
+          <ListRow layout="inline" title="State" valueLabel={[m.disabled ? 'dimmed' : 'available', m.busy ? 'busy' : null].filter(Boolean).join(', ')} />
         </ListRowGroup>
       ) : null}
     </Flow>

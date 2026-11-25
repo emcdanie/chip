@@ -327,9 +327,12 @@
      under the tools row, never over it (24 Nov: the Work table's Task cells drew over the tools) */
   z-index: 3;
 }
-/* a column that scrolls on its own: its height comes from its frame, never from its content, and 8 of
-   room inside so focus rings and selected rows are never cut at the edge */
+/* a column that scrolls on its own: its height comes from its frame, never from its content, and room inside so focus
+   rings, selected rows and the cards' own shadow are never cut at the edge */
 .chip-flow--scroll {
+  /* the sides: a gutter (16 on a phone, where the page margin is 16), wide enough for BELLA Card's rest shadow to fade
+     before the edge (25 Nov: the Components panel's card was cut 8 from its side and read as pasted on); it hangs into
+     the gutter beside the column, never past the page's margin */
   flex: 1 1 0;
   block-size: 0;
   min-block-size: 0;
@@ -338,10 +341,17 @@
      scroll passes to the page, as the web's own rule for a scroll box inside a page; only drawers and the Work panel contain */
   overscroll-behavior: auto;
   scroll-padding-block: var(--spacing-12);
-  /* 8 for focus rings, then 64 of room after the last content (Elleta, 22 Nov) */
-  padding: var(--spacing-8);
+  /* 8 on top for focus rings, then 64 of room after the last content (Elleta, 22 Nov), which holds the shadow below */
+  padding: var(--spacing-8) min(var(--layout-gutter), var(--layout-container-pad));
   padding-block-end: calc(var(--spacing-8) + var(--spacing-64));
-  margin: calc(var(--spacing-8) * -1);
+  margin: calc(var(--spacing-8) * -1) calc(min(var(--layout-gutter), var(--layout-container-pad)) * -1);
+}
+/* a column of cards that scrolls beside a gutter (Flow scroll="wide"): a page margin of room each side, as wide as the
+   card's dark-mode shadow needs to fade (25 Nov: at 24 it was still cut, 1.3% ink, in Chip dark). Its start reaches back
+   only one gutter, so the box never lies over the column beside it; the cards start a little further in for it. */
+.chip-flow--scroll-wide {
+  padding-inline: var(--layout-container-pad);
+  margin-inline: calc(var(--layout-gutter) * -1) calc(var(--layout-container-pad) * -1);
 }
 /* the container's full width, even inside one that centres its child (Stage) */
 .chip-flow--stretch { inline-size: 100%; }

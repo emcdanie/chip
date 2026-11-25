@@ -160,7 +160,7 @@ for (const part of parts) {
   for (const width of motion === 'reduced' ? [1440] : WIDTHS) {
     const shownWidth = motion === 'reduced' ? `${width} reduced` : width;
     const unit = await guard.page(`${part.name} ${shownWidth}`, { context: { viewport: { width, height: 1000 }, colorScheme: 'light', reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' } }, async (page) => {
-      await page.goto(`${APP}/#/components/${part.id ?? part.name.toLowerCase()}?tab=inspect`, { waitUntil: 'load', timeout: 30000 }); // the anatomy stage: a part opens on Accessibility (23 Nov)
+      await page.goto(`${APP}/#/components/${part.id ?? part.name.toLowerCase()}?tab=inspect`, { waitUntil: 'load', timeout: 30000 }); // the anatomy stage, by an old ?tab= link (it redirects to /inspect, the tab every part opens on since 25 Nov)
       await page.waitForSelector('[data-stage-chip]', { timeout: 20000 }).catch(() => {});
       await page.waitForTimeout(1800); // the part settles into the largest size its labels fit
       // a leader that draws in (BELLA Leader draw map 900ms, pick 250ms) is measured once it has finished
