@@ -63,8 +63,7 @@ export function lightOf(runs, sessions = [], opts = {}) {
   const s = working[0];
   const total = s.steps?.length ?? 0;
   const done = (s.steps ?? []).filter((x) => x.status === 'completed').length;
-  // the word Session first (25 Nov: "1 of 6" alone read as her own pile, not a session's steps)
-  return { state: 'running', count: 1, id: s.id, title: `Session: ${s.title}`, ...(total ? { done, total } : {}) };
+  return { state: 'running', count: 1, id: s.id, title: s.title, ...(total ? { done, total } : {}) };
 }
 
 /** "usually 4 to 7 min" from the server's range ({ n, minMs, maxMs }); nothing under three finished runs. */
