@@ -10,11 +10,11 @@
 // ctx holds every reader, so tests pass fixtures; defaultCtx() is the real one.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, BELLA_JSON, BELLA_DIR } from './config.mjs';
 import { sessionTasks, ACTIVE_MIN, SESSION_HOURS } from './lanes.mjs';
-import { projectList } from './projects.mjs';
+import { workRepos } from './projects.mjs';
+import { folderPath } from './folders.mjs';
 
 const iso = (ms) => new Date(ms).toISOString();
 const readJson = (f) => {
@@ -638,7 +638,7 @@ function importedParts(src) {
 }
 
 
-const DOCS = join(homedir(), 'DEV/chip/docs/reference');
+const DOCS = join(folderPath('chipMain'), 'docs', 'reference');
 // the dated rules in a markdown file: "## Title (Elleta, 12 Nov 2026 ...)" -> { title, date }
 const MONTHS = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
 export function datedHeadings(text) {
@@ -675,7 +675,7 @@ function builtInfo() {
   const dec = read(join(DOCS, 'decisions-while-away.md'));
   if (dec) docs.push({ name: 'decisions-while-away.md', at: iso(mtime(join(DOCS, 'decisions-while-away.md'))), what: `${(dec.match(/^- 20\d\d-/gm) ?? []).length} decisions, one line each: what, why, how to undo` });
   add('handoff.md', join(DOCS, 'inbox/handoff.md'), 'done, next, blockers, files, branch');
-  const plans = join(homedir(), 'DEV/chip/docs/plans');
+  const plans = join(folderPath('chipMain'), 'docs', 'plans');
   if (existsSync(plans)) add('docs/plans', plans, `${readdirSync(plans).filter((f) => f.endsWith('.md')).length} plan files`);
   add('designed-features.md', join(DOCS, 'designed-features.md'), 'every approved feature, with its source and state');
   const specs = join(BELLA_DIR, 'specs/components');
@@ -732,7 +732,7 @@ export function defaultCtx(deps = {}) {
     builtInfo,
     onSystemReport,
     // the work: the app's session records (CHIP's projects only, private lines left out), CHIP's runs, the board, git
-    sessions: async () => (deps.sessions ? deps.sessions() : sessionTasks(projectList().filter((p) => existsSync(p.repo)))),
+    sessions: async () => (deps.sessions ? deps.sessions() : sessionTasks(workRepos())),
     runs: async () => (deps.runs ? deps.runs() : []),
     workBoard: async () => (deps.workBoard ? deps.workBoard() : null),
     landedCommits: (since) => branchCommits(since),
@@ -743,7 +743,7 @@ export function defaultCtx(deps = {}) {
     sessionHours: () => SESSION_HOURS,
     board: boardCounts,
     designedText: () => {
-      const f = join(homedir(), 'DEV/chip/docs/reference/designed-features.md');
+      const f = join(folderPath('chipMain'), 'docs', 'reference', 'designed-features.md');
       return existsSync(f) ? { text: readFileSync(f, 'utf8'), at: mtime(f) } : null;
     },
   };

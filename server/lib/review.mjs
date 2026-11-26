@@ -7,13 +7,14 @@
 // base branch never moved. CHIP never pushes and never merges.
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConnection } from 'node:net';
 import { DATA_DIR, ROOT, plainEnv } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { BASE, measureBench, prepare, readResult, runCheck, staged } from './checks.mjs';
 import { gapFix } from './gaps.mjs';
+import { folderPath } from './folders.mjs';
 
 const ACTIONS = join(DATA_DIR, 'actions.jsonl');
 const FIX_BRANCH = /^chip\/fix-[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -305,7 +306,7 @@ function measureBlast(fix) {
   const into = [...new Set(comps.flatMap((c) => c.composesInto ?? []))].filter((n) => !direct.includes(n));
   const apps = [
     { name: 'CHIP', dir: join(ROOT, 'app/src') },
-    { name: 'The site', dir: join(homedir(), 'DEV', 'ctrl-alt-design', 'src') },
+    { name: 'The site', dir: join(folderPath('site'), 'src') },
   ].map((a) => ({ name: a.name, files: existsSync(a.dir) ? direct.flatMap((n) => grepCount(a.dir, `${n}/${n}`).concat(grepCount(a.dir, `<${n}`))).filter((v, i, s) => s.indexOf(v) === i) : [] }));
   return {
     token: fix.token,

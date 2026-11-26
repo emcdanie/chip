@@ -2,10 +2,10 @@
 // one place", 22 Nov): docs/reference/audit/<date>/<report>.md. An audit that ran but
 // left no report there counts as not run. Read only; nothing here starts a run.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { folderPath } from './folders.mjs';
 
-export const AUDIT_DIR = process.env.CHIP_AUDIT_DIR || join(homedir(), 'DEV/chip/docs/reference/audit');
+export const AUDIT_DIR = process.env.CHIP_AUDIT_DIR || join(folderPath('chipMain'), 'docs', 'reference', 'audit');
 
 export const KINDS = [
   { id: 'product', title: 'CHIP app', skill: 'product-inspection', test: /^product-inspection(-chip)?\.md$/ },

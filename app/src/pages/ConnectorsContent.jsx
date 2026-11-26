@@ -29,6 +29,7 @@ import useCached from '../templates/useCached.js';
 import useNarrow from '../templates/useNarrow.js';
 import FigmaSetup, { useFigma } from '../templates/FigmaSetup.jsx';
 import ConnectorSetup, { PLAIN } from '../templates/ConnectorSetup.jsx';
+import { FoldersCard, ToolsCard } from './ConnectorsSetup.jsx';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 // map state → the words and tone Figma uses on a tile
@@ -284,6 +285,10 @@ export default function ConnectorsContent() {
           </Flow>
         </Card>
       ) : null}
+
+      {/* what CHIP needs on this Mac (onboarding, 26 Nov): the tools it runs and the folders it reads, each with its fix */}
+      <ToolsCard />
+      <FoldersCard />
 
       {/* credits for what CHIP shows from others, at the foot of the page that lists what CHIP connects to (no About page yet;
           the empty-state marks rule asks for this line) */}

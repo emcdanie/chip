@@ -6,12 +6,12 @@
 // git push herself in a plain shell. CHIP never types a push (click test, 22 Nov).
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
 import { ROOT } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { BASE, listChecks } from './checks.mjs';
 import { fixableChecks, reviewCard, waitingChecks } from './review.mjs';
 import { laneState } from './bar.mjs';
+import { folderPath } from './folders.mjs';
 
 const RANK = { High: 3, Medium: 2, Low: 1 };
 const FRESH_DAYS = 7; // lane notes older than this are history, not a request
@@ -50,7 +50,7 @@ function failureTitle(c) {
 const reposOf = () => [
     { id: 'bella', name: 'BELLA', dir: BELLA, branch: BASE },
     { id: 'chip', name: 'CHIP', dir: ROOT, branch: git(ROOT, ['rev-parse', '--abbrev-ref', 'HEAD']) },
-    { id: 'site', name: 'the site', dir: join(homedir(), 'DEV', 'ctrl-alt-design'), branch: null },
+    { id: 'site', name: 'the site', dir: folderPath('site'), branch: null },
 ];
 
 /** GET /push/:repo: what a push would send, read only: the branch, where it goes, and each
@@ -156,7 +156,7 @@ function checkItems() {
         riskWhy: 'Low: it only reads BELLA, but it spends plan usage, so it waits for your yes.',
         thisWill: 'open a terminal in the bench folder with the run command typed, not run',
         undo: 'nothing runs until you press Return',
-        action: { type: 'terminal', repo: 'chip', command: `cd ~/DEV/tools/odsb && npx tsx src/cli.ts run --profile medium --label ${new Date().toLocaleString('en', { month: 'short' }).toLowerCase()}`, label: 'Open a terminal to run it' },
+        action: { type: 'terminal', repo: 'chip', command: `cd ${JSON.stringify(folderPath('bench'))} && npx tsx src/cli.ts run --profile medium --label ${new Date().toLocaleString('en', { month: 'short' }).toLowerCase()}`, label: 'Open a terminal to run it' },
       });
     } else if (c.status === 'waiting') {
       const card = reviewCard(c.id);

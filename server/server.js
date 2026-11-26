@@ -31,7 +31,7 @@ import { fixesRoutes, readFixes } from './lib/fixes.mjs';
 import { needsYou, pushPreview } from './lib/needs.mjs';
 import { dropBoardCache, warmBoard, workBoardLive } from './lib/progress-live.mjs';
 import { reviewsWaiting } from './lib/review-fixes.mjs';
-import { prDetail, saveBoard, saveIdea, sessionTasks, workLanes } from './lib/lanes.mjs';
+import { dropLanesCache, prDetail, saveBoard, saveIdea, sessionTasks, workLanes } from './lib/lanes.mjs';
 import { claudeReady, gateReady, getRun, keepRun, listRuns, runClock, startRun, stopRun, undoRun, closeRun, runPlan } from './lib/runs.mjs';
 import { declaredPairs, decideGap, gapFixes, gapReport } from './lib/gaps.mjs';
 import { historyRecord, historyPicture, readyHistory, searchHistory } from './lib/history.mjs';
@@ -39,7 +39,7 @@ import { ciReadAt, ciRuns, warmCi, systemMap } from './lib/map.mjs';
 import { notionState, saveNotionToken } from './lib/connections.mjs';
 import { readSource, sourceList } from './lib/sources.mjs';
 import { figmaKeyState, saveFigmaKey, saveFigmaToken, testFigma } from './lib/figma-key.mjs';
-import { projectDetail, projectList, projectsSummary, saveNote, startDev, stopDev } from './lib/projects.mjs';
+import { projectDetail, projectList, projectsSummary, saveNote, startDev, stopDev, workRepos } from './lib/projects.mjs';
 import { newRoutes } from './lib/new-routes.mjs';
 import { startJobs } from './lib/starts.mjs';
 import { appOrigins, onlyChip } from './lib/origin.mjs';
@@ -48,6 +48,7 @@ import { menuOf } from './lib/model-router.mjs';
 import { createSystemDocs, mountSystemDocs } from './lib/system-docs.mjs';
 import { playMap, playPages, playTarget, startPlayProxy, PROXY } from './lib/play.mjs';
 import { playShot, shotUrl, shotWidth } from './lib/play-shot.mjs';
+import { folderPath } from './lib/folders.mjs';
 
 const app = express();
 // Only CHIP's own page may read this server, /ask included (product inspection
@@ -414,7 +415,7 @@ app.get('/docs', (_req, res) => {
 });
 
 // System > Docs and each part's Contract: BELLA's docs and specs and CHIP's own docs, read only, from an allow-list of folders.
-mountSystemDocs(app, createSystemDocs({ roots: { theme: join(homedir(), 'DEV', 'bella-chip-theme'), chip: ROOT, chipMain: join(homedir(), 'DEV', 'chip'), parts: BELLA_DIR } }));
+mountSystemDocs(app, createSystemDocs({ roots: { theme: folderPath('theme'), chip: ROOT, chipMain: folderPath('chipMain'), parts: BELLA_DIR } }));
 
 // OBI Docs (docs/host.md has the host; this is the notes folder):
 // GET /obi-docs lists, GET /obi-docs/:id reads, POST /obi-docs creates,
@@ -653,7 +654,7 @@ let sessionsMemo = null;
 app.get('/work/sessions', (_req, res) => {
   try {
     if (!sessionsMemo || Date.now() - sessionsMemo.t > 10_000) {
-      const projects = projectList().filter((p) => existsSync(p.repo));
+      const projects = workRepos();
       sessionsMemo = { t: Date.now(), body: { sessions: sessionTasks(projects), at: new Date().toISOString() } };
     }
     res.json(sessionsMemo.body);
@@ -945,7 +946,14 @@ app.get('/starts', (_req, res) => {
   }
 });
 app.use(fixesRoutes({ origins: APP_ORIGINS }));
-app.use(newRoutes({ origins: APP_ORIGINS, ids: () => projectList().map((p) => p.id), changed: () => keptRead('projects', READS.projects, { fresh: true }).catch(() => {}) }));
+// a project made or removed: every read that lists projects or their cards starts again, so Undo leaves no card behind
+const projectsChanged = () => {
+  dropLanesCache();
+  dropBoardCache();
+  sessionsMemo = null;
+  return keptRead('projects', READS.projects, { fresh: true }).catch(() => {});
+};
+app.use(newRoutes({ origins: APP_ORIGINS, ids: () => projectList().map((p) => p.id), changed: projectsChanged }));
 app.get('/projects/:id', async (req, res) => {
   try {
     const p = await projectDetail(String(req.params.id), { fresh: req.query.fresh === '1' });
