@@ -134,7 +134,7 @@ function HealthDrift() {
         )}
         <Card footerText={d?.total ? `Specs from ${day(d.at)}` : 'Not measured'}>
           <Flow gap={16}>
-            <TextStack title="Where parts differ" body={d?.total ? `${d.differing} of ${d.total} parts, most first` : 'Not measured'} />
+            <TextStack title="Where parts differ" body={d?.total ? `${d.differing} of ${d.total} parts differ; ${d.unread} not read from Figma` : 'Not measured'} />
             <Flow gap={12} as="ul" aria-label="Kinds of drift, most first">
               {kinds.map((k) => (
                 <li key={k.label}>
