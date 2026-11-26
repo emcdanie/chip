@@ -4,12 +4,50 @@
 // BELLA's source and contracts; nothing here is typed per part. No imports, so the server tests can read it.
 
 const GROUP = {
-  draft: { order: 1, who: 'Agent', label: 'Agent drafts' },
-  contract: { order: 2, who: 'Agent', label: 'Contract first' },
-  decide: { order: 3, who: 'You', label: 'You decide' },
-  remove: { order: 4, who: 'You', label: 'To remove' },
+  draft: { order: 1, who: 'Agent' },
+  contract: { order: 2, who: 'Agent' },
+  decide: { order: 3, who: 'You' },
+  remove: { order: 4, who: 'You' },
 };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const LABEL = { a11y: 'Accessibility', contrast: 'Contrast' };
+const drafts = (l) => l.group === 'draft' || l.group === 'contract';
+
+/* The run's brief line for one thing an agent writes: a part's record, its contract and record, or its pairs. */
+const writeLine = (name, l) => {
+  if (l.check === 'contrast') return `- ${l.how ?? `${name}: add its contrast pairs to PAIRS in scripts/contrast-pairs.mjs.`}`;
+  if (l.group === 'contract') return `- ${name}: write its Tier 3 contract from the exported Props first (contract-parity must pass), then draft $extensions.bella.a11y in it.`;
+  return `- ${name}: draft $extensions.bella.a11y in tokens/contracts.json from its .tsx, CSS and tokens (${l.need.toLowerCase()}).`;
+};
+
+/* The run is headless and its prompt says "nobody will answer: decide". What is hers is therefore said in so many words:
+   write nothing for it, ask in the summary. Parts with no colours of their own are one question for all of them. */
+function askLines(parts) {
+  const ask = parts.flatMap((p) => p.lines.filter((l) => l.group === 'decide').map((l) => ({ name: p.part, ...l })));
+  const colourless = ask.filter((l) => l.noColour).map((l) => l.name);
+  const rest = ask.filter((l) => !l.noColour);
+  return [
+    ...rest.map((l) => `- Question, ${l.name} (${LABEL[l.check]}): ${l.need}`),
+    colourless.length ? `- Question, one for ${colourless.join(', ')}: no colours of their own. How should a contract say so? Propose a field CHIP's Contrast count can read; add no pair and no field.` : null,
+  ].filter(Boolean);
+}
+
+function briefOf({ intro, parts, leave = [] }) {
+  const write = parts.flatMap((p) => p.lines.filter(drafts).map((l) => writeLine(p.part, l)));
+  const asks = askLines(parts);
+  return [
+    intro,
+    'One change; CHIP commits it through BELLA\'s gate. Never push.',
+    'Date each record "Drafted <date>", never "Verified": take ratios with the maths in scripts/contrast-pairs.mjs and target sizes from the CSS, and say that no browser or screen reader checked them.',
+    ...write,
+    asks.length ? 'Do not decide the next ones, even though nobody answers during the run: write nothing for them and end your summary with each question.' : null,
+    ...asks,
+    'Then npm run build so bella.dsds.yaml records what changed, and node scripts/contrast-pairs.mjs must pass in all four themes.',
+    leave.length ? `Leave ${leave.join(', ')} alone: to be removed, which waits for her to see that list.` : null,
+    'Follow BELLA AGENTS.md; no new tokens; leave every other part alone.',
+  ].filter(Boolean).join('\n');
+}
 
 /** gaps: /gaps .gaps; rows: Health's check rows (ids a11y and contrast); n: parts in BELLA. */
 export function accessibilityPlan({ gaps = {}, rows = [], n = 0 }) {
@@ -20,24 +58,22 @@ export function accessibilityPlan({ gaps = {}, rows = [], n = 0 }) {
     for (const name of row?.missing ?? []) {
       const it = gaps[check]?.[name];
       const plan = it?.plan ?? { group: 'draft', who: 'agent', need: check === 'a11y' ? 'Its accessibility record' : 'Its contrast pairs', size: 'S' };
-      const was = byName.get(name);
       const line = { check, ...plan };
       // a part that misses both: one row, the harder group wins (remove > decide > contract > draft)
-      if (!was) byName.set(name, { name, lines: [line] });
-      else was.lines.push(line);
+      if (!byName.has(name)) byName.set(name, { name, lines: [line] });
+      else byName.get(name).lines.push(line);
     }
   }
   const parts = [...byName.values()].map((p) => {
     const lead = [...p.lines].sort((a, b) => GROUP[b.group].order - GROUP[a.group].order)[0];
-    const checks = p.lines.map((l) => (l.check === 'a11y' ? 'Accessibility' : 'Contrast'));
+    const mixed = lead.group === 'decide' && p.lines.some(drafts);
     return {
       key: p.name,
       part: p.name,
       group: lead.group,
-      missing: p.lines.length > 1 && lead.group !== 'remove' ? p.lines.map((l) => l.need).join('; ') : lead.need,
-      checks: checks.join(' and '),
-      who: GROUP[lead.group].who,
-      size: lead.size,
+      lines: p.lines,
+      missing: p.lines.length > 1 && lead.group !== 'remove' ? p.lines.map((l) => `${LABEL[l.check]}: ${l.need}`).join('. ') : lead.need,
+      who: mixed ? 'Agent and you' : GROUP[lead.group].who,
     };
   });
   parts.sort((a, b) => GROUP[a.group].order - GROUP[b.group].order || a.part.localeCompare(b.part));
@@ -46,46 +82,62 @@ export function accessibilityPlan({ gaps = {}, rows = [], n = 0 }) {
   const contract = of('contract');
   const decide = of('decide');
   const remove = of('remove');
+  const keep = parts.filter((p) => p.group !== 'remove');
   const names = (list) => list.map((p) => p.part).join(', ');
   const stays = n - remove.length;
-  // a part with no colours of its own is one decision for all of them (how its contract says so), not one per part
-  const noColour = decide.filter((p) => /no colours of its own/i.test(p.missing));
-  const questions = decide.length - noColour.length + (noColour.length ? 1 : 0);
+  // counted per line, not per row: a part waiting on a question can still have its record drafted
+  const having = (check, test) => keep.filter((p) => p.lines.some((l) => l.check === check && test(l)));
+  const records = having('a11y', drafts);
+  const behindContract = having('a11y', (l) => l.group === 'contract');
+  const pairs = having('contrast', drafts);
+  const written = keep.filter((p) => p.lines.some(drafts));
+  const questions = askLines(keep).length;
+  const draftedToo = decide.filter((p) => p.lines.some(drafts));
+  const wrote = [records.length && plural(records.length, 'record'), pairs.length && `contrast pairs for ${plural(pairs.length, 'part')}`].filter(Boolean).join(' and ');
+  const reach = a11y ? a11y.pass + records.length : 0;
   // the plan, easiest first; short step titles (a Step bolds its title), each with its size
   const outline = [
-    draft.length && `Draft ${plural(draft.length, 'record')} from code · S`,
-    contract.length && `Contracts for ${names(contract)} · M`,
-    questions && `Answer ${plural(questions, 'question')} in Needs you · S`,
-    (draft.length || contract.length || decide.length) && 'Review every draft in one pass · S',
-    'Land in BELLA, rebuild the spec · S',
-    `Both bars at ${stays} of ${stays}${remove.length ? ` once ${plural(remove.length, 'part')} ${remove.length === 1 ? 'goes' : 'go'}` : ''}`,
+    records.length - behindContract.length > 0 && `Draft ${plural(records.length - behindContract.length, 'record')} from code · S`,
+    pairs.length && `Add contrast pairs for ${plural(pairs.length, 'part')} · S`,
+    behindContract.length && `Contracts for ${names(behindContract)}, then their records · M`,
+    questions && `Ask you ${plural(questions, 'question')} in its summary · S`,
+    'Pass BELLA’s gate; you Accept or Undo · S',
   ].filter(Boolean);
-  const brief = [
-    `Close BELLA's Accessibility and Contrast gaps for ${plural(parts.length - remove.length, 'part')}, in one branch and one commit through BELLA's gate. Never push.`,
-    ...draft.map((p) => `- ${p.part}: draft $extensions.bella.a11y in tokens/contracts.json from its .tsx, CSS and tokens (${p.missing.toLowerCase()}). Measure ratios with scripts/contrast-pairs.mjs maths and the target in the browser; date it "Drafted <date>", never "Verified".`),
-    ...contract.map((p) => `- ${p.part}: write its Tier 3 contract from the exported Props first (contract-parity must pass), then draft its a11y record as above.`),
-    ...decide.filter((p) => !noColour.includes(p)).map((p) => `- ${p.part}: do not write it yet. Post one Needs you question: ${p.missing}`),
-    noColour.length ? `- ${names(noColour)}: no colours of their own. Post ONE Needs you question with a proposed contract field that says so, which CHIP's Contrast count reads; add no pair.` : null,
-    'Post every draft as one Needs you card for review; land only what she accepts. Then npm run build so bella.dsds.yaml records it, and node scripts/contrast-pairs.mjs must pass in all four themes.',
-    remove.length ? `Leave ${names(remove)} alone: they are to be removed, which waits for her to see that list.` : null,
-    'Follow BELLA AGENTS.md; no new tokens.',
-  ].filter(Boolean).join('\n');
+  const plan = written.length
+    ? {
+        title: `Accessibility and contrast for ${plural(keep.length, 'part')}`,
+        from: 'Health · Accessibility',
+        doneSays: `${wrote} drafted${questions ? `; ${plural(questions, 'question')} ${questions === 1 ? 'waits' : 'wait'} for your answer` : ''}`,
+        summary: `An agent can draft ${wrote}${questions ? `; ${plural(questions, 'question')} ${questions === 1 ? 'needs' : 'need'} your answer` : ''}.`,
+        outline,
+        brief: briefOf({ intro: `Close BELLA's Accessibility and Contrast gaps for ${plural(keep.length, 'part')}.`, parts: keep, leave: remove.map((p) => p.part) }),
+        steps: written.map((p) => ({ id: p.part, title: `Draft: ${p.part}` })),
+        youDo: `read the drafts when the run ends, then Accept or Undo${questions ? `; answer its ${plural(questions, 'question')}` : ''}.`,
+        expect: `a card on Work${records.length ? `; Accessibility then reads ${reach} of ${n}` : ''}; no question is decided for you; nothing is pushed.`,
+      }
+    : null;
   return {
     parts,
     groups: { draft, contract, decide, remove },
+    draftedToo,
     a11yMissing: a11y?.missing?.length ?? 0,
     contrastMissing: contrast?.missing?.length ?? 0,
     stays,
-    plan: {
-      title: `Accessibility records for ${plural(parts.length - remove.length, 'part')}`,
-      from: 'Health · Accessibility',
-      doneSays: `every part BELLA keeps has its accessibility record and contrast pairs`,
-      summary: `${plural(draft.length + contract.length, 'part')} can be drafted by an agent; ${plural(questions, 'question')} ${questions === 1 ? 'needs' : 'need'} your answer first.`,
-      outline,
-      brief,
-      steps: [...draft, ...contract, ...decide].map((p) => ({ id: p.part, title: `${p.group === 'decide' ? 'Ask' : 'Draft'}: ${p.part}` })),
-      youDo: questions ? `answer ${plural(questions, 'question')} and review the drafts in Needs you, then Accept.` : 'review the drafts in Needs you, then Accept.',
-      expect: 'a card on Work; drafts wait for your review in Needs you; works on a copy of BELLA; nothing is pushed.',
-    },
+    plan,
+  };
+}
+
+/** One part's own plan, from its row (24 Nov: one part, a real change, a run that passes). Null when nothing about it
+ *  can be drafted yet: it waits on her answer, or it is to be removed. */
+export function onePartPlan(part) {
+  if (!part || part.group === 'remove' || !part.lines.some(drafts)) return null;
+  const what = part.lines.filter(drafts).map((l) => LABEL[l.check].toLowerCase()).join(' and ');
+  return {
+    title: `${part.part}: draft its ${what}`,
+    from: 'Health · Accessibility',
+    doneSays: `${part.part}'s ${what} is drafted`,
+    brief: briefOf({ intro: `Close BELLA's ${what} gap for ${part.part}.`, parts: [part] }),
+    // no summary: the sheet then says that nothing runs until she approves, and the step says what is missing
+    steps: [{ id: part.part, title: `Draft: ${part.part}`, line: part.missing }],
   };
 }

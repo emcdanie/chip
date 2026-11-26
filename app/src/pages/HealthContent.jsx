@@ -33,6 +33,7 @@ import Flow from '../templates/Flow.jsx';
 import useCached from '../templates/useCached.js';
 import useNarrow from '../templates/useNarrow.js';
 import { TARGET, handOff } from './healthModel.js';
+import { accessibilityPlan, onePartPlan } from './accessibilityPlan.js';
 import { explainRun, gateAnswer, gateSlots } from './gateSlots.js';
 import BarChart from '@bella/components/BarChart/BarChart';
 import Toast from '@bella/components/Toast/Toast';
@@ -766,6 +767,8 @@ function AuditsSection() {
 
 export default function HealthContent({ model, run, checked, last, note, stale, onCheck, loading, view: startView = 'coverage' }) {
   const narrow = useNarrow();
+  // on a phone a check row's count moves into its line (26 Nov, 320 look)
+  const phone = useNarrow(480);
   const [view, setView] = useState(startView);
   // the Component checks row whose fixes are open in the drawer
   const [check, setCheck] = useState(null);
@@ -902,8 +905,11 @@ export default function HealthContent({ model, run, checked, last, note, stale, 
                   as="div"
                   layout="inline"
                   title={r.short ?? r.title}
-                  value={`${r.pass} of ${n}`}
-                  progress={<Progress label={r.short ?? r.title} showLabel={false} fill={r.fill} tone={r.fill >= TARGET ? 'success' : 'danger'} target={TARGET} showTarget showTargetLabel={false} />}
+                  // the state word in the sentence, never a colour (chart rules, 26 Nov): "Failing: 30 parts to go" beside "80 of 110";
+                  // on a phone the count joins the line ("Failing · 80 of 110") so "Accessibility" fits beside its arrow at 320
+                  description={phone ? `${r.state} · ${r.pass} of ${n}` : r.missing.length ? `${r.state}: ${r.missing.length} ${r.missing.length === 1 ? 'part' : 'parts'} to go` : `${r.state}: all ${n} parts pass`}
+                  value={phone ? undefined : `${r.pass} of ${n}`}
+                  progress={<Progress label={`${r.short ?? r.title}: ${r.pass} of ${n} parts, ${r.state}`} showLabel={false} fill={r.fill} tone={r.fill >= TARGET ? 'success' : 'danger'} target={TARGET} showTarget showTargetLabel={false} />}
                   onClick={r.missing.length ? () => setCheck(r) : undefined}
                   trailing={r.missing.length ? true : undefined}
                 />
@@ -912,9 +918,102 @@ export default function HealthContent({ model, run, checked, last, note, stale, 
           )}
         </Flow>
       </Card>
-      <CheckDrawer row={check} n={n} onClose={() => setCheck(null)} />
+      {/* Accessibility and Contrast open one plan (26 Nov); the other checks keep their own drawer */}
+      {check && (check.id === 'a11y' || check.id === 'contrast') ? <AccessibilityDrawer rows={rows} n={n} onClose={() => setCheck(null)} /> : <CheckDrawer row={check} n={n} onClose={() => setCheck(null)} />}
       <AuditsSection />
     </>
+  );
+}
+
+/* Accessibility and Contrast, one plan (26 Nov): why the two counts are short, every part that misses either as one
+   compact table (part, what is missing, who), and ONE recommended plan, easiest first (accessibilityPlan.js). Start opens
+   the plan to approve; nothing runs before that, and the card then shows on Work. */
+function AccessibilityDrawer({ rows, n, onClose }) {
+  const got = useCached(['/gaps']).data?.[0];
+  const runs = useCached(['/runs']).data?.[0]?.runs ?? [];
+  const a = got?.gaps ? accessibilityPlan({ gaps: got.gaps, rows, n }) : null;
+  const fix = useFixPlan(a?.plan ? { ...a.plan, minutes: measuredMinutes(runs) } : null, onClose);
+  // said in the footer, where she is looking: why a row started no run
+  const [note, setNote] = useState(null);
+  const openOne = (name) => {
+    const part = a.parts.find((p) => p.part === name);
+    const plan = onePartPlan(part);
+    if (!plan) return setNote(part.group === 'remove' ? `${name} is to be removed, so no run touches it.` : `${name} waits for your answer, so no run starts yet.`);
+    onClose(); // the drawer closes first, so the plan sheet opens on top, never under it
+    setTimeout(() => planRun(plan).catch(() => {}), 150);
+  };
+  const a11y = rows.find((r) => r.id === 'a11y');
+  const contrast = rows.find((r) => r.id === 'contrast');
+  const G = a?.groups;
+  const since = got?.recordSince;
+  const count = (k) => `${k} ${k === 1 ? 'part' : 'parts'}`;
+  const verb = (k, one, many) => (k === 1 ? one : many);
+  return (
+    <ReadingDrawer
+      open
+      onClose={onClose}
+      label="Accessibility"
+      status={`${n} parts · target ${TARGET}%`}
+      answer={
+        a ? (
+          <>
+            <Marker>{count(a.a11yMissing)}</Marker>
+            {` ${verb(a.a11yMissing, 'has', 'have')} no accessibility record and `}
+            <Marker>{count(a.contrastMissing)}</Marker>
+            {` no contrast pair.`}
+            {since ? ` All ${count(since.parts)} added after ${new Date(since.after).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} came with a record.` : ''}
+          </>
+        ) : (
+          'Reading which parts miss what.'
+        )
+      }
+      picture={
+        <Flow as="ul" gap={12} aria-label="The two counts">
+          <li><Progress label={`Accessibility record: ${a11y.state}`} value={`${a11y.pass} of ${n} parts`} fill={a11y.fill} tone={a11y.fill >= TARGET ? 'success' : 'danger'} target={TARGET} showTarget showTargetLabel={false} /></li>
+          <li><Progress label={`Contrast pair: ${contrast.state}`} value={`${contrast.pass} of ${n} parts`} fill={contrast.fill} tone={contrast.fill >= TARGET ? 'success' : 'danger'} target={TARGET} showTarget showTargetLabel={false} /></li>
+        </Flow>
+      }
+      source={{ from: "BELLA's contracts, declared contrast pairs and git history" }}
+      footer={fix.footer}
+      footerNote={note ?? fix.footerNote}
+      notice={fix.notice}
+    >
+      {a ? (
+        <>
+          <Inset>
+            <Flow as="ul" gap={8} bullets aria-label="Who closes what">
+              {G.draft.length ? <li><TextStack body={<><strong>Agent drafts:</strong> <Marker>{count(G.draft.length)}</Marker> from their code.</>} /></li> : null}
+              {G.contract.length ? <li><TextStack body={<><strong>Contract first:</strong> <Marker>{count(G.contract.length)}</Marker> {verb(G.contract.length, 'needs', 'need')} a contract to hold the record.</>} /></li> : null}
+              {G.decide.length ? <li><TextStack body={<><strong>You decide:</strong> <Marker>{count(G.decide.length)}</Marker> {verb(G.decide.length, 'waits', 'wait')} for your answer{a.draftedToo.length ? `; ${a.draftedToo.map((p) => p.part).join(', ')} still ${verb(a.draftedToo.length, 'gets', 'get')} a draft` : ''}.</>} /></li> : null}
+              {G.remove.length ? <li><TextStack body={<><strong>To remove:</strong> <Marker>{count(G.remove.length)}</Marker> {verb(G.remove.length, 'leaves', 'leave')} BELLA once you have seen the list; with your answers, both then reach {a.stays} of {a.stays}.</>} /></li> : null}
+            </Flow>
+          </Inset>
+          {/* a row opens the plan for that part alone, as the other checks' rows do (24 Nov) */}
+          <ReadingTable
+            caption="Parts that miss either; open one for its own plan"
+            unit="parts"
+            density="compact"
+            rows={a.parts}
+            onOpen={openOne}
+            filters={[
+              { value: 'all', label: 'All' },
+              { value: 'draft', label: 'Drafts', test: (p) => p.group === 'draft' },
+              { value: 'contract', label: 'Contract', test: (p) => p.group === 'contract' },
+              { value: 'decide', label: 'Yours', test: (p) => p.group === 'decide' },
+              { value: 'remove', label: 'Remove', test: (p) => p.group === 'remove' },
+            ]}
+            columns={[
+              { key: 'part', label: 'Part', sortable: true },
+              { key: 'missing', label: 'What is missing', stackUnder: true },
+              { key: 'who', label: 'Who', sortable: true },
+            ]}
+          />
+          {fix.body}
+        </>
+      ) : (
+        <Loading title="Reading which parts miss what" place="section" sources={[{ url: '/gaps', label: "each part's checks" }]} />
+      )}
+    </ReadingDrawer>
   );
 }
 

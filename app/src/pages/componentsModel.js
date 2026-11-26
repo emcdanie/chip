@@ -163,7 +163,7 @@ const RULES = {
   lint: { rule: 'Every part is benchmarked, and Figma lint finds no hard-coded values.', source: 'BELLA READ FIRST, Tokens and parts' },
   a11y: { rule: 'Targets are at least 44 by 44, and all text meets 7:1.', source: 'BELLA AGENTS.md, Floors' },
 };
-const STORY_TITLE = { story: 'Story', docs: 'Doc page', contract: 'Contract', dsds: 'Spec entry', contrast: 'Contrast', a11y: 'A11y notes' };
+const STORY_TITLE = { story: 'Story', docs: 'Doc page', contract: 'Contract', dsds: 'Spec entry', contrast: 'Contrast', a11y: 'Accessibility record' };
 
 /** The checks a part answers to, each a row that opens its detail: what was found, and why it matters.
  *  drift: /drift; lint: /figma-lint/:id; gate: /checks .gate; gaps: /gaps .gaps; checks: the part's six

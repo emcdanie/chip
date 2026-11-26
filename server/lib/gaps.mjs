@@ -337,7 +337,7 @@ function a11yGap(c, ctx) {
    Health's Accessibility and Contrast counts open one plan. Each part is put in one group: an agent drafts its record from
    the code and measurement, it needs her judgement first, it needs a contract first, or it is on the way out of BELLA (its
    gap closes when the part is deleted, so the count's total drops instead of leaving a "missing" part). The two lists below
-   are decisions, each with its reason; everything else is read from the part's source and its live uses. */
+   are decisions, each with its reason; everything else is read from the part's source and contract. */
 const A11Y_JUDGEMENT = {
   RadiusTile: 'A token specimen: should a reader hear the token and its value, or skip it as a picture?',
   SpacingStep: 'A token specimen: should a reader hear the step and its size, or skip it as a picture?',
@@ -352,35 +352,46 @@ const RETIRING = {
   StatusSquare: 'One status mark is the status dot; only TreeItem borrows its type',
   ProjectPanel: 'Nothing in CHIP or BELLA shows it',
 };
-let appSrcCache = null;
-function appUses(name) {
-  if (!appSrcCache) {
-    const files = [];
-    const walk = (d) => {
-      for (const e of readdirSync(d, { withFileTypes: true })) {
-        if (e.isDirectory()) walk(join(d, e.name));
-        else if (/\.(jsx?|tsx?)$/.test(e.name) && !/\.(stories|test)\./.test(e.name)) files.push(readFileSync(join(d, e.name), 'utf8'));
-      }
-    };
-    try {
-      walk(join(ROOT, 'app/src'));
-    } catch {}
-    appSrcCache = files;
-  }
-  return appSrcCache.filter((s) => s.includes(`components/${name}/${name}'`)).length;
-}
 export function planOf(gap, c, it, src = srcOf(c.name)) {
-  const uses = { app: appUses(c.name), bella: (c.composesInto ?? []).length };
-  if (RETIRING[c.name]) return { group: 'remove', who: 'you', need: `Remove the part: ${RETIRING[c.name]}`, size: 'S', uses };
+  if (RETIRING[c.name]) return { group: 'remove', who: 'you', need: `Remove the part: ${RETIRING[c.name]}`, size: 'S' };
   if (gap === 'contrast') {
-    if (it.suggest?.pairs) return { group: 'draft', who: 'agent', need: 'Pairs from its own colour tokens', size: 'S', uses };
-    if (it.noSuggest) return { group: 'decide', who: 'you', need: 'No colours of its own: how should its contract say so?', size: 'S', uses };
-    return { group: 'draft', who: 'agent', need: 'Fix its failing pair', size: 'S', uses };
+    if (it.suggest?.pairs) return { group: 'draft', who: 'agent', need: 'Pairs from its own colour tokens', size: 'S', how: it.brief };
+    if (!it.noSuggest) return { group: 'draft', who: 'agent', need: 'Fix its failing pair', size: 'S', how: it.brief };
+    // two different questions: no colour tokens at all, or tokens whose text and surface CHIP cannot tell apart
+    if (/no colour tokens of its own/.test(it.noSuggest.why)) return { group: 'decide', who: 'you', need: 'No colours of its own: how should its contract say so?', size: 'S', noColour: true };
+    return { group: 'decide', who: 'you', need: 'Which of its colours is text, and on which surface?', size: 'S' };
   }
-  if (!c.hasContract) return { group: 'contract', who: 'agent', need: 'A contract first, then its record', size: 'M', uses };
-  if (A11Y_JUDGEMENT[c.name]) return { group: 'decide', who: 'you', need: A11Y_JUDGEMENT[c.name], size: 'S', uses };
+  if (!c.hasContract) return { group: 'contract', who: 'agent', need: 'A contract first, then its record', size: 'M' };
+  if (A11Y_JUDGEMENT[c.name]) return { group: 'decide', who: 'you', need: A11Y_JUDGEMENT[c.name], size: 'S' };
   const interactive = /onClick|onKeyDown|<button\b|<a\b|<input\b|tabIndex/.test(src);
-  return { group: 'draft', who: 'agent', need: interactive ? 'Role and name, keys, focus ring, 44 target, ratios' : 'Role, text ratios, not a tab stop', interactive, size: 'S', uses };
+  return { group: 'draft', who: 'agent', need: interactive ? 'Role and name, keys, focus ring, 44 target, ratios' : 'Role, text ratios, not a tab stop', size: 'S' };
+}
+
+/* Why the Accessibility count is short (rule "A score says why it moved"), measured from BELLA's git history, never typed:
+   the day the newest part still without a record was added, and how many parts added since then came with one.
+   dates: { Name: 'YYYY-MM-DD' }. null when a date is unknown or no part is newer, so nothing is claimed. */
+export function recordSince(components, dates) {
+  const without = components.filter((c) => !c.hasA11yNotes);
+  if (!without.length || without.some((c) => !dates[c.name])) return null;
+  const after = without.map((c) => dates[c.name]).sort().at(-1);
+  const parts = components.filter((c) => dates[c.name] > after).length;
+  return parts ? { after, parts } : null;
+}
+/* The day each part's .tsx first entered BELLA's history (git log is newest first, so the last one read is the first). */
+function partDates() {
+  const dates = {};
+  try {
+    const log = execFileSync('git', ['-C', BELLA, 'log', '--diff-filter=A', '--name-only', '--format=@%cs', '--', 'src/components'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    let day = null;
+    for (const line of log.split('\n')) {
+      if (line.startsWith('@')) day = line.slice(1);
+      else {
+        const m = /^src\/components\/([^/]+)\/\1\.tsx$/.exec(line);
+        if (m) dates[m[1]] = day;
+      }
+    }
+  } catch {}
+  return dates;
 }
 
 function noSuggester(gap, c) {
@@ -615,5 +626,5 @@ export function gapFixes() {
         'Leave every other component alone.',
       ].filter(Boolean).join('\n');
     }
-  return { at: new Date().toISOString(), bellaVersion: ctx.bella.source?.version, gaps: out, decisions: readDecisions() };
+  return { at: new Date().toISOString(), bellaVersion: ctx.bella.source?.version, gaps: out, recordSince: recordSince(ctx.bella.components, partDates()), decisions: readDecisions() };
 }
