@@ -40,7 +40,7 @@ import Marker from '@bella/components/Marker/Marker';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import { CardStrip } from '../templates/Workbench.jsx';
 import { fixTitle } from './workModel.js';
-import { SETS, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
+import { SETS, emptyView, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
 import { markOf } from '../templates/marks.js';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -349,11 +349,31 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   });
   const doneStrip = doneItems.length ? <CardStrip title="Answered" items={doneItems} currentId={current?.id} onPick={setOpenId} label={`Answered, ${doneItems.length}. Left and right arrows move.`} /> : null;
 
+  // the leave guard's question, at the foot where Send all is
+  const asking = leaving ? (
+    <Notification
+      tone="attention"
+      title={leaving.title}
+      message={leaving.line}
+      action={{ label: 'Send', onClick: async () => ((await send()) ? leave(leaving.to) : setLeaving(null)) }}
+      secondAction={{ label: 'Leave anyway', onClick: () => leave(leaving.to) }}
+      onClose={() => setLeaving(null)}
+      closeLabel="Stay here"
+    />
+  ) : null;
+  // nothing waits, but answers marked here and not sent yet are not done (CHIP rule "Marking shows, and sending is one
+  // batch"): their Send all bar stays in view above the empty state, and the leave guard's question shows here too
+  const empty = emptyView({ waiting: queue.length, marked: markedCount });
   if (!current)
     return (
       <Flow gap={16}>
-        <EmptyState size="page" {...markOf('✅')} title="Nothing needs you" line={markedCount ? 'Every card has your answer. Send all sends them in one message.' : 'Every review is answered.'} actions={<Button variant="secondary" onClick={back}>{`Back to the ${backLabel.toLowerCase()}`}</Button>} />
-        {bar}
+        {asking}
+        {empty.unsent ? <SendBar count={markedCount} onSend={() => send()} sending={sending} failed={msg?.failed} onBack={back} inFlow /> : bar}
+        {empty.unsent ? (
+          <EmptyState size="page" {...markOf('✅')} title="Every card answered, not sent yet" line={`Send all sends your ${plural(markedCount, 'answer')} in one message. Nothing reaches the builders until then.`} />
+        ) : (
+          <EmptyState size="page" {...markOf('✅')} title="Nothing needs you" line="Every review is answered." actions={<Button variant="secondary" onClick={back}>{`Back to the ${backLabel.toLowerCase()}`}</Button>} />
+        )}
         {doneStrip}
       </Flow>
     );
@@ -527,18 +547,6 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   // her pile as steps, in the footer where she answers (25 Nov, after Vitaly Friedman's progress patterns: where you are,
   // what is left, what is not done yet): "4 of 10 · 3 marked, not sent". Never the running sessions: that is the top row's
   const steps = <Progress label="Answered" value={pile.line} fill={pile.fill} tone={markedCount ? 'attention' : 'info'} summary={pile.summary} />;
-  // the leave guard's question, at the foot where Send all is
-  const asking = leaving ? (
-    <Notification
-      tone="attention"
-      title={leaving.title}
-      message={leaving.line}
-      action={{ label: 'Send', onClick: async () => ((await send()) ? leave(leaving.to) : setLeaving(null)) }}
-      secondAction={{ label: 'Leave anyway', onClick: () => leave(leaving.to) }}
-      onClose={() => setLeaving(null)}
-      closeLabel="Stay here"
-    />
-  ) : null;
   const footer = answerControls || comment || markedCount ? (
     <Flow gap={12} role="group" aria-label={`Your answer for ${(area && choice.question) || (area ? area.title : shownCard?.title ?? current.title)}`}>
       {asking}
