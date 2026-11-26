@@ -381,3 +381,44 @@ test("a card's title is her words: the page's question, else its h1 line, never 
   const m = boardModel({ board: { reviews: r, progress: { reached: true, items: [], tasks: [] }, board: { place: {}, order: {} } } });
   assert.ok(m.lanes.flatMap((l) => l.cards).some((c) => c.title === 'Processes on a phone: which one?'));
 });
+
+test('a strip card whose question does not name the thing leads with its plain name (26 Nov: a row of "Looks right?")', async () => {
+  const { fixTitle } = await import('../../app/src/pages/workModel.js');
+  const yesno = (question) => ({ kind: 'yesno', question, options: [], pick: null });
+  assert.equal(fixTitle({ title: 'Part fixes built', heading: 'Part fixes are built in BELLA', choice: yesno('Looks right?') }), 'Part fixes built: looks right?');
+  assert.equal(fixTitle({ title: 'One tools row applied', heading: 'One tools row', choice: yesno('Apply this to every page?') }), 'One tools row applied: apply this to every page?');
+  // a question that already names it stands as it is
+  assert.equal(fixTitle({ title: 'Storybook cleanup', heading: 'Storybook clean-up plan', choice: yesno('Start the Storybook clean-up?') }), 'Start the Storybook clean-up?');
+  assert.equal(fixTitle({ title: 'Processes phone refined', choice: yesno('Processes on a phone, refined: looks right?') }), 'Processes on a phone, refined: looks right?');
+  // a part name written together still names it (TabBar is the tab bar)
+  assert.equal(fixTitle({ title: 'Tab bar spec', choice: yesno('TabBar: a new part, or the side menu at the bottom') }), 'TabBar: a new part, or the side menu at the bottom');
+  // a proper name keeps its capital
+  assert.equal(fixTitle({ title: 'Brand marks', choice: yesno('GitHub first?') }), 'Brand marks: GitHub first?');
+  // a look card is its h1 line
+  assert.equal(fixTitle({ title: 'Checks on github', heading: "Browser checks on GitHub's machines", choice: { kind: 'look' } }), "Browser checks on GitHub's machines");
+});
+
+test('every Needs you number reads one list: review cards, CHIP checks and pull requests together (26 Nov: 21 shown, 19 in the feed)', async () => {
+  const { needsYouCards, needsYouSummary } = await import('../../app/src/pages/workModel.js');
+  const { waitingOnHer } = await import('../../app/src/pages/needsYouModel.js');
+  const root = screens();
+  const r = reviewsWaiting({ screens: root, review: REVIEW });
+  const open = r.areas.filter((a) => !a.answered).length;
+  const model = boardModel({
+    needs: [{ id: 'git-bella', title: 'Save BELLA to GitHub?', tone: 'attention' }],
+    lanes: { prs: [{ id: 'pr-1', project: 'CHIP', number: 1, title: 'Old', lane: 'ready', updatedAt: '2026-11-26T08:00:00Z', replacedBy: 'landed' }] },
+    board: { reviews: r, progress: { reached: true, items: [], tasks: [] }, board: { place: {}, order: {} } },
+  });
+  const cards = needsYouCards(model);
+  const s = needsYouSummary(model);
+  assert.equal(s.total, cards.length, 'the feed says the number the view shows');
+  assert.equal(s.byKind.reviews, open, 'review folders are part of it');
+  assert.equal(s.total, open + s.byKind.checks + s.byKind.pullRequests, 'and nothing else is added or left out');
+  assert.ok(s.byKind.checks >= 1 && s.byKind.pullRequests >= 1, 'a CHIP check and a pull request count too');
+  // the side menu reads the same list, minus what she answered here and has not sent (none here)
+  const empty = { reviews: {}, reviewSent: {}, fixes: {}, fixSent: {} };
+  assert.equal(waitingOnHer(cards, empty).length, s.total);
+  // with one answered here, menu and the view's chip drop it together
+  const one = { ...empty, fixes: { [cards[0].id]: { answer: 'Accept' } } };
+  assert.equal(waitingOnHer(cards, one).length, s.total - 1);
+});

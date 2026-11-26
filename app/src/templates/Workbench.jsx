@@ -11,7 +11,8 @@
 //   - on a phone: picture (its tools in a small row right under it), the row, then the strip.
 // BELLA parts: TaskCard (use="pick", selected), SectionHead, Button, Heading, Link,
 // TextStack. Layout: Flow only (sticky, strip). No page CSS.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Button from '@bella/components/Button/Button';
 import Heading from '@bella/components/Heading/Heading';
 import Link from '@bella/components/Link/Link';
@@ -114,14 +115,27 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
   const phone = useNarrow(640);
   const sideNarrow = useNarrow(1200);
   const [notesOpen, setNotes] = useDrawerUrl('comments');
+  // the page column of BELLA Screen (head, scrolling content): the answer footer goes at its foot, outside the scroll
+  const [pageFoot, setPageFoot] = useState(null);
+  useEffect(() => {
+    if (!footer) return undefined;
+    setPageFoot(document.querySelector('[data-screen-part="page"]'));
+    return () => setPageFoot(null);
+  }, [!!footer]); // eslint-disable-line react-hooks/exhaustive-deps
   // the picture's tools are the picture's own now (PicturePins draws ToolColumn on its corner, her review 24 Nov: the
   // side column was "too wide and sits oddly at the side"), so the picture takes the bench's whole width
+  // the picture's tools sit at the top right at every width (CHIP rule "Zoom, pan and gestures follow Apple's interaction
+  // guidance": one small group at the top right, in a row above the picture, never over it): in the title row while the
+  // title keeps a readable measure beside them, else on their own row under the title, still at the right edge (26 Nov:
+  // at 800 they wrapped to the left under the title)
   const head = (
-    <Flow direction={phone ? 'column' : 'row'} gap={phone ? 4 : 12} align="start" justify="between" wrap>
-      <Heading tier="subsection" as="h2" after={subtitle ? <TextStack subtitle={subtitle} /> : null}>
-        {title}
-      </Heading>
-      <Flow direction="row" gap={12} align="center">
+    <Flow direction="row" gap={phone ? 4 : 12} align="start" justify="between" wrap>
+      <div style={{ flex: '1 1 calc(var(--spacing-64) * 4)', minInlineSize: 0 }}>
+        <Heading tier="subsection" as="h2" after={subtitle ? <TextStack subtitle={subtitle} /> : null}>
+          {title}
+        </Heading>
+      </div>
+      <Flow direction="row" gap={12} align="center" justify="end" style={{ flex: '0 0 auto', marginInlineStart: 'auto' }}>
         {headTools}
         {notes ? <Link href={notesHref(!notesOpen)}>{plural(count ?? 0, 'comment')}</Link> : null}
       </Flow>
@@ -170,24 +184,29 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
           {strip ? <CardStrip {...strip} /> : null}
           {row}
           {/* a real page footer (25 Nov: "make it look like a footer of the page"): its own surface across the view, a top
-              line at 3:1 or more against both the page and the footer, and the footer shadow BELLA's Drawer casts upward */}
-          <footer
-            data-review-footer
-            style={{
-              position: 'sticky',
-              // the page keeps 64 of end room under its content; the footer sits over it, on the window's foot
-              insetBlockEnd: 'calc(var(--spacing-64) * -1)',
-              zIndex: 2,
-              marginInline: 'calc(var(--layout-container-pad) * -1)',
-              paddingInline: 'var(--layout-container-pad)',
-              paddingBlock: 'var(--spacing-12)',
-              background: 'var(--color-background-surface)',
-              borderBlockStart: 'var(--border-width-1) solid var(--color-border-strong)',
-              boxShadow: 'var(--shadow-md-up)',
-            }}
-          >
-            {footer}
-          </footer>
+              line at 3:1 or more against both the page and the footer, and the footer shadow BELLA's Drawer casts upward.
+              Stuck to the bottom like a bottom nav (26 Nov): it sits under the scrolling content, in the page column of
+              BELLA Screen, so it runs from the side menu's edge to the window's right edge and nothing shows under or
+              beside it at any width or scroll */}
+          {(() => {
+            const bar = (
+              <footer
+                data-review-footer
+                style={{
+                  flex: '0 0 auto',
+                  zIndex: 2,
+                  paddingInline: 'var(--layout-container-pad)',
+                  paddingBlock: 'var(--spacing-12)',
+                  background: 'var(--color-background-surface)',
+                  borderBlockStart: 'var(--border-width-1) solid var(--color-border-strong)',
+                  boxShadow: 'var(--shadow-md-up)',
+                }}
+              >
+                {footer}
+              </footer>
+            );
+            return pageFoot ? createPortal(bar, pageFoot) : bar;
+          })()}
           {bar}
           {after}
         </>

@@ -1,8 +1,8 @@
 {
- "at": "2026-11-25T20:30:01.659Z",
+ "at": "2026-11-26T07:48:19.819Z",
  "files": {
   "app/src/templates/Flow.jsx": "6f762337a93f76e1603c0e285c224fe5766b9367",
-  "app/src/templates/Screen.jsx": "c3af6d8209bfed31b9b0224e26fb3e5bb61326fd",
+  "app/src/templates/Screen.jsx": "46a211bcd3188d2b2302ef1e79f91be0d52ef46f",
   "app/src/templates/Screen.css": "7f03be9c711e8c699c4b6b0470c8807b157fb3cb",
   "app/src/pages/AuditReportsContent.jsx": "b06ab0ac8f209386f87e405a24c91683b497cfa4",
   "app/src/pages/ComponentsContent.jsx": "30be054d172df7446a9188f939dbc8151745fee7",
@@ -15,14 +15,14 @@
   "app/src/pages/PlaygroundContent.jsx": "da5cc046ea90dba47348564ba2fbc01f30aed36f",
   "app/src/pages/SystemMapContent.jsx": "e7ae9cf8c3ae71988bb5196d383892e08c031c65",
   "app/src/pages/TeamContent.jsx": "40762ec7213301743a54417d3c21a428ef76bdd2",
-  "app/src/pages/WorkContent.jsx": "c5c1c71e0e67f4bf834ed600501284c99111519a",
-  "app/src/pages/NeedsYouView.jsx": "9f868fa2f327986f8a589f19097bd1d939d3af2a",
+  "app/src/pages/WorkContent.jsx": "1208b601377422b59d32f858cc48807c4e4d4110",
+  "app/src/pages/NeedsYouView.jsx": "d372e815ed2bbf7801542b9e2ef4f27273fec976",
   "app/src/pages/NeedsYouList.jsx": "61d0cc6115fc0e7ee5f5ed9c3b6da9a95fc72dbd",
   "app/src/pages/needsYouModel.js": "14b989a2f77639b71ede4ee3c133a333aa7e75de",
-  "app/src/pages/workModel.js": "d745e8d0e526f11185b4cf7caf149f658719b5f1",
+  "app/src/pages/workModel.js": "3bb8327128f112e0416f40f38709471c525e71ba",
   "app/src/pages/WorkDrawer.jsx": "44a1eb4bc0a463eb5ff3e0b53e941dba1e40b80f",
   "app/src/templates/PicturePins.jsx": "60ef4b908c87e80f946d1ed2ea3547768796a260",
-  "app/src/templates/Workbench.jsx": "27f577c9351cd552fb839ff9921f23332e402f16",
+  "app/src/templates/Workbench.jsx": "61a725e605eca5e5d2f1b3fd178ea8de280bff0e",
   "app/src/templates/MarkUp.jsx": "ad2183c894a4a8ff6cc612d28573ee158b3576c7",
   "app/src/templates/WorkDock.jsx": "1847c3dee814f9a9889aa1208e422e01dbe9b11c",
   "app/src/templates/ReadingDrawer.jsx": "660de0c656a92a8a7ffd0ef96df41428ae9308a8",
@@ -48,7 +48,7 @@
   "#/work+markup": true
  },
  "ok": true,
- "clean": 180,
- "total": 180,
- "texts": 23602
+ "clean": 210,
+ "total": 210,
+ "texts": 27887
 }

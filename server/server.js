@@ -611,13 +611,21 @@ app.get('/work/lanes', async (_req, res) => res.json(await workLanes()));
 // the queue check runs on every load (25 Nov: "it keeps showing me the same things over and over"): duplicates, decided or
 // routed decisions and a round 2 with round 1's picture are printed by folder, once per change of the list
 let queueSaid = '';
-app.get('/needs/reviews', (_req, res) => {
+// needsYou (26 Nov: the app said 21 while this listed 19 open folders): the number the app shows, from the same list the side
+// menu and the review view read (workModel.js needsYouSummary), with what it is made of; areas and pages stay the folders
+app.get('/needs/reviews', async (_req, res) => {
   try {
     const r = reviewsWaiting();
     const said = r.problems.map((p) => `${p.slug}: ${p.why}`).join('\n');
     if (said && said !== queueSaid) console.warn(`Needs you queue: ${r.problems.length} card(s) should not be shown\n${said}`);
     queueSaid = said;
-    res.json(r);
+    let needsYou = null;
+    try {
+      const { needsYouSummary } = await import('../app/src/pages/workModel.js');
+      const model = await Promise.race([boardNow(), new Promise((ok) => setTimeout(() => ok(null), 10000))]);
+      if (model) needsYou = { ...needsYouSummary(model), note: 'Before any answer marked and not sent in the browser; the app drops those at once.' };
+    } catch {}
+    res.json({ ...r, needsYou });
   } catch (e) {
     errorOut(res, e);
   }
@@ -772,16 +780,18 @@ setChipDataDeps({
   needs: () => Promise.race([keptRead('needs', READS.needs), new Promise((r) => setTimeout(() => r(null), 8000))]),
   // the work (23 Nov): CHIP's runs, and the Work board as the board itself draws it (the same model, so the counts match)
   runs: () => listRuns(),
-  workBoard: async () => {
-    const { boardModel } = await import('../app/src/pages/workModel.js');
-    const [needs, lanes] = await Promise.all([Promise.race([keptRead('needs', READS.needs), new Promise((r) => setTimeout(() => r(null), 8000))]), workLanes().catch(() => null)]);
-    let gaps = null;
-    try {
-      gaps = gapFixes()?.gaps ?? null;
-    } catch {}
-    return boardModel({ needs: needs?.items ?? [], runs: listRuns(), runBase: checksBase, board: workBoard(), gaps, lanes });
-  },
+  workBoard: () => boardNow(),
 });
+// the Work board as the app draws it, built from the same reads (Ask, and the Needs you count in GET /needs/reviews)
+async function boardNow() {
+  const { boardModel } = await import('../app/src/pages/workModel.js');
+  const [needs, lanes, board] = await Promise.all([Promise.race([keptRead('needs', READS.needs), new Promise((r) => setTimeout(() => r(null), 8000))]), workLanes().catch(() => null), workBoardLive()]);
+  let gaps = null;
+  try {
+    gaps = gapFixes()?.gaps ?? null;
+  } catch {}
+  return boardModel({ needs: needs?.items ?? [], runs: listRuns(), runBase: checksBase, board, gaps, lanes });
+}
 app.get('/needs', async (req, res) => {
   try {
     res.json(await keptRead('needs', READS.needs, { fresh: isFresh(req) }));

@@ -40,7 +40,7 @@ import NeedsYouView from './NeedsYouView.jsx';
 import { CardDrawer } from './NeedsYouList.jsx';
 import useNarrow from '../templates/useNarrow.js';
 import useCached from '../templates/useCached.js';
-import { AREAS, LANES, LANE_TAG, LANE_NAMES, filterFromHash, going, needsOrder, tableArea, tableStatus, projectStats, runnable, saveMove, shown } from './workModel.js';
+import { AREAS, LANES, LANE_TAG, LANE_NAMES, filterFromHash, going, needsYouCards, tableArea, tableStatus, projectStats, runnable, saveMove, shown } from './workModel.js';
 import { markOf } from '../templates/marks.js';
 import Loading from '../templates/Loading.jsx';
 
@@ -649,7 +649,7 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
             // Needs you opens on the review view (25 Nov): the picture large, the answer in a footer that stays put, each
             // answer moving to the next card at once; the old long list of cards is gone
             <NeedsYouView
-              cards={needsOrder((model.lanes.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs))}
+              cards={needsYouCards(all)}
               answered={all?.answered ?? []}
               onBack={() => setFilter(null)}
               onOpenOther={(c) => open({ ...c, fromNeedsView: true })}

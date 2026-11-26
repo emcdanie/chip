@@ -428,7 +428,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const standing = area ? (fix.answer ? `Marked · ${saidWord(fix.answer)} · not sent yet` : sentSaid ? `${saidWord(sentSaid.answer)}${sentSaid.sent ? `, ${stamp(sentSaid.sent)}` : ''}` : current.id in fixSent && fixSent[current.id] === (area.changedAt ?? null) ? 'Sent' : null) : null;
   // everything but the title, the why and the picture sits behind one click
   const details = area ? (
-    <Disclosure title="Details" summary={choice.kind === 'ab' ? `${choice.options.length} options, my pick ${choice.pick?.letter ?? 'not given'}` : area.bullets?.length ? plural(area.bullets.length, 'change') : 'Pictures'}>
+    <Disclosure flush title="Details" summary={choice.kind === 'ab' ? `${choice.options.length} options, my pick ${choice.pick?.letter ?? 'not given'}` : area.bullets?.length ? plural(area.bullets.length, 'change') : 'Pictures'}>
       <Flow gap={12}>
         {choice.kind === 'ab' ? (
           <Flow as="ul" gap={8} aria-label="The options">

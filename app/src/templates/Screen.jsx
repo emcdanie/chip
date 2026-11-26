@@ -93,7 +93,7 @@ export function openAtTop() {
   // the window no longer scrolls; the page's content does (READ FIRST, 22 Nov)
   document.querySelector('[data-screen-part="content"]')?.scrollTo(0, 0);
 }
-import { boardModel } from '../pages/workModel.js';
+import { boardModel, needsYouCards } from '../pages/workModel.js';
 import { DRAFTS_EVENT, waitingOnHer } from '../pages/needsYouModel.js';
 import { PROJECT_VIEWS } from './projectViews.js';
 import { useTheme } from '../theme.js';
@@ -158,7 +158,7 @@ function useShellData() {
   // ONE source for "Needs you" (second-pass D7: the bell said 12, its panel 5): these cards. The menu badge, the bell,
   // the Work panel's tab and its list all read them.
   // a card she answered in the review view leaves the count at once, before Send all (25 Nov)
-  const needsCards = waitingOnHer((model.lanes.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs));
+  const needsCards = waitingOnHer(needsYouCards(model));
   return { projects, needs: needsCards.length, needsCards };
 }
 

@@ -2,7 +2,7 @@
 // read: Needs you, Agent, Gate, Ready. boardModel (further down) is the Work board itself in her
 // Notion lanes (22 Nov): Ideas, Next, Now, Shipped, Not doing.
 import { useEffect, useMemo, useState } from 'react';
-import useCached from '../templates/useCached.js';
+import useCached, { fetchCached } from '../templates/useCached.js';
 
 const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -278,9 +278,21 @@ const bPr = (p) => ({
   project: p.project,
 });
 
-// a review-fix card's title is her words for the decision: the page's question (A/B, yes / no), else its h1 line, never
-// the folder name (25 Nov)
-export const fixTitle = (a) => (a.choice && a.choice.kind !== 'look' && a.choice.question) || a.heading || `${a.title}: does it look right?`;
+// a review-fix card's title is her words for the decision: the page's question (A/B, yes / no), else its h1 line (25 Nov).
+// A question that does not name the thing ("Looks right?", "Apply this to every page?") leads with the card's plain name
+// (26 Nov: a strip of "Looks right?" cards said nothing about what each one is): "Part fixes built: looks right?"
+const TITLE_STOP = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'on', 'in', 'to', 'for', 'with', 'is', 'it', 'this', 'that', 'every', 'your', 'right', 'look', 'looks']);
+const titleWords = (t) => new Set(String(t ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length > 1 && !TITLE_STOP.has(w)).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
+export function fixTitle(a) {
+  const q = a.choice && a.choice.kind !== 'look' ? a.choice.question : null;
+  if (!q) return a.heading || `${a.title}: does it look right?`;
+  const name = a.title;
+  if (!name) return q;
+  const said = titleWords(q);
+  if ([...titleWords(name)].some((w) => said.has(w))) return q;
+  const lead = /^[A-Z][a-z]+(?=[\s,.:;?!]|$)/.test(q) ? q[0].toLowerCase() + q.slice(1) : q;
+  return `${name}: ${lead}`;
+}
 const bFixes = (a) => ({
   id: a.id,
   kind: 'fixes',
@@ -475,30 +487,25 @@ export function useWork() {
   const { data: extra, error: extraError, reload: reloadExtra } = useCached(['/work/lanes']);
   const { data: boardData, error: boardError, reload: reloadBoard } = useCached(['/work/board']);
   const [live, setLive] = useState(null);
-  const [runsLive, setRunsLive] = useState(null);
   useEffect(() => setLive(null), [boardData]);
-  useEffect(() => setRunsLive(null), [data]);
   useEffect(() => {
     const again = () => (reload(), reloadExtra(), reloadBoard());
     window.addEventListener('chip:changed', again);
     // a move shows at once: the server's answer to the save stands in until the board is read again
     const moved = (e) => setLive((b) => ({ ...(b ?? boardData?.[0] ?? {}), board: e.detail }));
     window.addEventListener('chip:board', moved);
-    const read = (u, set) =>
-      fetch(u)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d && set(d))
-        .catch(() => {});
-    const tick = setInterval(() => document.hidden || (read('/work/board', setLive), read('/runs', setRunsLive)), 15e3);
+    // the 15-second read goes through the shared cache, so the side menu's Needs you and every other view read the same
+    // answer as the board (26 Nov: the menu said 21 while the review view said 2)
+    const tick = setInterval(() => document.hidden || (fetchCached('/work/board').catch(() => {}), fetchCached('/runs').catch(() => {})), 15e3);
     return () => (window.removeEventListener('chip:changed', again), window.removeEventListener('chip:board', moved), clearInterval(tick));
   }, [reload, reloadExtra, reloadBoard, boardData]);
   const board = live ?? boardData?.[0] ?? null;
-  const runs = runsLive ?? data?.[1] ?? null;
+  const runs = data?.[1] ?? null;
   // while a run is going, or finishing after her Accept, its card is read every 3 seconds
   const busy = (runs?.runs ?? []).some((r) => ['starting', 'running', 'gate'].includes(r.status) || afterSteps(r)?.state === 'working');
   useEffect(() => {
     if (!busy) return undefined;
-    const t = setInterval(() => document.hidden || fetch('/runs').then((r) => (r.ok ? r.json() : null)).then((r) => r && setRunsLive(r)).catch(() => {}), 3000);
+    const t = setInterval(() => document.hidden || fetchCached('/runs').catch(() => {}), 3000);
     return () => clearInterval(t);
   }, [busy]);
   // the board is drawn only once everything it is made of has answered or failed: lanes drawn from some of it read as empty (24 Nov: "Shipped 0" while /work/board was still loading)
@@ -562,7 +569,7 @@ export async function workStatus() {
   const m = boardModel({ needs: needs.items ?? [], runs: runs.runs ?? [], runBase: runs.base ?? null, board, gaps: gaps?.gaps ?? null, lanes });
   const now = m.lanes.find((l) => l.id === 'now').cards;
   const atWork = now.filter((c) => !c.needs && (c.kind === 'session' || c.kind === 'run' || c.kind === 'pr'));
-  const waiting = now.filter((c) => c.needs).length;
+  const waiting = needsYouCards(m).length;
   const next = m.lanes.find((l) => l.id === 'next').cards.length;
   const at = new Date(board.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const verdict = atWork.length
@@ -638,6 +645,20 @@ function decide(c) {
 export function needsOrder(cards) {
   const rank = (c) => (c.kind === 'fixes' ? 0 : c.kind === 'review' ? 1 : c.kind === 'run' ? 2 : 3);
   return cards.map((c, i) => [c, i]).sort(([a, i], [b, j]) => rank(a) - rank(b) || (rank(a) === 0 ? (b.startedAt ?? 0) - (a.startedAt ?? 0) : i - j)).map(([c]) => c);
+}
+
+/* Needs you, ONE list (26 Nov: the review view said 21 while GET /needs/reviews listed 19 open folders; the other two were
+   a CHIP check and a pull-request card, which need her too). Every Needs you number reads this list: the side menu, the
+   review view's "Needs your answer" chip and its footer, and the feed's needsYou block. The cards in Now that need her, in
+   the review order; the app then drops what she answered here and has not sent (needsYouModel.js waitingOnHer). */
+export const needsYouCards = (model) => needsOrder((model?.lanes?.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs));
+/** The feed's count, by kind, from the same list: review folders and A/B pages, CHIP checks, pull requests, runs, the rest. */
+export function needsYouSummary(model) {
+  const cards = needsYouCards(model);
+  const KIND = { fixes: 'reviews', review: 'reviews', need: 'checks', pr: 'pullRequests', 'pr-old': 'pullRequests', run: 'runs' };
+  const byKind = { reviews: 0, checks: 0, pullRequests: 0, runs: 0, other: 0 };
+  for (const c of cards) byKind[KIND[c.kind] ?? 'other'] += 1;
+  return { total: cards.length, byKind, cards: cards.map((c) => ({ id: c.id, kind: c.kind, title: c.title })) };
 }
 
 /* The Table says each thing once (24 Nov, her screenshot: a shipped row said "Shipped" three times): the lane as a status

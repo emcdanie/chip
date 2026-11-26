@@ -34,8 +34,8 @@ const ONLY_ROUTE = arg('route', null);
 const ONLY_WIDTH = arg('width', null);
 // the routes and states come from the one map the commit gate reads, so a page or state can never be gated and unmeasured
 const ROUTES = RESPONSIVE_ROUTES.filter((r) => !ONLY_ROUTE || r === ONLY_ROUTE);
-// 900 and 685 too (25 Nov: the Needs you footer broke between the four widths)
-const WIDTHS = [1440, 1024, 900, 768, 685, 320].filter((w) => !ONLY_WIDTH || w === Number(ONLY_WIDTH));
+// 900 and 685 too (25 Nov: the Needs you footer broke between the four widths); 800 (26 Nov: the app pane she reviews in)
+const WIDTHS = [1440, 1024, 900, 800, 768, 685, 320].filter((w) => !ONLY_WIDTH || w === Number(ONLY_WIDTH));
 const THEMES = ['light', 'dark'];
 const { chromium } = createRequire(join(bellaDir(), 'package.json'))('playwright');
 mkdirSync(OUT, { recursive: true });
