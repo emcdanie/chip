@@ -64,7 +64,10 @@ export function understand(text, fileName = '', source = 'File name') {
   const at = lines.findIndex((l) => /^#{2,3}\s*(what( it is| is it)?|purpose|about|overview|goal|what it's for)\b/i.test(l));
   const prose = (from) => lines.slice(from).find((l) => l.trim() && !/^[#>|`\-*\d]/.test(l.trim()));
   const forLine = at >= 0 ? prose(at + 1) : prose(h1 ? lines.indexOf(h1) + 1 : 0);
-  const purpose = forLine ? guess(forLine.trim().slice(0, 200), at >= 0 ? 'The “what” section' : 'First paragraph', at >= 0) : null;
+  // "Test project: a checkout flow" gives its name before the colon and its purpose after it
+  const lineHead = !h1 && !base ? String(nameFromLine(forLine ?? '')) : '';
+  const forText = forLine && lineHead && forLine.trim().toLowerCase().startsWith(lineHead.toLowerCase()) ? forLine.trim().slice(lineHead.length).replace(/^\s*[:–—-]\s*/, '') || forLine.trim() : forLine?.trim();
+  const purpose = forLine ? guess(forText.replace(/^\w/, (c) => c.toUpperCase()).slice(0, 200), at >= 0 ? 'The “what” section' : 'First paragraph', at >= 0) : null;
   const gh = text.match(REPO)?.[0];
   const local = text.match(CHIP_HOME_REF)?.[0];
   const repo = gh ? guess(gh, 'A GitHub link in the text', true) : local ? guess(local.replace(/[).,;]+$/, ''), 'A folder path in the text') : null;

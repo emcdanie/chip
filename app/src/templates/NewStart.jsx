@@ -95,6 +95,7 @@ export function NewStart({ variant = 'primary' }) {
   const [plan, setPlan] = useState(null);
   const [folders, setFolders] = useState(null);
   const [over, setOver] = useState(false);
+  const [more, setMore] = useState(false); // the fields CHIP found nothing for, shown only when she asks to add them
 
   const loadJobs = useCallback(() => {
     setJobsError(null);
@@ -238,7 +239,7 @@ export function NewStart({ variant = 'primary' }) {
     }
   }
   function reset(close) {
-    setSub('give'); setFields(null); setGuesses({}); setMade(null); setPlan(null); setNote(null); setSay(''); setFolders(null);
+    setSub('give'); setFields(null); setGuesses({}); setMade(null); setPlan(null); setNote(null); setSay(''); setFolders(null); setMore(false);
     if (close) { setOpen(false); setStep('pick'); }
   }
   function accept() {
@@ -297,8 +298,12 @@ export function NewStart({ variant = 'primary' }) {
     footerNote = 'Accept keeps the project; Undo removes all CHIP made.';
   }
 
-  const unsure = FIELDS.filter(([k, , req]) => !guesses[k]?.sure || req && !fields?.[k]);
-  const sure = FIELDS.filter(([k]) => guesses[k]?.sure && !unsure.some(([u]) => u === k));
+  /* What CHIP read, in three kinds (onboarding 26 Nov): facts it read as stated are rows, not fields; a field appears only
+     where it guessed, filled in with the guess; what it found nothing for stays out of the way behind one Add button
+     (the name is the exception: it is needed, so its field shows, empty, when nothing names the project). */
+  const sure = FIELDS.filter(([k]) => guesses[k]?.sure && fields?.[k]);
+  const unsure = FIELDS.filter(([k, , req]) => !sure.some(([s]) => s === k) && (guesses[k]?.value || (req && !fields?.[k])));
+  const missing = FIELDS.filter(([k]) => !sure.some(([s]) => s === k) && !unsure.some(([u]) => u === k));
 
   return (
     <>
@@ -409,18 +414,27 @@ export function NewStart({ variant = 'primary' }) {
                 <Inset><SectionHead title="CHIP read these" description="Stated in what you gave it" showInfo={false} /></Inset>
                 <ListRowGroup ariaLabel="Read from what you gave CHIP">
                   {sure.map(([k, name]) => (
-                    <ListRow key={k} layout="stacked" title={name} description={fields[k]} helperText={guesses[k].source} />
+                    <ListRow key={k} layout="stacked" overline={name} title={fields[k]} description={guesses[k].source} />
                   ))}
                 </ListRowGroup>
               </Flow>
             ) : null}
             {unsure.length ? (
               <Inset>
-                <SectionHead title="CHIP is not sure of these" description="Each shows its guess. Change it or leave it" showInfo={false} />
+                <SectionHead title={unsure.length === 1 ? 'CHIP guessed this one' : 'CHIP guessed these'} description="Filled in with its guess. Change it or leave it" showInfo={false} />
                 {unsure.map(([k, name, req]) => (
-                  <Input key={k} label={name} required={req} hint={guesses[k] ? `Guess · ${guesses[k].source}` : req ? 'CHIP found nothing. A name is needed' : 'CHIP found nothing. Optional'} value={fields[k]} onChange={(v) => setFields({ ...fields, [k]: v })} />
+                  <Input key={k} label={name} required={req} hint={guesses[k]?.value ? `Guessed from ${guesses[k].source.replace(/^Guessed from /, '').replace(/^\w/, (c) => c.toLowerCase())}` : 'Nothing names it yet. A name is needed'} value={fields[k]} onChange={(v) => setFields({ ...fields, [k]: v })} />
                 ))}
               </Inset>
+            ) : null}
+            {missing.length ? (
+              more ? (
+                <Inset>
+                  {missing.map(([k, name]) => <Input key={k} label={name} hint="Not in what you gave CHIP. Optional" value={fields[k]} onChange={(v) => setFields({ ...fields, [k]: v })} />)}
+                </Inset>
+              ) : (
+                <ListRow as="div" layout="stacked" title="Not stated" description={missing.map(([, n]) => n).join(' · ')} actionButton={<Button variant="tertiary" size="sm" onClick={() => setMore(true)}>Add them</Button>} />
+              )
             ) : null}
           </>
         ) : null}
