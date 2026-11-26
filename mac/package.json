@@ -1,0 +1,38 @@
+{
+  "name": "chip-mac",
+  "productName": "CHIP",
+  "version": "2.0.0",
+  "private": true,
+  "description": "CHIP as a Mac app: starts CHIP's own server from your checkout, shows CHIP, stops the server on quit.",
+  "main": "main.cjs",
+  "scripts": {
+    "icon": "node make-icon.mjs",
+    "start": "electron .",
+    "build:unsigned": "npm run icon && electron-builder --mac --arm64 --publish never -c.mac.identity=null -c.mac.notarize=false",
+    "build": "npm run icon && electron-builder --mac --arm64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.3.0",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "com.emcdanie.chip",
+    "productName": "CHIP",
+    "copyright": "CHIP",
+    "directories": { "output": "dist", "buildResources": "gen" },
+    "files": ["main.cjs", "loading.html", "gen/icon-256.png", "package.json"],
+    "mac": {
+      "target": [{ "target": "dir", "arch": ["arm64"] }],
+      "category": "public.app-category.developer-tools",
+      "icon": "gen/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "entitlements.plist",
+      "entitlementsInherit": "entitlements.plist",
+      "notarize": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "CHIP listens only when you press the microphone in the Ask panel, to type your spoken question."
+      }
+    }
+  }
+}

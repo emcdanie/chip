@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CHIP</title>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f7f7f5;--ink:#1d2030;--mut:#4a4f60;--blue:#1865bb;--line:#d5d7de}
+@media(prefers-color-scheme:dark){:root{--bg:#14161f;--ink:#eceef5;--mut:#b4b9cb;--blue:#7db4f2;--line:#3a3f55}}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.5 Lexend,sans-serif;display:grid;place-items:center;text-align:center}
+img{width:96px;height:96px;display:block;margin:0 auto 20px}
+#status{color:var(--mut);margin:12px 0 0;min-height:24px}
+.bar{width:200px;height:4px;border-radius:2px;background:var(--line);margin:0 auto;overflow:hidden}
+.bar i{display:block;height:100%;width:40%;background:var(--blue);border-radius:2px;animation:m 1.2s ease-in-out infinite}
+@keyframes m{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+@media(prefers-reduced-motion:reduce){.bar i{animation:none;width:100%}}
+#err{display:none;max-width:60ch;text-align:left;color:var(--ink)}
+#err pre{white-space:pre-wrap;font-size:13px;color:var(--mut);max-height:40vh;overflow:auto}
+</style></head><body>
+<main><img src="gen/icon-256.png" alt=""><div class="bar" role="progressbar" aria-label="Starting CHIP"><i></i></div>
+<p id="status" role="status">Starting CHIP…</p></main>
+<script>
+const p = new URLSearchParams(location.search);
+if (p.get('status')) document.getElementById('status').textContent = p.get('status');
+</script></body></html>
