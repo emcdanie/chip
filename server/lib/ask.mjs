@@ -377,7 +377,7 @@ export function verdictFirst(reply) {
 // Anything else goes to the model. The answer is in the answer shape, its one source is
 // data/bella.json with a mark per part, and its follow-ups are questions this router answers.
 const CHECKS = [
-  { key: 'hasA11yNotes', words: /\b(a11y|accessibility)( notes?)?\b/i, noun: 'a11y notes' },
+  { key: 'hasA11yNotes', words: /\b(a11y|accessibility)( notes?)?\b/i, noun: 'an accessibility record' },
   { key: 'hasStory', words: /\bstor(y|ies)\b/i, noun: 'a story' },
   { key: 'hasDocs', words: /\bdoc(s|umentation| pages?)?\b/i, noun: 'a doc page' },
   { key: 'inDsds', words: /\b(spec|dsds)\b/i, noun: 'a spec entry' },
@@ -431,17 +431,17 @@ export function dataAnswer(message) {
         const cp = d.gates?.contrastPairs;
         // said truly (audit 21 Nov): checks across pairs, never "N pairs pass" (429 checks are 105 pairs in 4 themes)
         const contrast = cp ? contrastWords(cp) : null;
-        const findings = [...without.slice(0, 8).map((n) => ({ text: `${n} has no a11y notes`, ok: false })), ...(without.length > 8 ? [{ text: `${without.length - 8} more without a11y notes`, ok: false }] : []), { text: `**${parts.length - without.length} others** have a11y notes`, ok: true }, ...(cp ? [{ text: `Contrast pairs: ${contrast}`, ok: cp.ok !== false }] : [])];
-        const a11yLine = `- **A11y:** ${st.score}%${/^(\d+)\/(\d+)/.test(st.basis) ? `, ${st.basis.match(/^(\d+)\/(\d+)/)[1]} of ${st.basis.match(/^(\d+)\/(\d+)/)[2]} parts have a11y notes and no failing contrast pair` : ''} [1].`;
+        const findings = [...without.slice(0, 8).map((n) => ({ text: `${n} has no accessibility record`, ok: false })), ...(without.length > 8 ? [{ text: `${without.length - 8} more without an accessibility record`, ok: false }] : []), { text: `**${parts.length - without.length} others** have an accessibility record`, ok: true }, ...(cp ? [{ text: `Contrast pairs: ${contrast}`, ok: cp.ok !== false }] : [])];
+        const a11yLine = `- **Accessibility:** ${st.score}%${/^(\d+)\/(\d+)/.test(st.basis) ? `, ${st.basis.match(/^(\d+)\/(\d+)/)[1]} of ${st.basis.match(/^(\d+)\/(\d+)/)[2]} parts have an accessibility record and no failing contrast pair` : ''} [1].`;
         const contrastLine = cp ? `- **Contrast:** ${contrast} [1].` : null;
-        const reply = [without.length ? `**Add a11y notes** to the ${without.length} parts without them [1].` : `**Every part has a11y notes** [1].`, a11yLine, without.length ? `- **Without notes:** ${list(without)} [1].` : null, contrastLine].filter(Boolean).join('\n');
-        const backsFor = [{ claim: claimOf(a11yLine), line: `A11y station: ${st.score}% (${st.assessment}). ${st.basis}.`, ok: st.score >= 90 }, ...(cp ? [{ claim: claimOf(contrastLine), line: `Contrast pairs: ${contrastWords(cp)}${/exempt/i.test(cp.summary ?? '') ? `; ${String(cp.summary).split(';').slice(1).join(';').trim()}` : ''}`, ok: cp.ok !== false }] : [])];
-        return { reply, sources: [source(findings, `A11y station: ${st.score}% (${st.assessment}). ${st.basis}.`, backsFor)], next: ['Which parts lack a11y notes?', 'Which gates fail?'] };
+        const reply = [without.length ? `**Add an accessibility record** to the ${without.length} parts without one [1].` : `**Every part has an accessibility record** [1].`, a11yLine, without.length ? `- **Without a record:** ${list(without)} [1].` : null, contrastLine].filter(Boolean).join('\n');
+        const backsFor = [{ claim: claimOf(a11yLine), line: `Accessibility station: ${st.score}% (${st.assessment}). ${st.basis}.`, ok: st.score >= 90 }, ...(cp ? [{ claim: claimOf(contrastLine), line: `Contrast pairs: ${contrastWords(cp)}${/exempt/i.test(cp.summary ?? '') ? `; ${String(cp.summary).split(';').slice(1).join(';').trim()}` : ''}`, ok: cp.ok !== false }] : [])];
+        return { reply, sources: [source(findings, `Accessibility station: ${st.score}% (${st.assessment}). ${st.basis}.`, backsFor)], next: ['Which parts lack an accessibility record?', 'Which gates fail?'] };
       }
       const reply = st.score == null
         ? `${st.name} has **no score**: it is ${st.assessment} [1].\n- **Why:** ${st.basis} [1].`
         : `${st.name} is at **${st.score}%** [1].\n- **Measured:** ${st.basis} [1].`;
-      return { reply, sources: [source([{ text: `${st.name}: **${st.score == null ? 'no score' : `${st.score}%`}** (${st.assessment})`, ok: st.score != null && st.score >= 90 }, { text: st.basis }], `${st.name}: ${st.basis}.`)], next: ['How could BELLA raise its A11y score?', 'Which gates fail?'] };
+      return { reply, sources: [source([{ text: `${st.name}: **${st.score == null ? 'no score' : `${st.score}%`}** (${st.assessment})`, ok: st.score != null && st.score >= 90 }, { text: st.basis }], `${st.name}: ${st.basis}.`)], next: ['How could BELLA raise its Accessibility score?', 'Which gates fail?'] };
     }
   }
   // the contrast gate: how many, does it pass (the model once said "429 pairs pass"; it is 429 checks across 105 pairs)
@@ -449,7 +449,7 @@ export function dataAnswer(message) {
     const cp = d.gates.contrastPairs;
     const exempt = String(cp.summary ?? '').match(/(\d+) exempt/)?.[1];
     const reply = [`**${contrastWords(cp)}** [1].`, exempt ? `- **Exempt:** ${exempt} by the inset rule, every consumer classified [1].` : null].filter(Boolean).join('\n');
-    return { reply, sources: [source([{ text: `**Contrast pairs:** ${contrastWords(cp)}`, ok: cp.ok !== false }, ...(exempt ? [{ text: `${exempt} exempt by the inset rule` }] : [])], String(cp.summary ?? ''))], next: ['Which gates fail?', 'How could BELLA raise its A11y score?'] };
+    return { reply, sources: [source([{ text: `**Contrast pairs:** ${contrastWords(cp)}`, ok: cp.ok !== false }, ...(exempt ? [{ text: `${exempt} exempt by the inset rule` }] : [])], String(cp.summary ?? ''))], next: ['Which gates fail?', 'How could BELLA raise its Accessibility score?'] };
   }
   if (!/\b(which|what|how many|list|count)\b/i.test(q)) return null;
   // which gates fail: CHIP's own checks, the one source Health's Gate card reads (audit 21 Nov:
@@ -474,7 +474,7 @@ export function dataAnswer(message) {
         ? `**${g.counts.passed} of ${of}** gate checks pass; ${notRun.length} not run yet [1].\n- **Not run yet:** ${list(notRun.map((m) => m.name))} [1].`
         : `**All ${of}** gate checks pass [1].\n- **Checks:** ${list(members.map((m) => m.name))} [1].`;
     const src = { n: 1, title: 'CHIP checks (the gate)', path: 'Health · Gate card', when: g.ranAt ?? when, passage: findings.map((f) => f.text).join(' · '), findings, score: 1 };
-    return { reply, sources: [src], next: ['Which parts lack a11y notes?', 'How many parts lack a story?'] };
+    return { reply, sources: [src], next: ['Which parts lack an accessibility record?', 'How many parts lack a story?'] };
   }
   if (!PARTS.test(q)) return null;
   const check = CHECKS.find((c) => c.words.test(q));
@@ -723,13 +723,13 @@ async function* askStreamInner(message, sessionId, page, opts = {}) {
     .filter((q) => dataAnswer(q));
   // none left: the data router's own questions on what was asked
   const TOPICS = [
-    [/\b(a11y|accessib\w*)\b/i, 'Which parts lack a11y notes?'],
+    [/\b(a11y|accessib\w*)\b/i, 'Which parts lack an accessibility record?'],
     [/\bcontrast\b/i, 'Which gates fail?'],
     [/\bstor(y|ies)\b/i, 'Which parts lack a story?'],
     [/\bdocs?\b/i, 'Which parts lack a doc page?'],
     [/\bcontracts?\b/i, 'Which parts lack a contract?'],
     [/\b(spec|dsds)\b/i, 'Which parts lack a spec entry?'],
-    [/\b(score|station|readiness)\b/i, 'How could BELLA raise its A11y score?'],
+    [/\b(score|station|readiness)\b/i, 'How could BELLA raise its Accessibility score?'],
   ];
   for (const [re, q] of TOPICS) if (next.length < 2 && re.test(`${message} ${reply}`) && !next.includes(q) && q.toLowerCase() !== String(message).trim().toLowerCase()) next.push(q);
   next.splice(2);

@@ -18,7 +18,8 @@ export const CHECKS = [
   { id: 'contract', title: 'Contract', all: (n) => `All ${n} have a contract`, some: 'have no contract', action: 'Add contracts' },
   { id: 'dsds', title: 'Machine-readable spec', short: 'Spec', all: (n) => `All ${n} have one`, some: 'have no machine-readable spec', action: 'Add entries' },
   { id: 'contrast', title: 'Contrast', all: (n) => `All ${n} have a pair`, some: 'lack a pair', action: 'Add pairs' },
-  { id: 'a11y', title: 'A11y', all: (n) => `All ${n} have accessibility notes in their contract`, some: 'have no accessibility notes in their contract', action: 'Fill a11y' },
+  // "Accessibility" in full wherever she reads it (26 Nov); the id stays a11y
+  { id: 'a11y', title: 'Accessibility', all: (n) => `All ${n} have an accessibility record in their contract`, some: 'have no accessibility record in their contract', action: 'Add accessibility records' },
 ];
 
 export const TARGET = 90;
@@ -41,7 +42,11 @@ export function healthModel({ components = [], gaps = {}, history = [], pairs = 
     const missing = Object.keys(gaps[c.id] ?? {});
     const pass = n - missing.length;
     // who takes the fix, at the end of the line (nothing made is lost: the Needs you cards said it)
-    return { ...c, pass, missing, href: missing.length ? `#/system/components/${idOf(missing[0])}` : null, fill: n ? Math.round((pass / n) * 100) : 0, line: missing.length ? `${missing.length} ${c.some}: ${names(missing)}${WHO[c.id] ? ` · ${WHO[c.id]}` : ''}` : c.all(n) };
+    const fill = n ? Math.round((pass / n) * 100) : 0;
+    // the state in a word, never a colour (rule "Say what a state means"): at or over the target Healthy, under it Failing,
+    // the same split as the bar's green and red
+    const state = fill >= TARGET ? 'Healthy' : 'Failing';
+    return { ...c, pass, missing, state, href: missing.length ? `#/system/components/${idOf(missing[0])}` : null, fill, line: missing.length ? `${missing.length} ${c.some}: ${names(missing)}${WHO[c.id] ? ` · ${WHO[c.id]}` : ''}` : c.all(n) };
   });
   const total = n * CHECKS.length;
   const passed = rows.reduce((s, r) => s + r.pass, 0);

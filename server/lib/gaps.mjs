@@ -301,7 +301,7 @@ function a11yGap(c, ctx) {
   const where = [{ file: 'tokens/contracts.json', field: `component.${key}.$extensions.bella.a11y` }];
   const base = { why: RULES.a11y, where };
   if (!ctx.contracts[key]) {
-    return { ...base, missing: `${c.name} has no contract to hold a11y notes.`, suggest: null, noSuggest: { why: 'The notes live in the contract.', needed: `A contract for ${c.name} first.` }, change: '—', undo: '—', brief: `${c.name}: write its contract first.` };
+    return { ...base, missing: `${c.name} has no contract to hold an accessibility record.`, suggest: null, noSuggest: { why: 'The notes live in the contract.', needed: `A contract for ${c.name} first.` }, change: '—', undo: '—', brief: `${c.name}: write its contract first.` };
   }
   // what the source does for assistive tech, read from the component itself
   const src = srcOf(c.name);
@@ -327,10 +327,71 @@ function a11yGap(c, ctx) {
       model: note ? { name: sib.o.name, text: note.length > 260 ? `${note.slice(0, 257).replace(/\s+\S*$/, '')}…` : note } : null,
       caveat: 'The facts come from the source; the note itself needs a real screen-reader check before it says “Verified”.',
     },
-    change: `${c.name}’s contract gains an a11y note; on npm run build, bella.dsds.yaml records it as reviewed, so commit the regenerated file.`,
+    change: `${c.name}’s contract gains an accessibility record; on npm run build, bella.dsds.yaml records it as reviewed, so commit the regenerated file.`,
     undo: 'Remove the a11y field and run npm run build again.',
     brief: `${c.name}: add $extensions.bella.a11y to component.${key} in tokens/contracts.json. Source facts: ${facts.join(', ') || 'none found'}${props.length ? `; props ${props.join(', ')}` : ''}.${sib ? ` Follow ${sib.o.name}'s note.` : ''} Check with a screen reader before writing "Verified".`,
   };
+}
+
+/* ---------- the accessibility plan: who closes each gap, and how (26 Nov) ----------
+   Health's Accessibility and Contrast counts open one plan. Each part is put in one group: an agent drafts its record from
+   the code and measurement, it needs her judgement first, it needs a contract first, or it is on the way out of BELLA (its
+   gap closes when the part is deleted, so the count's total drops instead of leaving a "missing" part). The two lists below
+   are decisions, each with its reason; everything else is read from the part's source and contract. */
+const A11Y_JUDGEMENT = {
+  RadiusTile: 'A token specimen: should a reader hear the token and its value, or skip it as a picture?',
+  SpacingStep: 'A token specimen: should a reader hear the step and its size, or skip it as a picture?',
+  TypeSpecimen: 'A type specimen: should a reader hear the sample text, or the step’s name and size?',
+  Swatch: 'A colour specimen: what the colour block says to a reader, and what Copy names',
+  EasingCurve: 'A motion specimen: what a reader hears when it plays',
+  MapLine: 'A line between steps: hidden, or read as the link it draws (it says only “Connection” now)',
+  EmptyState: 'The animated mark: alt text of its own, or hidden beside the title',
+};
+const RETIRING = {
+  PatternField: 'Deleted from BELLA after the demo, decided 24 Nov',
+  StatusSquare: 'One status mark is the status dot; only TreeItem borrows its type',
+  ProjectPanel: 'Nothing in CHIP or BELLA shows it',
+};
+export function planOf(gap, c, it, src = srcOf(c.name)) {
+  if (RETIRING[c.name]) return { group: 'remove', who: 'you', need: `Remove the part: ${RETIRING[c.name]}`, size: 'S' };
+  if (gap === 'contrast') {
+    if (it.suggest?.pairs) return { group: 'draft', who: 'agent', need: 'Pairs from its own colour tokens', size: 'S', how: it.brief };
+    if (!it.noSuggest) return { group: 'draft', who: 'agent', need: 'Fix its failing pair', size: 'S', how: it.brief };
+    // two different questions: no colour tokens at all, or tokens whose text and surface CHIP cannot tell apart
+    if (/no colour tokens of its own/.test(it.noSuggest.why)) return { group: 'decide', who: 'you', need: 'No colours of its own: how should its contract say so?', size: 'S', noColour: true };
+    return { group: 'decide', who: 'you', need: 'Which of its colours is text, and on which surface?', size: 'S' };
+  }
+  if (!c.hasContract) return { group: 'contract', who: 'agent', need: 'A contract first, then its record', size: 'M' };
+  if (A11Y_JUDGEMENT[c.name]) return { group: 'decide', who: 'you', need: A11Y_JUDGEMENT[c.name], size: 'S' };
+  const interactive = /onClick|onKeyDown|<button\b|<a\b|<input\b|tabIndex/.test(src);
+  return { group: 'draft', who: 'agent', need: interactive ? 'Role and name, keys, focus ring, 44 target, ratios' : 'Role, text ratios, not a tab stop', size: 'S' };
+}
+
+/* Why the Accessibility count is short (rule "A score says why it moved"), measured from BELLA's git history, never typed:
+   the day the newest part still without a record was added, and how many parts added since then came with one.
+   dates: { Name: 'YYYY-MM-DD' }. null when a date is unknown or no part is newer, so nothing is claimed. */
+export function recordSince(components, dates) {
+  const without = components.filter((c) => !c.hasA11yNotes);
+  if (!without.length || without.some((c) => !dates[c.name])) return null;
+  const after = without.map((c) => dates[c.name]).sort().at(-1);
+  const parts = components.filter((c) => dates[c.name] > after).length;
+  return parts ? { after, parts } : null;
+}
+/* The day each part's .tsx first entered BELLA's history (git log is newest first, so the last one read is the first). */
+function partDates() {
+  const dates = {};
+  try {
+    const log = execFileSync('git', ['-C', BELLA, 'log', '--diff-filter=A', '--name-only', '--format=@%cs', '--', 'src/components'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    let day = null;
+    for (const line of log.split('\n')) {
+      if (line.startsWith('@')) day = line.slice(1);
+      else {
+        const m = /^src\/components\/([^/]+)\/\1\.tsx$/.exec(line);
+        if (m) dates[m[1]] = day;
+      }
+    }
+  } catch {}
+  return dates;
 }
 
 function noSuggester(gap, c) {
@@ -463,7 +524,7 @@ export function gapFix(gap, key) {
 }
 
 /* ---------- the report behind "Review the fix" ---------- */
-const GAP_TITLE = { story: 'Story', docs: 'Docs page', contract: 'Token contract', dsds: 'DSDS entry', contrast: 'Contrast pairs', a11y: 'A11y note' };
+const GAP_TITLE = { story: 'Story', docs: 'Docs page', contract: 'Token contract', dsds: 'DSDS entry', contrast: 'Contrast pairs', a11y: 'Accessibility record' };
 /** pairs: [[gap, Name], …] -> one item per pair, with evidence, the fix and who can make it. */
 export function gapReport(pairs) {
   const all = gapFixes();
@@ -552,6 +613,7 @@ export function gapFixes() {
   for (const [gap, byName] of Object.entries(out))
     for (const [name, it] of Object.entries(byName)) {
       it.can = canFor(gap, it);
+      if (gap === 'a11y' || gap === 'contrast') it.plan = planOf(gap, ctx.bella.components.find((c) => c.name === name), it);
       it.brief = [
         `${name} in BELLA: ${GAP_TITLE[gap] ?? gap}.`,
         `Missing: ${it.missing}`,
@@ -564,5 +626,5 @@ export function gapFixes() {
         'Leave every other component alone.',
       ].filter(Boolean).join('\n');
     }
-  return { at: new Date().toISOString(), bellaVersion: ctx.bella.source?.version, gaps: out, decisions: readDecisions() };
+  return { at: new Date().toISOString(), bellaVersion: ctx.bella.source?.version, gaps: out, recordSince: recordSince(ctx.bella.components, partDates()), decisions: readDecisions() };
 }
