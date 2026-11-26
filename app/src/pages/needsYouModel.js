@@ -228,3 +228,19 @@ export function emptyView({ waiting, marked }) {
   if (waiting > 0) return null;
   return marked > 0 ? { unsent: true, bar: true, cleared: false } : { unsent: false, bar: false, cleared: true };
 }
+
+/** An empty Needs you celebrates (CHIP rule, 26 Nov): one confetti burst when HER action leaves nothing waiting and
+ *  nothing marked-and-unsent, which is after Send all, not at the last answer while it is still a draft; never on load or
+ *  a refresh at none, never when the pile empties some other way, never under reduced motion; once per clearing, so a
+ *  new card answered and sent again cheers again. see({ waiting, marked }, { byHer, reduced }) -> fire the burst now. */
+export function cheersTracker() {
+  let prev = null; // null until the first look: a load at none has nothing to celebrate
+  return {
+    see({ waiting = 0, marked = 0 } = {}, { byHer = false, reduced = false } = {}) {
+      const left = waiting + marked;
+      const fire = prev != null && prev >= 1 && left === 0 && byHer && !reduced;
+      prev = left;
+      return fire;
+    },
+  };
+}

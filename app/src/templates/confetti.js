@@ -4,10 +4,11 @@
 // clicks and leaves nothing behind.
 const TOKENS = ['--color-border-utility-success', '--color-border-utility-info', '--color-border-utility-warning', '--color-border-focus'];
 
-export function confetti({ count = 80, ms = 1100 } = {}) {
+// tokens: which BELLA colour tokens the bits take (Needs you's cheers passes CHIP's brand blue, pink and accents)
+export function confetti({ count = 80, ms = 1100, tokens = TOKENS } = {}) {
   if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const css = getComputedStyle(document.documentElement);
-  const colours = TOKENS.map((t) => css.getPropertyValue(t).trim()).filter(Boolean);
+  const colours = tokens.map((t) => css.getPropertyValue(t).trim()).filter(Boolean);
   if (!colours.length) return;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
