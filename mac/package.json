@@ -8,7 +8,8 @@
   "scripts": {
     "icon": "node make-icon.mjs",
     "start": "electron .",
-    "build:unsigned": "npm run icon && electron-builder --mac --arm64 --publish never -c.mac.identity=null -c.mac.notarize=false",
+    "keep-blue": "swift set-blue-icon.swift gen/icon.icns",
+    "build:unsigned": "npm run icon && electron-builder --mac --arm64 --publish never -c.mac.identity=null -c.mac.notarize=false && npm run keep-blue -- dist/mac-arm64/CHIP.app",
     "build": "npm run icon && electron-builder --mac --arm64 --publish never"
   },
   "devDependencies": {
