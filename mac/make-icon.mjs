@@ -1,12 +1,12 @@
 // Builds gen/icon.icns (16 to 1024, @1x and @2x) from CHIP's app icon master,
-// the same picture the browser app and the Dock use (app/public/app-icon/icon-1024.png).
+// the same picture the browser app and the Dock use (app/public/app-icon-2/icon-1024.png).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = join(here, '..', 'app', 'public', 'app-icon', 'icon-1024.png');
+const src = join(here, '..', 'app', 'public', 'app-icon-2', 'icon-1024.png');
 const gen = join(here, 'gen');
 const set = join(gen, 'icon.iconset');
 rmSync(gen, { recursive: true, force: true });
