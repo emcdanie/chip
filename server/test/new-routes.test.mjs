@@ -125,3 +125,26 @@ test('a project with no folder never reads CHIP’s pull requests, and Undo take
   assert.equal((await go('DELETE', '/projects/test-project')).status, 200);
   assert.equal(projectList().some((p) => p.id === 'test-project'), false);
 });
+
+test('the tools check says what is missing and how to get it, from the maker’s own page, and never installs', async () => {
+  const { toolsCheck } = await import('../lib/tools.mjs');
+  const ran = [];
+  const run = async (cmd, args) => {
+    ran.push([cmd, ...args].join(' '));
+    if (cmd === 'gh' && args[0] === 'auth') return { ok: false, text: 'You are not logged into any GitHub hosts' };
+    if (cmd === 'ollama') return { ok: false, missing: true, text: '' };
+    return { ok: true, text: `${cmd} version 2.4.1` };
+  };
+  const list = await toolsCheck({ run, fetchUrl: async () => ({ ok: false }) });
+  const by = Object.fromEntries(list.map((t) => [t.id, t]));
+  assert.deepEqual(list.map((t) => t.id), ['node', 'git', 'gh', 'ollama', 'claude']);
+  assert.equal(by.git.state, 'ready');
+  assert.equal(by.gh.state, 'signed-out');
+  assert.match(by.gh.get, /gh auth login/);
+  assert.equal(by.ollama.state, 'missing');
+  assert.match(by.ollama.url, /^https:\/\/ollama\.com\//);
+  for (const t of list) assert.match(t.url, /^https:\/\//, `${t.name} links its maker's page`);
+  assert.equal(ran.some((c) => /install|brew|curl|npm i/.test(c)), false, 'only versions are asked for');
+  const r = await go('GET', '/setup/tools', null, 'http://evil.example');
+  assert.equal(r.status, 403, 'another website cannot read it');
+});
