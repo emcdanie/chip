@@ -221,3 +221,10 @@ export function optionButton(option, { pick = false, narrow = false, max = 26 } 
   if (!narrow) for (const w of words.slice(1)) if (`${short} ${w}`.length <= max) short = `${short} ${w}`; else break;
   return { label: `${letter} · ${short}${pick && !narrow ? ' · my pick' : ''}`, ariaLabel };
 }
+
+/** What an empty Needs you shows (26 Nov): with nothing waiting, answers marked here and not sent keep the Send all bar
+ *  in view and are not yet "done"; only with none marked is the pile cleared. null while cards still wait. */
+export function emptyView({ waiting, marked }) {
+  if (waiting > 0) return null;
+  return marked > 0 ? { unsent: true, bar: true, cleared: false } : { unsent: false, bar: false, cleared: true };
+}
