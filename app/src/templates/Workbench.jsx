@@ -31,7 +31,8 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  */
 // filters: a chip row for the strip (Needs you's sets). Beside Back and Next where the head has the room; on its own
 // wrapping line above the head below 1400 (25 Nov: in the head it pushed the page 350px sideways at 320)
-export function CardStrip({ title, items, currentId, onPick, label, action, filters }) {
+// empty: what the strip shows when its set has no cards (Needs you's cheers), in place of an empty row
+export function CardStrip({ title, items, currentId, onPick, label, action, filters, empty }) {
   const tight = useNarrow(1400);
   const row = useRef(null);
   const at = Math.max(0, items.findIndex((it) => it.id === currentId));
@@ -79,13 +80,15 @@ export function CardStrip({ title, items, currentId, onPick, label, action, filt
           </Flow> : undefined
         }
       />
-      <Flow as="ul" strip gap={16} ref={row} aria-label={label ?? `${title}, ${at + 1} of ${items.length} open. Left and right arrows move.`} onKeyDown={keys}>
-        {items.map((it) => (
-          <li key={it.id} aria-current={it.id === currentId ? 'true' : undefined}>
-            <TaskCard title={it.title} line={it.line} status={it.status} showTag statusTone={it.tone ?? 'neutral'} use="pick" selected={it.id === currentId} onOpen={() => onPick(it.id)} />
-          </li>
-        ))}
-      </Flow>
+      {!items.length && empty ? empty : (
+        <Flow as="ul" strip gap={16} ref={row} aria-label={label ?? `${title}, ${at + 1} of ${items.length} open. Left and right arrows move.`} onKeyDown={keys}>
+          {items.map((it) => (
+            <li key={it.id} aria-current={it.id === currentId ? 'true' : undefined}>
+              <TaskCard title={it.title} line={it.line} status={it.status} showTag statusTone={it.tone ?? 'neutral'} use="pick" selected={it.id === currentId} onOpen={() => onPick(it.id)} />
+            </li>
+          ))}
+        </Flow>
+      )}
     </Flow>
   );
 }

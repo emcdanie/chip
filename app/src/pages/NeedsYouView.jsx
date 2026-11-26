@@ -40,8 +40,12 @@ import Marker from '@bella/components/Marker/Marker';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import { CardStrip } from '../templates/Workbench.jsx';
 import { fixTitle } from './workModel.js';
-import { SETS, emptyView, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
+import { SETS, cheersTracker, emptyView, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
 import { markOf } from '../templates/marks.js';
+import { confetti } from '../templates/confetti.js';
+
+// the cheers burst in CHIP's own colours: brand blue, the pink accent and the other Chip accents, read from tokens
+const CHEERS = ['--color-background-brand', '--color-border-accent-1', '--color-background-accent-2', '--color-background-accent-3', '--color-background-accent-4'];
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // an option's short name on the segmented control: its letter ("A · Tools fixed" -> A), else its words
@@ -223,6 +227,19 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   // one count for the footer's steps, Send all and the leave guard (needsYouModel)
   const markedCount = markedCountOf(cards, st);
   const pile = pileProgress({ total: cards.length, waiting: queue.length, marked: markedCount });
+  // getting to zero is a win (26 Nov): when her Send all leaves nothing waiting and nothing unsent, one burst of CHIP's
+  // colours; never on load, never while answers are still drafts, never under reduced motion (needsYouModel)
+  const cheers = useRef(null);
+  if (!cheers.current) cheers.current = cheersTracker();
+  const byHer = useRef(0); // when she last answered or sent here: a pile emptied seconds later is her doing
+  useEffect(() => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (cheers.current.see({ waiting: queue.length, marked: markedCount }, { byHer: Date.now() - byHer.current < 3000, reduced })) confetti({ count: 120, ms: 1600, tokens: CHEERS });
+  }, [queue.length, markedCount]);
+  // the cheers mark is ready before Send all, so the empty state never shows a blank while it loads
+  useEffect(() => {
+    if (!queue.length && markedCount) new Image().src = markOf('🍻').markSrc;
+  }, [queue.length, markedCount]);
 
   // leaving with answers marked and not sent asks first (25 Nov: her Accept was marked and never sent): closing the tab
   // gets the browser's own question; going to another page in CHIP gets ours in the footer, with Send and Leave anyway
@@ -261,7 +278,8 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const reviewCards = cards.filter((c) => c.open?.kind === 'page');
   const chosen = reviewCards.filter((c) => picked.has(c.id) && pageOf(c));
   const allIn = reviewCards.length > 0 && reviewCards.every((c) => picked.has(c.id));
-  const bulkSet = (patch) =>
+  const bulkSet = (patch) => {
+    byHer.current = Date.now();
     setAnswers((a) => {
       const out = { ...a };
       chosen.forEach((c) => {
@@ -271,6 +289,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       });
       return out;
     });
+  };
   const [bulkNote, setBulkNote] = useState('');
   const bulk = chosen.length ? (
     <Card>
@@ -316,6 +335,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       const r = await fetch(answersUrl(to), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'batch', page: `Needs you · ${plural(n, 'answer')}`, url: '/needs-you', cards: cardsOut, markups }) });
       if (!r.ok) throw new Error('refused');
       const done = new Date();
+      byHer.current = Date.now();
       const srcs = new Set(list.map(([src]) => src));
       const lineOf = (src) => reviewCards.find((c) => pageOf(c)?.src === src)?.line ?? true;
       setSentAt((m) => ({ ...m, ...Object.fromEntries([...srcs].map((src) => [src, lineOf(src)])) }));
@@ -370,9 +390,9 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
         {asking}
         {empty.unsent ? <SendBar count={markedCount} onSend={() => send()} sending={sending} failed={msg?.failed} onBack={back} inFlow /> : bar}
         {empty.unsent ? (
-          <EmptyState size="page" {...markOf('✅')} title="Every card answered, not sent yet" line={`Send all sends your ${plural(markedCount, 'answer')} in one message. Nothing reaches the builders until then.`} />
+          <EmptyState key="unsent" size="page" {...markOf('✅')} title="Every card answered, not sent yet" line={`Send all sends your ${plural(markedCount, 'answer')} in one message. Nothing reaches the builders until then.`} />
         ) : (
-          <EmptyState size="page" {...markOf('✅')} title="Nothing needs you" line="Every review is answered." actions={<Button variant="secondary" onClick={back}>{`Back to the ${backLabel.toLowerCase()}`}</Button>} />
+          <EmptyState key="cheers" size="page" {...markOf('🍻')} title="All caught up. Cheers." line="You answered every card and sent it. New ones land here when a builder needs your look." actions={<Button variant="secondary" onClick={back}>{`Back to the ${backLabel.toLowerCase()}`}</Button>} />
         )}
         {doneStrip}
       </Flow>
@@ -383,6 +403,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const { A = {}, T = {}, N = {} } = state;
   // a review page's card answered: when every card on its page has an option or a thumb, the page leaves the queue
   const toggle = (map, key, v) => {
+    byHer.current = Date.now();
     const s0 = answers[page.src] ?? {};
     const nextMap = { ...s0[map], [key]: s0[map]?.[key] === v ? undefined : v };
     const s1 = { ...s0, [map]: nextMap };
@@ -392,6 +413,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     else if (nextMap[key] && page.cards.length > 1) setCardAt((m) => ({ ...m, [page.src]: Math.min(page.cards.length - 1, (m[page.src] ?? 0) + 1) }));
   };
   const answerFix = (answer) => {
+    byHer.current = Date.now();
     setFix({ answer });
     if (!isDone) advance(current.id);
   };
@@ -696,6 +718,12 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           </Flow>
         ),
         items: setItems[set],
+        // nothing left in Needs your answer: unsent answers first, else the cheers
+        empty: set !== 'waiting' ? null : markedCount ? (
+          <EmptyState size="lane" {...markOf('✅')} title="Every card answered, not sent yet" line="Send all sends your answers in one message." />
+        ) : (
+          <EmptyState size="lane" {...markOf('🍻')} title="All caught up. Cheers." line="You answered every card. Answered holds what you said." />
+        ),
       }}
       bar={bar}
       aside={markList}
