@@ -372,7 +372,7 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
     if (c.kind === 'session') return setOpen({ kind: 'session', card: c });
     if (c.kind === 'review' || o?.kind === 'page') return setReviewing(c.id);
     if (o?.kind === 'hash') return (window.location.hash = o.href);
-    if (o && ['run', 'review', 'push', 'terminal'].includes(o.kind)) return setOpen(o);
+    if (o && ['run', 'review', 'github', 'terminal'].includes(o.kind)) return setOpen(o);
     setOpen({ kind: 'card', card: c });
   };
   // a card she just started lands in view (24 Nov: she started a plan from Health and could not find it): #/work?card=<id>
@@ -397,7 +397,7 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
     onReview: (c) => (setOpen(null), setReviewing(c.id)),
     onSession: (c) => setOpen({ kind: 'session', card: c }),
     onTerminal: (t) => setOpen({ kind: 'terminal', ...t }),
-    onNotice: (n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` }),
+    onNotice: (n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}`, action: n.action, duration: n.duration }),
   };
   const move = useMove({ open });
   // over a lane: the blue space goes before the first card whose middle is below the pointer
@@ -630,20 +630,20 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
           ) : null}
           {move.notice ? (
             <Toasts>
-              <Toast tone={move.notice.tone} action={move.notice.action} onClose={() => move.setNotice(null)}>
+              <Toast key={move.notice.message} tone={move.notice.tone} action={move.notice.action} duration={move.notice.duration} onClose={() => move.setNotice(null)}>
                 {move.notice.message}
               </Toast>
             </Toasts>
           ) : null}
           {opened?.kind === 'card' ? <CardDrawer key={opened.card.id} card={opened.card} onClose={() => setOpen(null)} handlers={handlers} /> : null}
-          <WorkDrawer item={opened?.kind === 'card' ? null : opened} onClose={() => setOpen(null)} onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` })} onChanged={() => window.dispatchEvent(new Event('chip:changed'))} onAccepted={() => (setOpen(null), window.dispatchEvent(new Event('chip:changed')))} />
+          <WorkDrawer item={opened?.kind === 'card' ? null : opened} onOpen={(o) => setOpen(o)} onClose={() => setOpen(null)} onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}`, action: n.action, duration: n.duration })} onChanged={() => window.dispatchEvent(new Event('chip:changed'))} onAccepted={() => (setOpen(null), window.dispatchEvent(new Event('chip:changed')))} />
           {reviewing ? (
             <NeedsYouView
               cards={model.lanes.flatMap((l) => l.cards).filter((c) => c.needs || c.id === reviewing)}
               startId={reviewing}
               onBack={() => setReviewing(null)}
               onOpenOther={(c) => (setReviewing(null), open({ ...c, fromNeedsView: true }))}
-              onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` })}
+              onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}`, action: n.action, duration: n.duration })}
             />
           ) : deciding ? (
             // Needs you opens on the review view (25 Nov): the picture large, the answer in a footer that stays put, each
@@ -653,7 +653,7 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
               answered={all?.answered ?? []}
               onBack={() => setFilter(null)}
               onOpenOther={(c) => open({ ...c, fromNeedsView: true })}
-              onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` })}
+              onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}`, action: n.action, duration: n.duration })}
             />
           ) : projectName && stats.cards === 0 && !q ? (
             <EmptyState size="page" {...markOf('🔌')} title={`Nothing from ${projectName} is on the board`} line={`No card is tagged ${projectName}. Start a task for it from New, or connect a Claude Code session working in its folder, and its cards show here.`} />

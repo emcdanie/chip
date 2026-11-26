@@ -135,7 +135,7 @@ export function prCards(byProject, now = Date.now(), contains = gitContains) {
         continue;
       }
       const by = replacedBy(p, prs, (a, b) => contains(project.repo, a, b), tips[p.baseRefName] ?? null, [[main, tips[main] ?? null]]);
-      cards.push({ id: `pr-${project.id}-${p.number}`, lane: ci === 'checking' ? 'gate' : 'ready', project: project.short ?? project.name, projectId: project.id, number: p.number, replacedBy: by, area: by == null && project.repo ? prArea(project.repo, p) : null, title: p.title, branch: p.headRefName, url: p.url, draft: !!p.isDraft, updatedAt: p.updatedAt, ci });
+      cards.push({ id: `pr-${project.id}-${p.number}`, lane: ci === 'checking' ? 'gate' : 'ready', project: project.short ?? project.name, projectId: project.id, number: p.number, replacedBy: by, area: by == null && project.repo ? prArea(project.repo, p) : null, title: p.title, branch: p.headRefName, base: p.baseRefName, url: p.url, draft: !!p.isDraft, updatedAt: p.updatedAt, ci });
     }
   }
   return { cards, left };
@@ -260,9 +260,19 @@ export function prDetail(projectId, number) {
   return { project: p.short ?? p.name, number: d.number, title: d.title, why: firstLine.length > 220 ? `${firstLine.slice(0, firstLine.lastIndexOf(' ', 217))}…` : firstLine, picture: firstPicture(d.body), areas: plainFiles(d.files ?? []), files: (d.files ?? []).length, added: d.additions, removed: d.deletions, commits: (d.commits ?? []).length, into: d.baseRefName, url: d.url };
 }
 
-/** A project made or removed (New › Project, Undo): the next read starts again, so a removed project's cards go at once
- *  instead of staying up to a minute (onboarding 26 Nov: its card stayed after Undo). */
-export const dropLanesCache = () => (cache = null);
+/** Drops the kept read so the next one asks GitHub again: after a Push, Close or Update from CHIP (26 Nov: closed pull
+ *  requests stayed on the board until a restart), and after a project is made or removed (New › Project, Undo), so a
+ *  removed project's cards go at once instead of staying up to a minute. */
+export function dropLanesCache() {
+  cache = null;
+  fresh = null;
+}
+/** The pull requests a newer one (or the base branch) already holds, for one project: what a Close card may close. */
+export async function replacedPrs(project) {
+  dropLanesCache();
+  const d = await workLanes();
+  return (d?.prs ?? []).filter((p) => String(p.projectId).toLowerCase() === String(project).toLowerCase() && p.replacedBy != null).map((p) => ({ number: p.number, title: p.title, branch: p.branch, replacedBy: p.replacedBy }));
+}
 export async function workLanes() {
   if (!cache) return (fresh ??= readLanes().finally(() => (fresh = null)));
   if (Date.now() - cache.at > CACHE_MS && !fresh) fresh = readLanes().finally(() => (fresh = null));

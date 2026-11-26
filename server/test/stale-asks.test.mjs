@@ -184,5 +184,5 @@ test('a pull request card carries its title and project, never its number', asyn
   const card = m.lanes.flatMap((l) => l.cards).find((c) => c.id === 'pr-72');
   assert.equal(card.title, 'Rules and tokens: sync maintaining.md');
   assert.doesNotMatch(card.line, /#\d/);
-  assert.equal(card.open.href, 'https://github.com/o/r/pull/72', 'the number lives in the link');
+  assert.deepEqual(card.open.numbers, [72], 'the number lives in what it opens, inside CHIP');
 });
