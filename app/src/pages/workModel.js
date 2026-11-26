@@ -3,6 +3,7 @@
 // Notion lanes (22 Nov): Ideas, Next, Now, Shipped, Not doing.
 import { useEffect, useMemo, useState } from 'react';
 import useCached, { fetchCached } from '../templates/useCached.js';
+import { MAIN_LINE, intoMain } from './githubActions.js';
 
 const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -14,8 +15,9 @@ const branchIn = (t) => String(t).match(/\b(?:feat|fix|chip|chore|main|release)\
 
 /* What a card opens in the new shell's drawer (WorkDrawer): a check's fix to
    review, or a shell with its command typed; null when there is nothing to open. */
+// a GitHub card opens its View (26 Nov): what changes, why, the risk and the Undo
 const openOf = (n) =>
-  n.action?.type === 'review' && n.action.check ? { kind: 'review', check: n.action.check } : n.action?.type === 'push' ? { kind: 'push', repo: n.action.repo, title: n.title } : n.action?.type === 'terminal' ? { kind: 'terminal', repo: n.action.repo, command: n.action.command, title: n.title } : null;
+  n.action?.type === 'review' && n.action.check ? { kind: 'review', check: n.action.check } : n.action?.type === 'push' || n.action?.type === 'pull' ? { kind: 'github', act: n.action.type === 'push' ? 'push' : 'update', repo: n.action.repo, branch: n.action.branch, title: n.title } : n.action?.type === 'terminal' ? { kind: 'terminal', repo: n.action.repo, command: n.action.command, title: n.title } : null;
 
 /* A Needs-you item as a card: the check's own name, not the raw error. */
 function needCard(n) {
@@ -24,9 +26,10 @@ function needCard(n) {
   // The line is short meta in the subtext face: what kind and how risky.
   // The long detail is the same paragraph on every gate item, so it stays in
   // the review, never repeated on the board (19 Nov audit).
+  // a GitHub card's own click opens its View, so a link to it says View, never Push (Push is the button that pushes)
   // an agent can take a failed check (b21, rule A); pull, merge and push stay hers ("Push and merge: never moves up, always asks")
   const fixable = failed && (n.kind === 'Gate' || n.kind === 'Check') && n.action?.type === 'review';
-  return { id: n.id, title: name, branch: branchIn(`${n.title} ${n.what ?? ''}`), who: WHO_ACTS[n.kind] ?? 'maintainer', line: [n.kind, n.risk ? `${n.risk} risk` : null].filter(Boolean).join(' · ') || undefined, status: n.status, tone: failed ? 'danger' : 'attention', failed, at: n.at, action: n.action?.label, fixable, check: n.action?.check, open: openOf(n) };
+  return { id: n.id, title: name, branch: branchIn(`${n.title} ${n.what ?? ''}`), who: WHO_ACTS[n.kind] ?? 'maintainer', line: [n.kind, n.risk ? `${n.risk} risk` : null].filter(Boolean).join(' · ') || undefined, status: n.status, tone: failed ? 'danger' : 'attention', failed, at: n.at, action: n.action?.type === 'push' || n.action?.type === 'pull' ? 'View' : n.action?.label, fixable, check: n.action?.check, open: openOf(n) };
 }
 
 /* An agent run as a card, by where it is. */
@@ -260,12 +263,16 @@ function bRun(r, base) {
 
 const bNeed = (n) => ({ ...needCard(n), kind: 'need', line: ['CHIP check', needCard(n).line].filter(Boolean).join(' · '), needs: true, home: 'now', area: 'Tooling & gate', project: 'CHIP' });
 
+const prKey = (p) => String(p.projectId ?? p.project).toLowerCase();
+// a pull request into main says so on the card: main is merged on GitHub, so the card has no Accept
+const prLine = (p) => ['Pull request', p.project, p.lane === 'gate' ? 'CI running' : intoMain(p.base) ? 'CI passed' : 'CI passed, yours to merge', intoMain(p.base) ? MAIN_LINE : null, p.draft ? 'draft' : null].filter(Boolean).join(' · ');
 const bPr = (p) => ({
   id: p.id,
   kind: 'pr',
-  pr: { project: p.project, number: p.number },
+  pr: { project: p.project, number: p.number, id: prKey(p), base: p.base },
+  note: intoMain(p.base) ? MAIN_LINE : undefined,
   title: p.title,
-  line: ['Pull request', p.project, p.lane === 'gate' ? 'CI running' : 'CI passed, yours to merge', p.draft ? 'draft' : null].filter(Boolean).join(' · '),
+  line: prLine(p),
   status: p.lane === 'gate' ? 'CI running' : 'Yours to merge',
   tone: p.lane === 'gate' ? 'info' : 'attention',
   needs: p.lane !== 'gate',
@@ -273,7 +280,7 @@ const bPr = (p) => ({
   branch: p.branch,
   startedAt: Date.parse(p.updatedAt),
   who: p.lane === 'gate' ? 'gate' : 'maintainer',
-  open: { kind: 'link', href: p.url },
+  open: { kind: 'github', act: 'accept', project: prKey(p), numbers: [p.number], title: p.title },
   area: p.area ?? null, // read from the files it changes (server/lib/lanes.mjs prArea); Not set when unknown
   project: p.project,
 });
@@ -352,6 +359,7 @@ function prsOf(prs) {
       prs: list.map((p) => ({ number: p.number, title: p.title })),
       by: list[0].replacedBy,
       repo: String(list[0].projectId ?? project).toLowerCase(),
+      open: { kind: 'github', act: 'close', project: String(list[0].projectId ?? project).toLowerCase(), numbers: list.map((p) => p.number) },
       startedAt: Math.max(...list.map((p) => Date.parse(p.updatedAt) || 0)),
       who: 'maintainer',
       area: 'Tooling & gate',
@@ -481,6 +489,8 @@ function boardWhy(board, extra) {
   };
 }
 
+/** What the board reads again every 15 seconds (the server answers from its own short-lived copies). */
+export const LIVE_READS = ['/work/board', '/runs', '/needs', '/work/lanes'];
 /** Reads the board's data (kept between pages); it is read again every 15 seconds, so progress moves on its own. */
 export function useWork() {
   const { data, error, at, loading, reload, last } = useCached(['/needs', '/runs', '/gaps']);
@@ -496,7 +506,9 @@ export function useWork() {
     window.addEventListener('chip:board', moved);
     // the 15-second read goes through the shared cache, so the side menu's Needs you and every other view read the same
     // answer as the board (26 Nov: the menu said 21 while the review view said 2)
-    const tick = setInterval(() => document.hidden || (fetchCached('/work/board').catch(() => {}), fetchCached('/runs').catch(() => {})), 15e3);
+    // what needs her and the pull requests are read on the tick too (26 Nov: after a push and a close from elsewhere the
+    // "Save BELLA" and "old pull requests" cards stayed until a restart, because only the cards and runs were read again)
+    const tick = setInterval(() => document.hidden || LIVE_READS.forEach((u) => fetchCached(u).catch(() => {})), 15e3);
     return () => (window.removeEventListener('chip:changed', again), window.removeEventListener('chip:board', moved), clearInterval(tick));
   }, [reload, reloadExtra, reloadBoard, boardData]);
   const board = live ?? boardData?.[0] ?? null;
@@ -618,13 +630,23 @@ function decide(c) {
     return { ask: fixTitle(c.fixes), why: c.fixes.line, yes: { label: 'Accept', does: 'says it looks right; the builder hands it over', call: { fixAnswer: 'Accept' } }, no: { label: 'Change', does: 'sends your note on what to change to the builder', call: { fixAnswer: 'Change', note: true } }, picture: null };
   if (c.kind === 'pr-old') {
     const landed = typeof c.by !== 'number';
-    const cmd = c.prs.map((p) => `gh pr close ${p.number} --comment "${landed ? `Already in ${c.by}` : `Replaced by #${c.by}`}"`).join(' && ');
-    return { ask: `${c.title}: close ${c.prs.length === 1 ? 'it' : 'them'}?`, why: landed ? `Everything ${c.prs.length === 1 ? 'it' : 'they'} changed is already in ${c.project}'s ${c.by} on GitHub.` : `The newest ${c.project} pull request already holds everything ${c.prs.length === 1 ? 'it' : 'they'} changed.`, facts: c.prs.map((p) => p.title), yes: { label: 'Yes, close them', does: 'opens a terminal with the close commands typed; they run when you press Return', call: { terminal: { repo: c.repo, command: cmd, title: 'close the old pull requests' } } }, no: { label: 'No, keep them', does: 'puts this card in Next and leaves them open', call: { move: 'next' } }, picture: null };
+    const them = c.prs.length === 1 ? 'it' : 'them';
+    const gh = { project: c.repo, numbers: c.prs.map((p) => p.number) };
+    return { ask: `${c.title}: close ${them}?`, why: landed ? `Everything ${c.prs.length === 1 ? 'it' : 'they'} changed is already in ${c.project}'s ${c.by} on GitHub.` : `The newest ${c.project} pull request already holds everything ${c.prs.length === 1 ? 'it' : 'they'} changed.`, facts: c.prs.map((p) => p.title), yes: { label: 'Close', does: `closes ${them} on GitHub with a note; Undo opens ${them} again`, call: { github: { act: 'close', ...gh } } }, no: { label: 'View', does: 'shows what closing changes and how to undo it', call: { open: { kind: 'github', act: 'close', ...gh, title: c.title } } }, picture: null };
   }
-  if (c.kind === 'pr')
-    return { ask: `Merge “${c.title}”?`, why: c.status === 'Yours to merge' ? `Every check passed on this ${c.project} pull request.` : `Its checks are still running.`, yes: { label: 'Yes, merge it', does: 'opens a terminal with the merge typed; it runs when you press Return', call: { merge: c.pr } }, no: later('the pull request'), picture: { kind: 'pr', ...c.pr } };
-  if (c.kind === 'need' && c.open?.kind === 'push')
-    return { ask: c.title, why: 'These changes are only on this Mac; GitHub runs its checks once they are there.', yes: { label: 'See what would be saved', does: 'shows each change; you save it to GitHub yourself', call: { open: c.open } }, no: later(), picture: null };
+  if (c.kind === 'pr') {
+    const gh = { project: c.pr.id ?? String(c.pr.project).toLowerCase(), numbers: [c.pr.number] };
+    const view = { label: 'View', does: 'shows what changes, why, the risk and how to undo it', call: { open: { kind: 'github', act: 'accept', ...gh, title: c.title } } };
+    const picture = { kind: 'pr', ...c.pr };
+    // into main: View and Close only
+    if (intoMain(c.pr.base)) return { ask: c.title, why: `${MAIN_LINE}.`, note: MAIN_LINE, yes: view, no: { label: 'Close', does: 'closes it on GitHub without merging; Undo opens it again', call: { github: { act: 'close', ...gh } } }, picture };
+    if (c.status !== 'Yours to merge') return { ask: c.title, why: `Its checks are still running; Accept comes once they pass.`, yes: view, no: later('the pull request'), picture };
+    return { ask: `Accept “${c.title}”?`, why: `Every check passed on this ${c.project} pull request.`, yes: { label: 'Accept', does: 'scans it, then merges it on GitHub; Undo opens a pull request that takes it back', call: { github: { act: 'accept', ...gh } } }, no: view, picture };
+  }
+  if (c.kind === 'need' && c.open?.kind === 'github') {
+    const push = c.open.act === 'push';
+    return { ask: c.title, why: push ? 'These changes are only on this Mac; GitHub runs its checks once they are there.' : 'GitHub has changes this Mac has not got, so the checks ran on an older version.', yes: { label: push ? 'Push' : 'Update', does: push ? 'scans for private words and keys, then saves to GitHub on this branch only; Undo takes it back' : 'adds GitHub’s changes here, only when nothing on this Mac would be mixed or overwritten', call: { github: { act: c.open.act, repo: c.open.repo, branch: c.open.branch } } }, no: { label: 'View', does: 'shows what changes, why, the risk and how to undo it', call: { open: c.open } }, picture: null };
+  }
   if (c.kind === 'need')
     return { ask: c.title, why: c.line ?? 'One of CHIP’s checks needs you.', yes: { label: c.action ?? 'Open it', does: 'opens it here with what to do next', call: { open: c.open } }, no: later(), picture: null };
   if (c.kind === 'review')
@@ -667,6 +689,8 @@ export function needsYouSummary(model) {
 /* the lane's own colour, as BoardLane's count plate draws it: Ideas ochre, Next navy, Now blue, Shipped green, Not doing pink */
 export const LANE_TAG = { ideas: 'ochre', next: 'navy', now: 'info', shipped: 'success', 'not-doing': 'pink' };
 export function tableStatus(c) {
+  // a pull request into main: the table says where it is merged
+  if (c.kind === 'pr' && c.note) return c.note;
   const p = c.progress;
   if (p?.state === 'working' && p.total) return `Running · step ${Math.min(p.total, p.done + 1)} of ${p.total}`;
   if (c.tone === 'danger' || p?.state === 'error') return 'Did not land';

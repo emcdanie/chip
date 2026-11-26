@@ -59,6 +59,7 @@ import A11yStage, { controlOf, onStoryDrawn, storyPart, touchOf } from './A11yVi
 import QualityPanel, { accessCount, accessShort, soft, AccessMini, QualityCentre, useQuality, visiblePins } from './QualityPanel.jsx';
 import FigmaSetup, { useFigma } from '../templates/FigmaSetup.jsx';
 import { day, usePartDetail, useStudio, studioChecks, studioFixes, studioDocs, studioProps } from './componentsModel.js';
+import { defaultTarget, FIGMA_RULES } from './driftPlan.js';
 import { markOf } from '../templates/marks.js';
 import Loading from '../templates/Loading.jsx';
 import { partHash, tabFromHash } from '../templates/routes.js';
@@ -1452,8 +1453,9 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   const fixes = part ? studioFixes({ part, rows, findings: (detail?.anatomy ?? []).filter((x) => x.status === 'finding') }) : [];
   const fixKey = fixes.map((f) => f.id).join('|');
   useEffect(() => setChosen(fixes.map((f) => f.id)), [fixKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  // the default target is where the fix applies: a Figma-parity fix touches both, anything else is code only
-  useEffect(() => setTarget(fixes.some((f) => f.id.startsWith('parity-')) ? 'both' : 'code'), [fixKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the default target is where the fix applies: a Figma-parity fix is Figma's (the code is the decided design), other
+  // fixes are code, a mix is both
+  useEffect(() => setTarget(defaultTarget(fixes)), [fixKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const docs = part ? studioDocs(part, detail) : null;
   const props = studioProps(studio.spec, { variant, label });
   const names = useMemo(() => parts.map((p) => p.name), [parts]);
@@ -1496,7 +1498,9 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
     const picked2 = fixes.filter((f) => ids.includes(f.id));
     const where = { code: 'the code', figma: 'Figma', both: 'Figma and the code' }[target];
     const steps = picked2.map((f) => ({ id: f.id, title: `${f.verb} ${f.key}`, line: f.line }));
-    const brief = [`Fix BELLA's ${part.name} in ${where}. Steps:`, ...picked2.map((f, i) => `${i + 1}. ${f.verb} ${f.key}: ${f.line}`), 'Change only what each step names. Ask before changing a token.'].join('\n');
+    // a parity step carries Drift's direction whatever the target: it never changes code to match old Figma
+    const rules = picked2.some((f) => f.id.startsWith('parity-')) ? FIGMA_RULES : [];
+    const brief = [`Fix BELLA's ${part.name} in ${where}. Steps:`, ...picked2.map((f, i) => `${i + 1}. ${f.verb} ${f.key}: ${f.line}`), ...rules, 'Change only what each step names. Ask before changing a token.'].join('\n');
     planRun({ title: `Fix ${part.name}`, from: 'Components', brief, steps, subtitle: `Plan ready · to ${where}, from CHIP’s checks`, summary: `${part.name} · ${picked2.length} ${picked2.length === 1 ? 'fix' : 'fixes'}` }).catch((e) => !e.shown && setSaid({ tone: 'danger', text: `Not sent: ${e.message}.` }));
   };
   const parity = rows.find((r) => r.id === 'parity');

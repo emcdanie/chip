@@ -39,7 +39,8 @@ import useNarrow from '../templates/useNarrow.js';
 import Marker from '@bella/components/Marker/Marker';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import { CardStrip } from '../templates/Workbench.jsx';
-import { fixTitle } from './workModel.js';
+import { decisionOf, fixTitle } from './workModel.js';
+import { githubAndTell } from './githubActions.js';
 import { SETS, cheersTracker, emptyView, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
 import { markOf } from '../templates/marks.js';
 import { confetti } from '../templates/confetti.js';
@@ -213,6 +214,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const shots = shownCard?.shots ?? [];
   const shot = shots[Math.min(shotAt[shownCard?.id] ?? 0, shots.length - 1)];
   const area = current?.kind === 'fixes' ? current.fixes : null;
+  const [ghBusy, setGhBusy] = useState(false); // a GitHub card's Push / Accept / Update / Close while it runs
   const fix = (area && fixes[current.id]) || {};
   const setFix = (patch) => setFixes((f) => ({ ...f, [current.id]: { ...(f[current.id] ?? {}), ...(typeof patch === 'function' ? patch(f[current.id] ?? {}) : patch) } }));
   const pins = area ? fix.pins ?? [] : state.pins ?? [];
@@ -418,6 +420,10 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     if (!isDone) advance(current.id);
   };
 
+  const gh = current && !isReview && !area ? (() => {
+    const d = decisionOf(current);
+    return d.yes?.call?.github || d.no?.call?.github ? d : null;
+  })() : null;
   // what is on the stage: the picture, the page itself when its pictures are drawn by a script, or the card's summary
   const picture = area ? (
     fixView.picture
@@ -425,8 +431,18 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     <Card>
       <Flow gap={16}>
         <TextStack overline={current.status} title={current.title} titleAs="h3" subtitle={current.line} />
-        <Flow direction="row" justify="end">
-          <Button variant="primary" onClick={() => onOpenOther(current)}>Open it</Button>
+        <Flow direction="row" justify="end" gap={8}>
+          {/* a GitHub card says what it does on its buttons (26 Nov): View, then Push / Accept / Update / Close; into
+              main it is Close, then View, and never Accept */}
+          {gh ? (
+            [gh.no, gh.yes].map((a) => (
+              <Button key={a.label} variant={a === gh.yes ? 'primary' : 'secondary'} disabled={!!a.call.github && ghBusy} onClick={a.call.github ? async () => (setGhBusy(true), await githubAndTell(a.call.github, { onNotice: (n) => onNotice?.(n), onOpen: (o) => onOpenOther({ ...current, open: o }) }), setGhBusy(false)) : () => onOpenOther({ ...current, open: a.call.open })}>
+                {a.call.github && ghBusy ? 'Working…' : a.label}
+              </Button>
+            ))
+          ) : (
+            <Button variant="primary" onClick={() => onOpenOther(current)}>Open it</Button>
+          )}
         </Flow>
       </Flow>
     </Card>

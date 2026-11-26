@@ -1,9 +1,8 @@
 // BELLA work from Atlas (Atlas v4, 2026-10-03): one component's
 // Documentation (guidance md, contract, agent rules, related), its History
 // from BELLA's git log, and the review flow: propose a change on a local
-// branch (the pre-commit gate runs on it), then, on an explicit confirm,
-// push ONLY that docs/<component>-<slug> branch and open a DRAFT pull
-// request. CHIP never merges and never pushes anything else.
+// docs/<component>-<slug> branch (the pre-commit gate runs on it). Nothing
+// here pushes or merges: a push goes through github-actions.mjs, which scans.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +11,7 @@ import { ROOT, plainEnv } from './config.mjs';
 import { bellaDir } from '../../scripts/lib/bella-dir.mjs';
 
 export const BELLA = bellaDir();
-// proposals branch from this and open their draft PR against it (Elleta, 2026-10-03)
+// proposals branch from this (Elleta, 2026-10-03)
 const PROPOSAL_BASE = process.env.BELLA_PROPOSAL_BASE || 'feat/chip-components';
 const BRANCH = /^docs\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const git = (args, opts = {}) => execFileSync('git', ['-C', opts.cwd ?? BELLA, '--no-optional-locks', ...args], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'], ...opts.exec });
@@ -250,47 +249,6 @@ export function discard(branch) {
   checkBranch(branch);
   git(['branch', '-D', branch]);
   return { discarded: branch };
-}
-
-/**
- * POST /bella-doc/pr. Without confirm (or with dryRun) it only returns the
- * preview: the exact files, title, body and the two commands it would run.
- * With confirm and no dryRun it pushes ONLY that branch and opens a DRAFT PR.
- */
-export async function pullRequest({ branch, confirm, dryRun }) {
-  checkBranch(branch);
-  const base = [...jobs.values()].find((j) => j.branch === branch)?.base ?? PROPOSAL_BASE;
-  const remoteBase = base; // never main: the PR goes against the branch the proposal came from
-  const files = git(['diff', '--name-only', `${base}...${branch}`]).trim().split('\n').filter(Boolean);
-  const title = git(['log', '-1', '--format=%s', branch]).trim();
-  const body = `${git(['log', '-1', '--format=%b', branch]).trim()}\n\nFiles: ${files.join(', ')}.\nThe BELLA gate ran green in the pre-commit hook on this branch. Draft: review before merging; CHIP does not merge.`;
-  const commands = [
-    ['git', '-C', BELLA, 'push', 'origin', `refs/heads/${branch}:refs/heads/${branch}`],
-    ['gh', 'pr', 'create', '--draft', '--base', remoteBase, '--head', branch, '--title', title, '--body', body],
-  ];
-  // the PR must carry this one commit only: count what the branch has that the remote base lacks
-  const baseSha = git(['ls-remote', '--heads', 'origin', remoteBase]).trim().split(/\s/)[0];
-  let carries = null;
-  try {
-    carries = baseSha ? Number(git(['rev-list', '--count', `${baseSha}..${branch}`]).trim()) : null;
-  } catch {
-    carries = null; // the remote base is not in this clone yet
-  }
-  const blocked =
-    carries === 1
-      ? null
-      : !baseSha
-        ? `${remoteBase} is not on BELLA's remote, so there is nothing to open a pull request against. Pushing it is your call, outside CHIP.`
-        : carries == null
-        ? `Can't tell what the pull request would carry: ${remoteBase} on the remote is not in this clone. Fetch BELLA first.`
-        : `A pull request against ${remoteBase} would carry ${carries} commits, not just this one: your local ${base} is ${carries - 1} commit${carries - 1 === 1 ? '' : 's'} ahead of the remote. Pushing ${base} is your call, outside CHIP.`;
-  const preview = { branch, base: remoteBase, files, title, body, carries, blocked, commands: commands.map((c) => c.join(' ')) };
-  if (!confirm || dryRun || blocked) return { dryRun: true, ...preview };
-  const push = await run(commands[0][0], commands[0].slice(1), BELLA);
-  if (push.code !== 0) return { ...preview, error: `git push failed: ${push.out.slice(-800)}` };
-  const pr = await run(commands[1][0], commands[1].slice(1), BELLA);
-  if (pr.code !== 0) return { ...preview, error: `gh pr create failed: ${pr.out.slice(-800)}` };
-  return { ...preview, url: pr.out.trim().split('\n').pop() };
 }
 
 /* ---------- history ---------- */

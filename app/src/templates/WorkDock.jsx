@@ -766,7 +766,7 @@ export default function WorkDock({ needs: shared }) {
           title="Needs you"
           rows={
             <Flow as="ul" gap={4} aria-label="Needs you">
-              {needs.map((c) => dotRow(c.id, c.tone === 'strong' ? 'neutral' : c.tone, c.title, c.status ?? null, c.open ? go(() => setItem(c.open)) : undefined, { word: c.status ?? 'needs you' }))}
+              {needs.map((c) => dotRow(c.id, c.tone === 'strong' ? 'neutral' : c.tone, c.title, c.note ?? c.status ?? null, c.open ? go(() => setItem(c.open)) : undefined, { word: c.status ?? 'needs you' }))}
             </Flow>
           }
         />
@@ -811,7 +811,7 @@ export default function WorkDock({ needs: shared }) {
 
   const toast = notice ? (
     <Toasts>
-      <Toast tone={notice.tone} onClose={() => setNotice(null)} action={notice.undo ? { label: 'Undo', onClick: () => (notice.undo(), setNotice(null)) } : undefined}>
+      <Toast key={notice.text ?? notice.message} tone={notice.tone} duration={notice.duration} onClose={() => setNotice(null)} action={notice.undo ? { label: 'Undo', onClick: () => (notice.undo(), setNotice(null)) } : notice.action ? { label: notice.action.label, onClick: () => (setNotice(null), notice.action.onClick()) } : undefined}>
         {notice.text ?? `${notice.title}. ${notice.message}`}
       </Toast>
     </Toasts>
@@ -839,7 +839,7 @@ export default function WorkDock({ needs: shared }) {
         {toast}
       </Drawer>
       {bellDrawer}
-      <WorkDrawer item={item} onFloat={setFloating} onClose={() => (setItem(null), setFloating(false))} onNotice={(n) => setNotice(n)} onChanged={reload} />
+      <WorkDrawer item={item} onOpen={setItem} onFloat={setFloating} onClose={() => (setItem(null), setFloating(false))} onNotice={(n) => setNotice(n)} onChanged={reload} />
       {open ? null : toast}
     </>
   );

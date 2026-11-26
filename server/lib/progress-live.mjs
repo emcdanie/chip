@@ -146,7 +146,9 @@ export async function check(src, ctx) {
   }
   if (src.driftZero) {
     try {
-      return readDrift(ctx.bellaDir).differing === 0 ? { state: 'done', repo: 'BELLA', sha: null, at: new Date().toISOString(), date: day(new Date()) } : { state: 'open' };
+      const d = readDrift(ctx.bellaDir);
+      // zero drift means every part was compared and none differs: a part never read from Figma is unknown, not matching
+      return d.differing === 0 && d.unread === 0 ? { state: 'done', repo: 'BELLA', sha: null, at: new Date().toISOString(), date: day(new Date()) } : { state: 'open' };
     } catch {
       return { state: 'unmeasured', why: "BELLA's specs could not be read" };
     }

@@ -28,10 +28,11 @@ import { BASE as checksBase, gateLog, listChecks, readResult, refreshIfStale, ru
 import { accept, fixableChecks, keep, readActions, reviewCard, reviewImage, undo, waitingChecks } from './lib/review.mjs';
 import { closedLoops, plannedFixes, recurring } from './lib/not-again.mjs';
 import { fixesRoutes, readFixes } from './lib/fixes.mjs';
-import { needsYou, pushPreview } from './lib/needs.mjs';
+import { needsYou, refStamp, reposOf } from './lib/needs.mjs';
+import { githubRoutes } from './lib/github-actions.mjs';
 import { dropBoardCache, warmBoard, workBoardLive } from './lib/progress-live.mjs';
 import { reviewsWaiting } from './lib/review-fixes.mjs';
-import { dropLanesCache, prDetail, saveBoard, saveIdea, sessionTasks, workLanes } from './lib/lanes.mjs';
+import { dropLanesCache, prDetail, replacedPrs, saveBoard, saveIdea, sessionTasks, workLanes } from './lib/lanes.mjs';
 import { claudeReady, gateReady, getRun, keepRun, listRuns, runClock, startRun, stopRun, undoRun, closeRun, runPlan } from './lib/runs.mjs';
 import { declaredPairs, decideGap, gapFixes, gapReport } from './lib/gaps.mjs';
 import { historyRecord, historyPicture, readyHistory, searchHistory } from './lib/history.mjs';
@@ -302,15 +303,6 @@ app.post('/bella-doc-discard', (req, res) => {
   if (!sameApp(req, res)) return;
   try {
     res.json(bellaWork.discard(String(req.body?.branch ?? '')));
-  } catch (e) {
-    fail(res, e);
-  }
-});
-// without { confirm: true } this is a dry run: the preview and the exact commands, nothing runs
-app.post('/bella-doc-pr', async (req, res) => {
-  if (!sameApp(req, res)) return;
-  try {
-    res.json(await bellaWork.pullRequest({ branch: String(req.body?.branch ?? ''), confirm: req.body?.confirm === true, dryRun: req.body?.dryRun !== false }));
   } catch (e) {
     fail(res, e);
   }
@@ -692,14 +684,6 @@ app.post('/work/ideas', (req, res) => {
     errorOut(res, e);
   }
 });
-// what a push would send, read only; CHIP never pushes and never types a push
-app.get('/push/:repo', (req, res) => {
-  try {
-    res.json(pushPreview(String(req.params.repo)));
-  } catch (e) {
-    errorOut(res, e, 404);
-  }
-});
 app.get('/runs', (_req, res) => res.json({ runs: listRuns(), base: checksBase, clock: runClock() }));
 app.get('/runs/ready', (_req, res) => res.json(claudeReady()));
 // what a run does, step by step, for every plan a page shows (Talk)
@@ -770,7 +754,14 @@ function keptRead(key, fn, { fresh = false } = {}) {
   }
   return Promise.resolve(k.value);
 }
-const READS = { needs: () => needsYou(), projects: async () => ({ projects: await projectsSummary() }), map: () => systemMap() };
+const READS = { needs: () => ((needsStamp = refStamp()), needsYou()), projects: async () => ({ projects: await projectsSummary() }), map: () => systemMap() };
+// the kept Needs you is out of date the moment a ref moves (a push or an update, from CHIP or not): read it again at once,
+// so a "Save to GitHub" card never shows after its changes are there, not even on the first load after
+let needsStamp = null;
+function needsRead(opts) {
+  if (needsStamp !== null && refStamp() !== needsStamp) kept.delete('needs');
+  return keptRead('needs', READS.needs, opts);
+}
 const isFresh = (req) => req.query.fresh === '1';
 // what the Work panel's Ask BELLA may read (server/lib/chipdata.mjs): the same reads the pages use, never a write
 setChipDataDeps({
@@ -778,7 +769,7 @@ setChipDataDeps({
   gaps: readGaps,
   checks: () => listChecks({ waiting: waitingChecks() }),
   audits: readAudits,
-  needs: () => Promise.race([keptRead('needs', READS.needs), new Promise((r) => setTimeout(() => r(null), 8000))]),
+  needs: () => Promise.race([needsRead(), new Promise((r) => setTimeout(() => r(null), 8000))]),
   // the work (23 Nov): CHIP's runs, and the Work board as the board itself draws it (the same model, so the counts match)
   runs: () => listRuns(),
   workBoard: () => boardNow(),
@@ -786,7 +777,7 @@ setChipDataDeps({
 // the Work board as the app draws it, built from the same reads (Ask, and the Needs you count in GET /needs/reviews)
 async function boardNow() {
   const { boardModel } = await import('../app/src/pages/workModel.js');
-  const [needs, lanes, board] = await Promise.all([Promise.race([keptRead('needs', READS.needs), new Promise((r) => setTimeout(() => r(null), 8000))]), workLanes().catch(() => null), workBoardLive()]);
+  const [needs, lanes, board] = await Promise.all([Promise.race([needsRead(), new Promise((r) => setTimeout(() => r(null), 8000))]), workLanes().catch(() => null), workBoardLive()]);
   let gaps = null;
   try {
     gaps = gapFixes()?.gaps ?? null;
@@ -795,7 +786,7 @@ async function boardNow() {
 }
 app.get('/needs', async (req, res) => {
   try {
-    res.json(await keptRead('needs', READS.needs, { fresh: isFresh(req) }));
+    res.json(await needsRead({ fresh: isFresh(req) }));
   } catch (e) {
     errorOut(res, e, 500);
   }
@@ -953,6 +944,10 @@ const projectsChanged = () => {
   sessionsMemo = null;
   return keptRead('projects', READS.projects, { fresh: true }).catch(() => {});
 };
+// Push, Accept, Update, Close and their Undo from a GitHub card (26 Nov); after each one the kept reads are dropped, so the
+// card goes at once instead of after a restart
+const projectOf = (id) => projectList().find((p) => p.id.toLowerCase() === String(id).toLowerCase());
+app.use(githubRoutes({ origins: APP_ORIGINS, repos: reposOf, listed: replacedPrs, dirOf: (id) => projectOf(id)?.repo ?? null, nameOf: (id) => projectOf(id)?.short ?? id, changed: () => (kept.delete('needs'), dropLanesCache(), dropBoardCache()) }));
 app.use(newRoutes({ origins: APP_ORIGINS, ids: () => projectList().map((p) => p.id), changed: projectsChanged }));
 app.get('/projects/:id', async (req, res) => {
   try {

@@ -7,7 +7,7 @@ import express from 'express';
 import { join } from 'node:path';
 
 process.env.BELLA_DIR ??= join(process.env.HOME, 'DEV', 'bella-parts');
-const { decisionOf, noQuotes, boardModel } = await import('../../app/src/pages/workModel.js');
+const { decisionOf, noQuotes, boardModel, tableStatus } = await import('../../app/src/pages/workModel.js');
 const { closeRun, _putRun, getRun } = await import('../lib/runs.mjs');
 const { plainFiles, firstPicture, replacedBy } = await import('../lib/lanes.mjs');
 const { appOrigins, onlyChip } = await import('../lib/origin.mjs');
@@ -27,17 +27,48 @@ test('a stopped run asks to run again (its plan first) or close it; never Accept
   assert.match(d.why, /gate refused/);
 });
 
-test('a pull request is decided inside CHIP: its changes are read here and the merge is typed, never a link out', async () => {
-  const d = decisionOf({ id: 'pr-chip-3', kind: 'pr', title: 'Playground', project: 'CHIP', status: 'Yours to merge', pr: { project: 'CHIP', number: 3 }, open: { kind: 'link', href: 'https://github.com/x/y/pull/3' } });
-  assert.deepEqual(d.picture, { kind: 'pr', project: 'CHIP', number: 3 });
-  assert.deepEqual(d.yes.call.merge, { project: 'CHIP', number: 3 });
-  assert.doesNotMatch(JSON.stringify(d), /github\.com/);
+test('a pull request is decided inside CHIP: Accept and View, no shell, never a link out; Accept only once checks pass', async () => {
+  const card = { id: 'pr-chip-3', kind: 'pr', title: 'Playground', project: 'CHIP', status: 'Yours to merge', pr: { project: 'CHIP', id: 'chip', number: 3, base: 'chip/next' } };
+  const d = decisionOf(card);
+  assert.deepEqual(d.picture, { kind: 'pr', project: 'CHIP', id: 'chip', number: 3, base: 'chip/next' });
+  assert.equal(d.yes.label, 'Accept');
+  assert.deepEqual(d.yes.call.github, { act: 'accept', project: 'chip', numbers: [3] });
+  assert.equal(d.no.label, 'View');
+  assert.equal(d.no.call.open.act, 'accept');
+  assert.doesNotMatch(JSON.stringify(d), /github\.com|terminal|gh pr/);
+  const running = decisionOf({ ...card, status: 'CI running' });
+  assert.equal(running.yes.label, 'View', 'no Accept while the checks run');
 });
 
-test('the push ask opens what would be saved; the push itself stays hers', async () => {
-  const d = decisionOf({ id: 'ahead-bella', kind: 'need', title: 'Save BELLA to GitHub? 4 changes not there yet', open: { kind: 'push', repo: 'bella' } });
-  assert.equal(d.yes.call.open.kind, 'push');
-  assert.equal(d.no.call.move, 'next', 'No says what it does: Not now puts it in Next');
+test('a pull request into main offers View and Close only, and says main is merged on GitHub, on the card and in every list', async () => {
+  const lanePr = (number, base, lane = 'ready') => ({ id: `pr-chip-${number}`, lane, project: 'CHIP', projectId: 'chip', number, base, replacedBy: null, area: null, title: `Change ${number}`, branch: `chip/c${number}`, updatedAt: '2026-11-26T10:00:00Z' });
+  const model = boardModel({ lanes: { prs: [lanePr(1, 'main'), lanePr(2, 'master'), lanePr(3, undefined), lanePr(4, 'main', 'gate'), lanePr(5, 'chip/next')], reached: true }, board: null });
+  const cards = Object.fromEntries(model.lanes.flatMap((l) => l.cards).filter((c) => c.kind === 'pr').map((c) => [c.pr.number, c]));
+  for (const n of [1, 2, 3, 4]) {
+    const c = cards[n];
+    const d = decisionOf(c);
+    assert.deepEqual([d.yes.label, d.no.label], ['View', 'Close'], `#${n}`);
+    assert.equal(d.yes.call.open.kind, 'github');
+    assert.deepEqual(d.no.call.github, { act: 'close', project: 'chip', numbers: [n] });
+    assert.doesNotMatch(JSON.stringify(d), /"act":"accept","project":"chip","numbers":\[\d\]\}\}|Accept/, `#${n} has no Accept`);
+    assert.equal(d.why, 'Main is merged on GitHub.');
+    assert.match(c.line, /Main is merged on GitHub/, 'the card says it');
+    assert.doesNotMatch(c.line, /yours to merge/);
+    assert.equal(tableStatus(c), 'Main is merged on GitHub', 'the table says it');
+  }
+  assert.equal(decisionOf(cards[5]).yes.label, 'Accept', 'any other target keeps Accept');
+  assert.doesNotMatch(cards[5].line, /Main is merged/);
+  assert.equal(cards[5].note, undefined);
+});
+
+test('the push ask says Push and View: Push runs from its own click, View opens what it does first', async () => {
+  const d = decisionOf({ id: 'ahead-bella', kind: 'need', title: 'Save BELLA to GitHub? 4 changes not there yet', open: { kind: 'github', act: 'push', repo: 'bella', branch: 'chip/parts-dev' } });
+  assert.equal(d.yes.label, 'Push');
+  assert.deepEqual(d.yes.call.github, { act: 'push', repo: 'bella', branch: 'chip/parts-dev' });
+  assert.equal(d.no.label, 'View');
+  assert.equal(d.no.call.open.act, 'push');
+  const u = decisionOf({ id: 'behind-bella', kind: 'need', title: 'Get BELLA’s latest?', open: { kind: 'github', act: 'update', repo: 'bella', branch: 'chip/parts-dev' } });
+  assert.equal(u.yes.label, 'Update');
 });
 
 test('a review page opens its pictures; a session opens its steps', async () => {
@@ -150,7 +181,12 @@ test('replaced pull requests are one card asking to close them; the open one kee
   assert.equal(now.filter((c) => c.kind === 'pr').length, 1);
   const d = decisionOf(old);
   assert.match(d.ask, /3 old CHIP pull requests are replaced by the new one: close them\?/);
-  assert.equal(d.yes.call.terminal.command, 'gh pr close 1 --comment "Replaced by #4" && gh pr close 2 --comment "Replaced by #4" && gh pr close 3 --comment "Replaced by #4"');
+  // the buttons say what they do (26 Nov): Close runs from CHIP for exactly these numbers; View opens what closing changes
+  assert.equal(d.yes.label, 'Close');
+  assert.deepEqual(d.yes.call.github, { act: 'close', project: 'chip', numbers: [1, 2, 3] });
+  assert.equal(d.no.label, 'View');
+  assert.equal(d.no.call.open.kind, 'github');
+  assert.doesNotMatch(JSON.stringify(d), /terminal|gh pr/);
 });
 
 test('Now is what is moving: an idle session waits in Next saying its next step, a done one is Shipped, a new one says Starting', async () => {
@@ -183,5 +219,5 @@ test('old pull requests already in their base are one card saying so', async () 
   const old = boardModel({ lanes: { prs: [pr(1), pr(3)], reached: true }, board: null }).lanes.find((l) => l.id === 'now').cards.find((c) => c.kind === 'pr-old');
   const d = decisionOf(old);
   assert.match(d.ask, /2 old CHIP pull requests have already landed: close them\?/);
-  assert.match(d.yes.call.terminal.command, /gh pr close 1 --comment "Already in main"/);
+  assert.deepEqual(d.yes.call.github.numbers, [1, 3]);
 });

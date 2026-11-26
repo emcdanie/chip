@@ -23,6 +23,7 @@ import { decisionOf, fixTitle, noQuotes, saveMove } from './workModel.js';
 import { answersUrl } from './needsYouModel.js';
 import Marker from '@bella/components/Marker/Marker';
 import Keyed from '../templates/Keyed.jsx';
+import { githubAndTell } from './githubActions.js';
 
 /* when a picture was made or she answered: "24 Nov 14:12" */
 const stamp = (t) => {
@@ -65,7 +66,8 @@ function useDecisionView(card) {
       : d.picture?.kind === 'run' && change?.files?.length
         ? [partsOf(change.files).length ? `Parts it touches: ${partsOf(change.files).join(', ')}` : `${plural(change.files.length, 'file')} changed`, change.summary ? short(noQuotes(change.summary.split('\n')[0])) : null].filter(Boolean)
         : d.facts ?? [];
-  const why = d.picture?.kind === 'pr' && change?.why ? noQuotes(change.why) || d.why : d.why;
+  // into main, the one line about where it is merged is the answer: the pull request's own first line never replaces it
+  const why = d.picture?.kind === 'pr' && !d.note && change?.why ? noQuotes(change.why) || d.why : d.why;
   const src = d.picture?.kind === 'img' ? d.picture.src : change?.picture;
   const media = src ? <img src={src} alt={`What ${card.title} changes`} loading="lazy" /> : null;
   // what each answer does, written out before she presses it
@@ -297,7 +299,14 @@ export function useDecide({ onOpen, onReview, onSession, onTerminal, onNotice, o
     if (call.review) return onReview(card);
     if (call.session) return onSession(card);
     if (call.terminal) return onTerminal(call.terminal);
-    if (call.merge) return onTerminal({ repo: String(call.merge.project).toLowerCase(), command: `gh pr merge ${call.merge.number} --merge`, title: `merge ${card.title}` });
+    // Push, Accept, Update or Close, from its own button (26 Nov): the server checks and scans first; Undo opens its View
+    if (call.github) {
+      setBusy({ id: card.id, which: label === decisionOf(card).no?.label ? 'no' : 'yes' });
+      const r = await githubAndTell(call.github, { onNotice, onOpen: (o) => onOpen(card, o) });
+      setBusy(null);
+      if (r.ok) onDone?.();
+      return undefined;
+    }
     if (call.again || call.start) {
       try {
         const run = await planRun({ brief: call.again ? card.runBrief : card.brief, title: card.title, from: 'Work', subtitle: call.again ? 'Run again · the same brief, on a new branch' : 'Start it · edit the brief first if you like' });

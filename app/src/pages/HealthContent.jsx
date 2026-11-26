@@ -22,6 +22,7 @@ import TextStack from '@bella/components/TextStack/TextStack';
 import ListRow, { ListRowGroup } from '@bella/components/ListRow/ListRow';
 import { glide } from '../templates/glide.js';
 import { planRun } from '../templates/RunPlan.jsx';
+import { driftBatch, driftLine, driftPlan } from './driftPlan.js';
 import { markLead, measuredMinutes, useFixPlan } from '../templates/FixPlan.jsx';
 import AuditReading from './AuditReading.jsx';
 import ReadingDrawer, { Facts, Inset, ReadingGroups, ReadingTable, drawerOf, setDrawerUrl, useDrawerUrl } from '../templates/ReadingDrawer.jsx';
@@ -284,15 +285,11 @@ function NoData({ title, icon, context, caption, button }) {
 /* Drift from BELLA, in one place (her note, 22 Nov: "we have drift in two places"; her whole presentation):
    every code part, what differs between Figma, its spec and its code, read from BELLA's own files (/drift), so
    it needs no Figma key. Figma: the spec's own Figma-vs-code mismatches (a token name with the same value in
-   Chip is not counted). Spec: props the spec is behind on. A part with no spec is named too. The card counts;
-   ↗ opens every part, the most differences first, each opening its part. */
+   Chip is not counted). Spec: props the spec is behind on. A part with no spec is named too. A part never read from
+   Figma is unknown: its own count in words, never added to the parts that differ. The card counts; ↗ opens every
+   part, the most differences first, each opening its part. The plans (driftPlan.js) bring Figma level with the code. */
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const driftLine = (p) =>
-  p.noSpec
-    ? 'No spec yet'
-    : [p.differ ? plural(p.differ, 'Figma difference') : p.compared ? 'Matches Figma' : 'Not read from Figma', p.specBehind.length ? `spec behind on ${plural(p.specBehind.length, 'prop')}` : null].filter(Boolean).join(' · ');
-/* The plan for one part's drift: the code is the truth for its spec (rebuild it); a Figma difference is fixed in
-   code where the code is behind Figma, and listed for the parts session where Figma is behind the code. */
+
 /* Why the count is what it is and why it moved (Elleta, 23 Nov: "the score is worse than before, why?"): the first and the last
    snapshots CHIP kept of the specs, in words. Only what the snapshots hold; nothing is typed. */
 const when = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -300,49 +297,11 @@ function whyMoved(hist, d) {
   // the end of the story is what the specs say now, not the last snapshot kept; one line, each number saying of what
   const first = hist[0];
   const now = <Marker>{`${d.differing} of ${d.total} parts`}</Marker>;
-  if (!first || !d.at || first.at === d.at || first.differing === d.differing) return <>{now}{' differ now. The plan to close them is below.'}</>;
+  const unknown = d.unread ? ` ${d.unread} more are not read from Figma: unknown, counted apart.` : '';
+  if (!first || !d.at || first.differing === d.differing) return <>{now}{` differ now.${unknown}`}</>;
   const day = new Date(first.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const grew = first.total && first.total < d.total ? ` BELLA grew from ${first.total} parts, and a new part with no spec counts as differing.` : '';
-  return <>{`${first.differing}${first.total ? ` of ${first.total}` : ''} parts differed on ${day}; `}{now}{` differ now.${grew}`}</>;
-}
-
-/* The one plan for Drift: what the scope covers, the brief for the agent, and the facts she asked for. */
-function driftBatch(d, scope, setScope, runs) {
-  const noSpec = d.parts.filter((p) => p.noSpec);
-  const behind = d.parts.filter((p) => !p.noSpec && p.specBehind.length);
-  const figma = d.parts.filter((p) => p.compared && p.differ);
-  const pick = { nospec: noSpec, behind, figma, all: [...new Map([...noSpec, ...behind, ...figma].map((p) => [p.name, p])).values()] }[scope] ?? [];
-  const lines = pick.map((p) => (scope === 'figma' ? `- ${p.name}: Figma and code differ on ${p.fields.join('; ')}. Change the code where Figma is the decided look; where the code is right, list it under "For the parts session".` : p.noSpec ? `- ${p.name}: no spec. Run node scripts/spec-build.mjs ${p.name} and keep the generated file.` : p.specBehind.length ? `- ${p.name}: the spec is behind the code (${p.specBehind.join('; ')}). Rebuild it with node scripts/spec-build.mjs ${p.name}.` : `- ${p.name}: Figma and code differ on ${p.fields.join('; ')}. Change the code where Figma is the decided look; where the code is right, list it under "For the parts session".`));
-  const what = { nospec: 'have no spec', behind: 'have a spec behind their code', figma: 'differ from Figma', all: 'drift in one way or another' }[scope];
-  return {
-    title: `Close the drift of ${pick.length} ${pick.length === 1 ? 'part' : 'parts'}`,
-    from: 'Health · Drift',
-    summary: `${pick.length} of ${scope === 'figma' ? `${d.compared} parts read from Figma` : `${d.total} parts`} ${what}. One agent run on one branch can close them all, and the gate must pass before anything is kept.`,
-    scope: { value: scope, onChange: setScope, options: [{ value: 'nospec', label: `No spec ${noSpec.length}`, n: noSpec.length }, { value: 'behind', label: `Spec behind ${behind.length}`, n: behind.length }, { value: 'figma', label: `Differ from Figma ${figma.length}`, n: figma.length }, { value: 'all', label: 'All', n: 1 }].filter((o) => o.n) },
-    brief: [`Close the drift of ${pick.length} parts in BELLA, one commit:`, ...lines, 'Follow BELLA AGENTS.md; no new tokens; ask before changing a public API.'].join('\n'),
-    // one line per part to read; the brief above lists every field and is what runs
-    outline: [
-      ...pick.map((p) => (scope === 'figma' || (!p.noSpec && !p.specBehind.length) ? `${p.name}: bring the code in line with Figma on ${plural(p.fields.length, 'field')}` : p.noSpec ? `${p.name}: write its spec from the code` : `${p.name}: rebuild its spec, behind on ${plural(p.specBehind.length, 'prop')}`)),
-      'Follow BELLA AGENTS.md; no new tokens; ask before changing a public API.',
-    ],
-    minutes: measuredMinutes(runs),
-    expect: 'a card on Work; works on a copy of BELLA; the gate runs first; nothing is pushed.',
-  };
-}
-
-function driftPlan(p) {
-  const steps = [];
-  if (p.noSpec) steps.push({ id: 'spec', title: `Write ${p.name}'s spec from its code (node scripts/spec-build.mjs ${p.name})` });
-  else if (p.specBehind.length) steps.push({ id: 'spec', title: `Rebuild ${p.name}'s spec: it is behind on ${plural(p.specBehind.length, 'prop')}` });
-  if (p.differ) steps.push({ id: 'figma', title: `Bring ${p.name}'s code in line with Figma on ${plural(p.differ, 'difference')}; list any that Figma should change for the parts session` });
-  const brief = [
-    `Close ${p.name}'s drift in BELLA. For each:`,
-    ...(p.noSpec ? [`- ${p.name} has no spec: run node scripts/spec-build.mjs ${p.name} and keep the generated file.`] : []),
-    ...(p.specBehind.length ? [`- The spec is behind the code: ${p.specBehind.join('; ')}. Rebuild it with node scripts/spec-build.mjs ${p.name}.`] : []),
-    ...(p.differ ? [`- Figma and code differ on: ${p.fields.join('; ')}. Change the code where Figma is the decided look (Figma first); where the code is right, list the field under "For the parts session" in your summary and leave it.`] : []),
-    'Follow BELLA AGENTS.md; no new tokens; ask before changing a public API.',
-  ].join('\n');
-  return { title: `Fix ${p.name}'s drift`, from: 'Health · Drift', brief, steps };
+  return <>{`${first.differing}${first.total ? ` of ${first.total}` : ''} parts differed on ${day}; `}{now}{` differ now.${grew}${unknown}`}</>;
 }
 
 /* The recorded checks that changed the count (the first, each change, the last), labelled short: the day where the day
@@ -369,7 +328,7 @@ function DriftCard({ components, d }) {
   const hist = d?.history ?? [];
   const prev = hist.length > 1 ? hist.at(-2) : null;
   // the headline counts every part that differs; the rows below split it, each against what it can be counted against
-  const unread = d?.parts?.filter((p) => !p.noSpec && !p.compared).length ?? 0;
+  const unread = d?.unread ?? 0;
   // one base scale for every bar, all of BELLA's parts (second-pass review: the bars mixed "of 43" and "of 102"); not read
   // from Figma is unknown, so it is grey (Progress neutral), never the yellow of a warning
   const kinds = d?.total
@@ -382,12 +341,14 @@ function DriftCard({ components, d }) {
     : [];
   // the plan opens on a group that has parts: the largest of the three kinds, never an empty one
   const scope = picked ?? ['behind', 'figma', 'nospec'].map((k) => [k, k === 'behind' ? d?.specBehind : k === 'figma' ? d?.drifting : d?.noSpec]).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'all';
-  const fix = useFixPlan(d?.total && view === 'summary' ? driftBatch(d, scope, setScope, runs) : null, closed);
+  const batch = d?.total && d.differing ? driftBatch(d, scope) : null;
+  const fix = useFixPlan(batch && view === 'summary' ? { ...batch, scope: { value: scope, onChange: setScope, options: batch.options }, minutes: measuredMinutes(runs) } : null, closed);
   if (!d?.total) return <NoData title="Drift from BELLA" icon="Activity" context="Parts that differ from Figma, spec or code" caption={d ? 'No parts found' : 'Reading the specs'} />;
   const idOf = (name) => components.find((c) => c.name === name)?.id ?? name.replace(/(?<=[a-z])(?=[A-Z])/g, '-').toLowerCase();
   const day = d.at ? new Date(d.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
-  const differs = (p) => p.noSpec || p.specBehind.length || (p.compared ? p.differ : true);
-  const rows = d.parts.filter(differs).map((p) => ({ name: p.name, figma: p.differ ?? 0, behind: p.specBehind?.length ?? 0, p }));
+  // every part that differs, and every part not read from Figma (its own filter): unknown is listed, never counted
+  const differs = (p) => p.noSpec || p.specBehind.length || (p.compared && p.differ);
+  const rows = d.parts.filter((p) => differs(p) || !p.compared).map((p) => ({ name: p.name, figma: p.differ ?? 0, behind: p.specBehind?.length ?? 0, p }));
   const diffCount = (p) => (p.compared ? p.differ : 0) + p.specBehind.length + (p.noSpec ? 1 : 0);
   const tenMost = d.parts.map((p) => ({ p, n: diffCount(p) })).filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 10);
   return (
@@ -403,7 +364,7 @@ function DriftCard({ components, d }) {
         caption={
           <>
             {day ? `Specs from ${day} · ` : ''}
-            {`${d.total - d.compared} not read from Figma`}
+            {`${unread} not read from Figma`}
           </>
         }
         onOpen={() => setOpen(true)}
@@ -413,7 +374,7 @@ function DriftCard({ components, d }) {
       <ReadingDrawer
         open={open}
         onClose={closed}
-        label={view === 'summary' ? 'Drift from BELLA' : view === 'table' ? 'Parts that differ' : view.name}
+        label={view === 'summary' ? 'Drift from BELLA' : view === 'table' ? 'Drift by part' : view.name}
         status={view === 'summary' || view === 'table' ? `${d.differing} of ${d.total} parts differ` : driftLine(view)}
         onBack={view === 'summary' ? undefined : () => setView(view === 'table' ? 'summary' : 'table')}
         backLabel={view === 'table' ? 'Back to the summary' : 'Back to all parts'}
@@ -436,13 +397,16 @@ function DriftCard({ components, d }) {
               <Button variant="secondary" onClick={() => ((window.location.hash = `#/system/components/${encodeURIComponent(idOf(view.name))}`), closed())}>
                 Open the part
               </Button>
-              <Button variant="primary" onClick={() => (closed(), setTimeout(() => planRun(driftPlan(view)).catch(() => {}), 150))}>
-                Plan this fix
-              </Button>
+              {/* a part that is only unread has nothing to fix yet */}
+              {view.noSpec || view.specBehind.length || (view.compared && view.differ) ? (
+                <Button variant="primary" onClick={() => (closed(), setTimeout(() => planRun(driftPlan(view)).catch(() => {}), 150))}>
+                  Plan this fix
+                </Button>
+              ) : null}
             </>
           ) : view === 'summary' ? fix.footer : undefined
         }
-        footerNote={typeof view === 'object' ? 'Opens the plan; nothing runs until you approve it.' : view === 'summary' ? fix.footerNote : undefined}
+        footerNote={typeof view === 'object' ? (view.noSpec || view.specBehind.length || (view.compared && view.differ) ? 'Opens the plan; nothing runs until you approve it.' : 'Nothing to plan until it is read from Figma.') : view === 'summary' ? fix.footerNote : undefined}
         notice={view === 'summary' ? fix.notice : undefined}
       >
         {view === 'summary' ? (
@@ -454,7 +418,7 @@ function DriftCard({ components, d }) {
                 Under the plan, so the plan stays at the top (second-pass review D4); every part is in the table behind See all */}
             {tenMost.length ? (
               <Inset gap={12}>
-                <SectionHead size="card" titleLevel={3} title="Parts with the most differences" description={`The ten most, of ${rows.length} that differ`} showDescription showInfo={false} />
+                <SectionHead size="card" titleLevel={3} title="Parts with the most differences" description={`The ten most, of ${d.differing} that differ${unread ? `; ${unread} not read from Figma` : ''}`} showDescription showInfo={false} />
                 <Flow gap={12} as="ul" aria-label="Parts with the most differences">
                   {tenMost.map(({ p, n: c }) => (
                     <li key={p.name}>
@@ -471,7 +435,7 @@ function DriftCard({ components, d }) {
         ) : view === 'table' ? (
           <ReadingTable
             unit="parts"
-            caption="Every part that differs: its Figma differences, and the props its spec is behind on"
+            caption="Every part that differs or is not read from Figma: its Figma differences, and the props its spec is behind on"
             rowKey="name"
             rows={rows}
             defaultSort={{ key: 'figma', direction: 'descending' }}
@@ -494,7 +458,7 @@ function DriftCard({ components, d }) {
             <Facts
               label={`What differs in ${view.name}`}
               facts={[
-                { label: 'Figma', value: markLead(view.noSpec ? 'No spec, so nothing to compare yet.' : !view.compared ? 'Not read from Figma yet: it counts as differing until it is.' : view.differ ? `${plural(view.differ, 'field')} differ: ${view.fields.slice(0, 7).join('; ')}${view.fields.length > 7 ? `; and ${view.fields.length - 7} more` : ''}.` : 'Matches Figma.') },
+                { label: 'Figma', value: markLead(view.noSpec ? 'No spec, so nothing to compare yet.' : !view.compared ? 'Not read from Figma yet: unknown, so it is not counted as differing.' : view.differ ? `${plural(view.differ, 'field')} differ: ${view.fields.slice(0, 7).join('; ')}${view.fields.length > 7 ? `; and ${view.fields.length - 7} more` : ''}.` : 'Matches Figma.') },
                 { label: 'Spec', value: markLead(view.noSpec ? 'No spec yet: CHIP can write it from the code.' : view.specBehind.length ? (() => {
                   // "labelPosition (in code, not in the spec)" said once for the list, not after every prop
                   const NOT = ' (in code, not in the spec)';

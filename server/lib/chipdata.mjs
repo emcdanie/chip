@@ -69,6 +69,7 @@ async function drift(ctx) {
       { label: 'Parts that drift from Figma', value: `${d.drifting} of ${d.compared} compared`, ok: d.drifting === 0 },
       { label: 'Specs behind the code', value: `${d.specBehind} parts`, ok: d.specBehind === 0 },
       { label: 'Parts with no spec yet', value: `${d.noSpec} of ${d.total}`, ok: d.noSpec === 0 },
+      ...(d.unread == null ? [] : [{ label: 'Parts not read from Figma (unknown)', value: `${d.unread} of ${d.total}` }]),
     ],
     columns: ['Part', 'Differs from Figma', 'Spec behind code', 'No spec'], rows,
   };

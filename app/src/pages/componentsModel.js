@@ -159,7 +159,7 @@ export function usePartDetail(part) {
 /* Why a check matters: the rule and where it is written. A check's own rule comes from /gaps (each gap
    carries it); these are the rules for the checks /gaps doesn't carry, quoted from where they live. */
 const RULES = {
-  parity: { rule: 'Figma first, code follows: code is built from published Figma, so a part that differs from Figma can’t be rebuilt from it.', source: 'BELLA READ FIRST, guideline 5' },
+  parity: { rule: 'The code as built is the right design and Figma is behind it, so Figma is brought level with the code; your own Figma edits are kept.', source: 'CHIP rules, Figma, 25 Nov 2026' },
   lint: { rule: 'Every part is benchmarked, and Figma lint finds no hard-coded values.', source: 'BELLA READ FIRST, Tokens and parts' },
   a11y: { rule: 'Targets are at least 44 by 44, and all text meets 7:1.', source: 'BELLA AGENTS.md, Floors' },
 };
@@ -227,7 +227,7 @@ export function studioFixes({ part, rows, findings = [] }) {
   const out = [];
   for (const a of findings) out.push({ id: `finding-${a.key}`, area: a.title, verb: 'Raise', key: `${a.title.toLowerCase()} contrast`, line: `${a.title}: ${a.contrast.label} measures ${a.contrast.ratio.toFixed(2)}:1, needs ${a.contrast.bar}:1.` });
   const parity = rows.find((r) => r.id === 'parity' && r.tone === 'danger');
-  for (const f of parity?.items.filter((i) => i.fails) ?? []) out.push({ id: `parity-${f.title}`, area: 'Figma parity', verb: 'Match', key: f.title.replace(/^props\.|^tokens\./, ''), line: `${part.name}'s ${f.title} differs between Figma and code (${part.name}.spec.yaml, mismatch).` });
+  for (const f of parity?.items.filter((i) => i.fails) ?? []) out.push({ id: `parity-${f.title}`, area: 'Figma parity', verb: 'Bring Figma level on', key: f.title.replace(/^props\.|^tokens\./, ''), line: `${part.name}'s ${f.title} differs between Figma and code (${part.name}.spec.yaml, mismatch).` });
   for (const r of rows.filter((x) => x.tone === 'danger' && !['parity', 'gate', 'lint'].includes(x.id)))
     out.push({ id: `check-${r.id}`, area: r.title, verb: 'Add', key: r.title.toLowerCase(), line: r.items[0]?.value ?? `${r.title} fails for ${part.name}.` });
   return out;
