@@ -9,7 +9,7 @@
 import { plainError } from './plain-error.mjs';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { basename, join } from 'node:path';
 import { CHIP_CLAUDE_BIN, CHIP_CLAUDE_MODEL, DATA_DIR, plainEnv } from './config.mjs';
@@ -18,6 +18,7 @@ import { landFix } from './fixes.mjs';
 import { BASE, prepare } from './checks.mjs';
 import { PROGRESS_DIR } from './lanes.mjs';
 import { logAction, portBusy, sh, strip, visualBlockers } from './review.mjs';
+import { folderPath } from './folders.mjs';
 
 const RUNS_DIR = join(DATA_DIR, 'runs');
 const RUN_MS = 20 * 60 * 1000;
@@ -105,7 +106,7 @@ const realBella = () => {
    bella-parts/node_modules is a symlink to bella-chip-theme/node_modules (one install for both checkouts), so a run's
    packages may resolve there and nowhere else. Anything else (a different checkout, another folder) stops the run
    before the model is called. Returns why not, or null. `bella` is a parameter for the test. */
-export const PACKAGES_EXCEPTION = join(homedir(), 'DEV', 'bella-chip-theme', 'node_modules');
+export const PACKAGES_EXCEPTION = join(folderPath('theme'), 'node_modules');
 export function packagesProblem(bella = BELLA, exception = PACKAGES_EXCEPTION) {
   try {
     const real = realpathSync(join(bella, 'node_modules'));

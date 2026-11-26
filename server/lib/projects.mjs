@@ -14,6 +14,7 @@ import { join, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { BELLA_DIR, PORT, ROOT } from './config.mjs';
 import { madeDir, readStore } from './project-read.mjs';
+import { folderPath } from './folders.mjs';
 
 const CONFIG = join(ROOT, 'chip.config.local.json');
 const home = (p) => (typeof p === 'string' ? p.replace(/^~(?=\/|$)/, homedir()) : p);
@@ -22,7 +23,7 @@ const home = (p) => (typeof p === 'string' ? p.replace(/^~(?=\/|$)/, homedir()) 
 // knows, and the Playground's site folder
 const FALLBACK = [
   { id: 'chip', name: 'CHIP', short: 'CHIP', repo: ROOT, pages: { kind: 'hash', file: 'app/src/main.jsx' } },
-  { id: 'site', name: 'Site', short: 'Site', repo: process.env.CHIP_PLAY_SITE_DIR || join(homedir(), 'DEV', 'ctrl-alt-design'), pages: { kind: 'next' }, dev: { command: 'npm run dev', port: 3000 } },
+  { id: 'site', name: 'Site', short: 'Site', repo: folderPath('site'), pages: { kind: 'next' }, dev: { command: 'npm run dev', port: 3000 } },
   { id: 'bella', name: 'BELLA', short: 'BELLA', repo: BELLA_DIR, pages: { kind: 'storybook' }, dev: { command: 'npm run storybook', port: 6006 } },
 ];
 

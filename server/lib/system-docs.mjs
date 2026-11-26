@@ -9,11 +9,12 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { codeProps, mismatchOf, specProps } from './drift.mjs';
+import { folderPath } from './folders.mjs';
 
 const require = createRequire(import.meta.url);
 // js-yaml is installed in the BELLA checkout (the specs' own parser); CHIP carries none of its own
 function loadYaml(theme) {
-  for (const base of [theme, join(homedir(), 'DEV', 'bella-chip-theme')]) {
+  for (const base of [theme, folderPath('theme')]) {
     try {
       return createRequire(join(base, 'package.json'))('js-yaml');
     } catch {}

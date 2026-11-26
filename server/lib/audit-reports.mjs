@@ -4,13 +4,14 @@
 // readiness score, and the audit reports in docs/reference/audit (audits.mjs). Read only. A figure with no
 // file behind it is left out, and the page says "Not measured".
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DATA_DIR } from './config.mjs';
 import { readAudits, auditHistory } from './audits.mjs';
+import { folderPath } from './folders.mjs';
 
-const ODSB = () => process.env.CHIP_ODSB_DIR || join(homedir(), 'DEV/tools/odsb');
-const SUMMARY = () => process.env.CHIP_BENCH_SUMMARY || join(homedir(), 'DEV/tools/bench-2026-10-08-baseline/SUMMARY.md');
+const ODSB = () => folderPath('bench');
+// the baseline sits beside the bench, as it was made
+const SUMMARY = () => process.env.CHIP_BENCH_SUMMARY || join(ODSB(), '..', 'bench-2026-10-08-baseline', 'SUMMARY.md');
 const CHECKS_DIR = () => process.env.CHIP_CHECKS_DIR || join(DATA_DIR, 'checks');
 
 const round1 = (n) => Math.round(n * 10) / 10;

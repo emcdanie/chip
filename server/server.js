@@ -48,6 +48,7 @@ import { menuOf } from './lib/model-router.mjs';
 import { createSystemDocs, mountSystemDocs } from './lib/system-docs.mjs';
 import { playMap, playPages, playTarget, startPlayProxy, PROXY } from './lib/play.mjs';
 import { playShot, shotUrl, shotWidth } from './lib/play-shot.mjs';
+import { folderPath } from './lib/folders.mjs';
 
 const app = express();
 // Only CHIP's own page may read this server, /ask included (product inspection
@@ -414,7 +415,7 @@ app.get('/docs', (_req, res) => {
 });
 
 // System > Docs and each part's Contract: BELLA's docs and specs and CHIP's own docs, read only, from an allow-list of folders.
-mountSystemDocs(app, createSystemDocs({ roots: { theme: join(homedir(), 'DEV', 'bella-chip-theme'), chip: ROOT, chipMain: join(homedir(), 'DEV', 'chip'), parts: BELLA_DIR } }));
+mountSystemDocs(app, createSystemDocs({ roots: { theme: folderPath('theme'), chip: ROOT, chipMain: folderPath('chipMain'), parts: BELLA_DIR } }));
 
 // OBI Docs (docs/host.md has the host; this is the notes folder):
 // GET /obi-docs lists, GET /obi-docs/:id reads, POST /obi-docs creates,

@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { projectList, workRepos } from './projects.mjs';
 import { DATA_DIR } from './config.mjs';
+import { folderPath } from './folders.mjs';
 
 export const WINDOW_DAYS = 14;
 export const ACTIVE_MIN = 10;
@@ -280,7 +281,7 @@ export async function workLanes() {
 const env = process.env;
 const hm = (p) => p.replace(/^~\//, `${homedir()}/`);
 export const SESSIONS_DIR = hm(env.CHIP_SESSIONS_DIR || '~/Library/Application Support/Claude/claude-code-sessions');
-export const PROGRESS_DIR = hm(env.CHIP_PROGRESS_DIR || '~/DEV/chip/docs/reference/screens/progress');
+export const PROGRESS_DIR = env.CHIP_PROGRESS_DIR ? hm(env.CHIP_PROGRESS_DIR) : join(folderPath('chipMain'), 'docs', 'reference', 'screens', 'progress');
 export const REVIEW_URL = env.CHIP_REVIEW_URL || 'http://localhost:3123/screens/progress/';
 export const SESSION_HOURS = 36;
 const PROJECTS_DIR = join(homedir(), '.claude', 'projects');

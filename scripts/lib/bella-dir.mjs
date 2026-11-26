@@ -6,10 +6,12 @@
 // with the reason. The first call prints which BELLA was used.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { folderWhere } from '../../server/lib/folders.mjs';
 
-export const DEFAULT_BELLA = join(homedir(), 'DEV', 'bella-parts');
+// BELLA is one of CHIP's folder settings (server/lib/folders.mjs): BELLA_DIR, else the folder Connect saved, else bella-parts
+// where CHIP looks first
+export const DEFAULT_BELLA = folderWhere('bella').path;
 // parts and props CHIP's pages need, checked on every resolve: [file, a word it must hold]
 const NEEDS = [
   ['src/components/NavItem/NavItem.tsx'],
@@ -19,10 +21,11 @@ const NEEDS = [
 let said = false;
 
 export function bellaDir({ quiet = false } = {}) {
-  const dir = resolve(process.env.BELLA_DIR || DEFAULT_BELLA);
-  const from = process.env.BELLA_DIR ? 'BELLA_DIR' : 'default';
+  const where = folderWhere('bella');
+  const dir = resolve(where.path);
+  const from = where.from === 'env' ? 'BELLA_DIR' : where.from === 'settings' ? 'CHIP’s folder settings' : 'default';
   if (!existsSync(join(dir, 'tokens', 'bella.css'))) {
-    throw new Error(`CHIP: no BELLA at ${dir} (${from}): tokens/bella.css missing. Set BELLA_DIR to a BELLA checkout on a chip/* branch.`);
+    throw new Error(`CHIP: no BELLA at ${dir} (${from}): tokens/bella.css missing. Connect a BELLA checkout on a chip/* branch in Settings › Folders, or set BELLA_DIR.`);
   }
   let branch = '';
   try {
@@ -39,7 +42,7 @@ export function bellaDir({ quiet = false } = {}) {
   // (audit 21 Nov: the default checkout has an old ListRow): stop with the reason and the fix
   const missing = NEEDS.filter(([file, word]) => !existsSync(join(dir, file)) || (word && !readFileSync(join(dir, file), 'utf8').includes(word))).map(([file, word]) => (word ? `${file} without ${word}` : file));
   if (missing.length) {
-    throw new Error(`CHIP: BELLA at ${dir} (${from}) lacks parts CHIP's pages use: ${missing.join('; ')}. Set BELLA_DIR to the BELLA with them (today ${join(homedir(), 'DEV', 'bella-parts')}).`);
+    throw new Error(`CHIP: BELLA at ${dir} (${from}) lacks parts CHIP's pages use: ${missing.join('; ')}. Connect the BELLA with them in Settings › Folders, or set BELLA_DIR.`);
   }
   if (!said && !quiet) {
     console.log(`CHIP: using BELLA ${dir} (${branch}, ${from})`);

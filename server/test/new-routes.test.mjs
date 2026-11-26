@@ -19,6 +19,7 @@ symlinkSync(tmp, join(home, 'link'));
 process.env.CHIP_HOME = home;
 process.env.CHIP_NDA_TERMS = join(tmp, 'nda.txt');
 process.env.CHIP_PROJECTS_DIR = join(tmp, 'data');
+process.env.CHIP_CONFIG_FILE = join(tmp, 'chip.config.local.json');
 const { newRoutes } = await import('../lib/new-routes.mjs');
 const { readDropped, readStore } = await import('../lib/project-read.mjs');
 const { appOrigins } = await import('../lib/origin.mjs');
@@ -147,4 +148,33 @@ test('the tools check says what is missing and how to get it, from the maker’s
   assert.equal(ran.some((c) => /install|brew|curl|npm i/.test(c)), false, 'only versions are asked for');
   const r = await go('GET', '/setup/tools', null, 'http://evil.example');
   assert.equal(r.status, 403, 'another website cannot read it');
+});
+
+test('folders are settings: a missing one says Not connected and why, Connect keeps only a real folder under home', async () => {
+  const was = Object.fromEntries(['CHIP_LOOK_IN', 'BELLA_THEME_DIR'].map((k) => [k, process.env[k]]));
+  process.env.CHIP_LOOK_IN = home;
+  delete process.env.BELLA_THEME_DIR;
+  try {
+    mkdirSync(join(home, 'Test project docs'), { recursive: true });
+    const before = (await (await go('GET', '/setup/folders')).json()).folders.find((f) => f.id === 'theme');
+    assert.equal(before.state, 'missing');
+    assert.equal(before.from, 'usual');
+    assert.match(before.problem, /found nothing there/);
+    for (const [body, why] of [[{ id: 'theme', path: '/etc' }, /home folder/], [{ id: 'theme', path: join(home, 'nope') }, /not there/], [{ id: 'nothing', path: home }, /no folder setting/], [{ id: 'bella', path: join(home, 'Test project docs') }, /not a BELLA checkout/]]) {
+      const r = await go('POST', '/setup/folders', body);
+      assert.equal(r.status, 400);
+      assert.match((await r.json()).error, why, 'every refusal says what is wrong and what to do');
+    }
+    assert.equal((await go('POST', '/setup/folders', { id: 'theme', path: join(home, 'Test project docs') }, 'http://evil.example')).status, 403);
+    assert.equal((await go('POST', '/setup/folders', { id: 'theme', path: join(home, 'Test project docs') }, null)).status, 403);
+    assert.equal((await go('GET', '/setup/folders', null, 'http://evil.example')).status, 403);
+    assert.equal((await go('POST', '/setup/folders', { id: 'theme', path: join(home, 'Test project docs') })).status, 200);
+    const after = (await (await go('GET', '/setup/folders')).json()).folders.find((f) => f.id === 'theme');
+    assert.equal(after.state, 'connected');
+    assert.equal(after.from, 'settings');
+    const { folderPath } = await import('../lib/folders.mjs');
+    assert.equal(folderPath('theme'), join(home, 'Test project docs'), 'the readers use what Connect saved');
+  } finally {
+    for (const [k, v] of Object.entries(was)) v == null ? delete process.env[k] : (process.env[k] = v);
+  }
 });
