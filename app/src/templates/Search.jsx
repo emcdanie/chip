@@ -127,7 +127,7 @@ export default function Search({ inDrawer = false }) {
   return (
     <>
       <div className="chip-screen__search" ref={box} onKeyDown={onKeyDown} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
-        <SearchField showShortcut={false} placeholder="Find" label="Find parts and pages" value={q} onChange={(v) => (setQ(v), setOpen(true))} />
+        <SearchField fill showShortcut={false} placeholder="Find" label="Find parts and pages" value={q} onChange={(v) => (setQ(v), setOpen(true))} />
         {showing ? (
           <div className={`chip-screen__search-results${inDrawer ? ' chip-screen__search-results--inline' : ''}`}>
             <Card>

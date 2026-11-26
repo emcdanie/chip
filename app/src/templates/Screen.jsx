@@ -350,9 +350,11 @@ export default function Screen({ place, header, tabs, children }) {
   const drawer = menuOut ? (
     <Drawer open={menuOpen} onClose={() => setMenuOpen(false)} label="Menu" side={phone ? 'bottom' : 'left'}>
       {/* the Find field first, as in the menu at full width (her mark-up, 23 Nov), 16 above the rows like the menu's
-          own gap between groups (23 Nov evening: it sat on the selected row) */}
+          own gap between groups (23 Nov evening: it sat on the selected row). No width cap: the row runs edge to edge
+          with the menu rows, the field growing and the filter last at the right edge (26 Nov: on the phone sheet a cap
+          left the field short and a white run after the filter) */}
       <Flow gap={16}>
-        <Flow role="search" direction="row" gap={12} align="start" grow="first" style={{ maxInlineSize: 'calc(var(--layout-search-max-width) + var(--spacing-12) + var(--spacing-44))' }}>
+        <Flow role="search" direction="row" gap={12} align="start" grow="first">
           <Search inDrawer />
         </Flow>
         <NavList label="Main" groups={groups} onNavigate={() => setMenuOpen(false)} />
