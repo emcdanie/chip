@@ -301,7 +301,7 @@ function a11yGap(c, ctx) {
   const where = [{ file: 'tokens/contracts.json', field: `component.${key}.$extensions.bella.a11y` }];
   const base = { why: RULES.a11y, where };
   if (!ctx.contracts[key]) {
-    return { ...base, missing: `${c.name} has no contract to hold a11y notes.`, suggest: null, noSuggest: { why: 'The notes live in the contract.', needed: `A contract for ${c.name} first.` }, change: '—', undo: '—', brief: `${c.name}: write its contract first.` };
+    return { ...base, missing: `${c.name} has no contract to hold an accessibility record.`, suggest: null, noSuggest: { why: 'The notes live in the contract.', needed: `A contract for ${c.name} first.` }, change: '—', undo: '—', brief: `${c.name}: write its contract first.` };
   }
   // what the source does for assistive tech, read from the component itself
   const src = srcOf(c.name);
@@ -327,7 +327,7 @@ function a11yGap(c, ctx) {
       model: note ? { name: sib.o.name, text: note.length > 260 ? `${note.slice(0, 257).replace(/\s+\S*$/, '')}…` : note } : null,
       caveat: 'The facts come from the source; the note itself needs a real screen-reader check before it says “Verified”.',
     },
-    change: `${c.name}’s contract gains an a11y note; on npm run build, bella.dsds.yaml records it as reviewed, so commit the regenerated file.`,
+    change: `${c.name}’s contract gains an accessibility record; on npm run build, bella.dsds.yaml records it as reviewed, so commit the regenerated file.`,
     undo: 'Remove the a11y field and run npm run build again.',
     brief: `${c.name}: add $extensions.bella.a11y to component.${key} in tokens/contracts.json. Source facts: ${facts.join(', ') || 'none found'}${props.length ? `; props ${props.join(', ')}` : ''}.${sib ? ` Follow ${sib.o.name}'s note.` : ''} Check with a screen reader before writing "Verified".`,
   };
@@ -463,7 +463,7 @@ export function gapFix(gap, key) {
 }
 
 /* ---------- the report behind "Review the fix" ---------- */
-const GAP_TITLE = { story: 'Story', docs: 'Docs page', contract: 'Token contract', dsds: 'DSDS entry', contrast: 'Contrast pairs', a11y: 'A11y note' };
+const GAP_TITLE = { story: 'Story', docs: 'Docs page', contract: 'Token contract', dsds: 'DSDS entry', contrast: 'Contrast pairs', a11y: 'Accessibility record' };
 /** pairs: [[gap, Name], …] -> one item per pair, with evidence, the fix and who can make it. */
 export function gapReport(pairs) {
   const all = gapFixes();

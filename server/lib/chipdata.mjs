@@ -157,7 +157,7 @@ async function component(ctx, name) {
     id: 'component', title: name, source: 'data/bella.json (Components)', at: ctx.mtimeOf('bella') ?? ctx.now(),
     facts: [
       { label: 'Story', value: yes(c.hasStory), ok: !!c.hasStory }, { label: 'Docs page', value: yes(c.hasDocs), ok: !!c.hasDocs },
-      { label: 'Contract', value: yes(c.hasContract), ok: !!c.hasContract }, { label: 'A11y notes', value: yes(c.hasA11yNotes), ok: !!c.hasA11yNotes },
+      { label: 'Contract', value: yes(c.hasContract), ok: !!c.hasContract }, { label: 'Accessibility record', value: yes(c.hasA11yNotes), ok: !!c.hasA11yNotes },
       { label: 'Contrast', value: c.health?.contrast?.status ?? 'not measured', ok: c.health?.contrast?.status === 'pass' },
       { label: 'Used by the app', value: ctx.partsUsed()?.includes(name) ? 'yes' : 'no' },
     ],

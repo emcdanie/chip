@@ -311,8 +311,8 @@ const nGov = count((c) => c.health.contract.status === 'pass');
 const stations = [
   { id: 'coverage', name: 'Coverage', ...selfAssessed },
   { id: 'best-practices', name: 'Best practices', ...selfAssessed },
-  { id: 'a11y', name: 'A11y', ...scored(pct(nA11y), nA11y,
-      `contract a11y notes present and no failing contrast pair on their tokens (contrast-pairs: ${contrastRun.ok ? 'OK' : 'FAILED'})`) },
+  { id: 'a11y', name: 'Accessibility', ...scored(pct(nA11y), nA11y,
+      `contract accessibility record present and no failing contrast pair on their tokens (contrast-pairs: ${contrastRun.ok ? 'OK' : 'FAILED'})`) },
   { id: 'shared-language', name: 'Shared language', ...selfAssessed },
   { id: 'testing', name: 'Testing', ...selfAssessed, basis: 'audit:visual not yet wired (TODO)' },
   { id: 'orchestration', name: 'Orchestration', ...selfAssessed },

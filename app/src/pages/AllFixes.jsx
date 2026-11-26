@@ -14,7 +14,7 @@ import EmptyState from '@bella/components/EmptyState/EmptyState';
 import Flow from '../templates/Flow.jsx';
 import { planRun } from '../templates/RunPlan.jsx';
 
-const VERB = { story: 'Add a story', docs: 'Add a doc page', contract: 'Match the contract to the code', dsds: 'Add a spec entry', contrast: 'Declare a contrast pair', a11y: 'Add an a11y note' };
+const VERB = { story: 'Add a story', docs: 'Add a doc page', contract: 'Match the contract to the code', dsds: 'Add a spec entry', contrast: 'Declare a contrast pair', a11y: 'Add an accessibility record' };
 const ORDER = ['contract', 'a11y', 'contrast', 'story', 'docs', 'dsds'];
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
