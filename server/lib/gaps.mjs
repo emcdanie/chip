@@ -333,6 +333,56 @@ function a11yGap(c, ctx) {
   };
 }
 
+/* ---------- the accessibility plan: who closes each gap, and how (26 Nov) ----------
+   Health's Accessibility and Contrast counts open one plan. Each part is put in one group: an agent drafts its record from
+   the code and measurement, it needs her judgement first, it needs a contract first, or it is on the way out of BELLA (its
+   gap closes when the part is deleted, so the count's total drops instead of leaving a "missing" part). The two lists below
+   are decisions, each with its reason; everything else is read from the part's source and its live uses. */
+const A11Y_JUDGEMENT = {
+  RadiusTile: 'A token specimen: should a reader hear the token and its value, or skip it as a picture?',
+  SpacingStep: 'A token specimen: should a reader hear the step and its size, or skip it as a picture?',
+  TypeSpecimen: 'A type specimen: should a reader hear the sample text, or the step’s name and size?',
+  Swatch: 'A colour specimen: what the colour block says to a reader, and what Copy names',
+  EasingCurve: 'A motion specimen: what a reader hears when it plays',
+  MapLine: 'A line between steps: hidden, or read as the link it draws (it says only “Connection” now)',
+  EmptyState: 'The animated mark: alt text of its own, or hidden beside the title',
+};
+const RETIRING = {
+  PatternField: 'Deleted from BELLA after the demo, decided 24 Nov',
+  StatusSquare: 'One status mark is the status dot; only TreeItem borrows its type',
+  ProjectPanel: 'Nothing in CHIP or BELLA shows it',
+};
+let appSrcCache = null;
+function appUses(name) {
+  if (!appSrcCache) {
+    const files = [];
+    const walk = (d) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name));
+        else if (/\.(jsx?|tsx?)$/.test(e.name) && !/\.(stories|test)\./.test(e.name)) files.push(readFileSync(join(d, e.name), 'utf8'));
+      }
+    };
+    try {
+      walk(join(ROOT, 'app/src'));
+    } catch {}
+    appSrcCache = files;
+  }
+  return appSrcCache.filter((s) => s.includes(`components/${name}/${name}'`)).length;
+}
+export function planOf(gap, c, it, src = srcOf(c.name)) {
+  const uses = { app: appUses(c.name), bella: (c.composesInto ?? []).length };
+  if (RETIRING[c.name]) return { group: 'remove', who: 'you', need: `Remove the part: ${RETIRING[c.name]}`, size: 'S', uses };
+  if (gap === 'contrast') {
+    if (it.suggest?.pairs) return { group: 'draft', who: 'agent', need: 'Pairs from its own colour tokens', size: 'S', uses };
+    if (it.noSuggest) return { group: 'decide', who: 'you', need: 'No colours of its own: how should its contract say so?', size: 'S', uses };
+    return { group: 'draft', who: 'agent', need: 'Fix its failing pair', size: 'S', uses };
+  }
+  if (!c.hasContract) return { group: 'contract', who: 'agent', need: 'A contract first, then its record', size: 'M', uses };
+  if (A11Y_JUDGEMENT[c.name]) return { group: 'decide', who: 'you', need: A11Y_JUDGEMENT[c.name], size: 'S', uses };
+  const interactive = /onClick|onKeyDown|<button\b|<a\b|<input\b|tabIndex/.test(src);
+  return { group: 'draft', who: 'agent', need: interactive ? 'Role and name, keys, focus ring, 44 target, ratios' : 'Role, text ratios, not a tab stop', interactive, size: 'S', uses };
+}
+
 function noSuggester(gap, c) {
   return {
     why: RULES[gap],
@@ -552,6 +602,7 @@ export function gapFixes() {
   for (const [gap, byName] of Object.entries(out))
     for (const [name, it] of Object.entries(byName)) {
       it.can = canFor(gap, it);
+      if (gap === 'a11y' || gap === 'contrast') it.plan = planOf(gap, ctx.bella.components.find((c) => c.name === name), it);
       it.brief = [
         `${name} in BELLA: ${GAP_TITLE[gap] ?? gap}.`,
         `Missing: ${it.missing}`,
