@@ -43,6 +43,9 @@ import { clockWords, tookWords } from '../runClock.js';
 import Toasts from '../templates/Toasts.jsx';
 import { markOf } from '../templates/marks.js';
 import Loading from '../templates/Loading.jsx';
+import { useRunFollowUp } from '../templates/RunFollowUp.jsx';
+import { stillToDo } from '../runRules.js';
+import { openRun } from '../Runs.jsx';
 
 export const GATE_RUNS = ['none', 'running', 'passed', 'failed'];
 
@@ -177,7 +180,7 @@ function howOf(id, { model, audits }) {
     checks: { title: 'Checks', n: g ? `${g.ok} of ${g.of}` : null, source: "CHIP's gate check results and their log, written each time a check runs.", how: 'The gate is the set of checks BELLA must pass before a commit. A check shows its last recorded result; a check that has not run says so.' },
     drift: { title: 'Drift from BELLA', n: null, source: "Each part's spec file in BELLA, which lists where Figma, the spec and the code differ.", how: 'A part differs when its spec lists a mismatch or is behind its code. Parts whose spec was never read from Figma are counted separately, not as matching.' },
     gaps: { title: 'Gaps', n: null, source: "BELLA's own brief of what is specified and not yet in code.", how: 'A part is a gap when its brief says something is specified and missing. CHIP adds nothing to the list.' },
-    contrast: { title: 'Contrast coverage', n: model?.contrast ? `${model.contrast.pass} of ${model.contrast.of}` : null, source: "BELLA's declared contrast pairs for each part.", how: 'A part counts once it declares the pairs of text and background colours it uses.' },
+    contrast: { title: 'Contrast coverage', n: model?.contrast ? `${model.contrast.pass} of ${model.contrast.of}` : null, source: `BELLA's declared contrast pairs, each part's contract and its CSS.${model?.contrast?.says ? ` ${model.contrast.says}.` : ''}`, how: 'A part counts once it declares the pairs of text and background colours it uses, or has no colour of its own: its contract records "a11y.contrast": "none", or its CSS sets none.' },
     lowest: { title: 'Lowest contrast', n: model?.lowest?.ratio != null ? `${model.lowest.ratio}:1` : null, source: "BELLA's own pairs check, run against every declared pair in every theme.", how: `For each pair CHIP works out the contrast ratio of text on its background and shows the lowest, against the ${model?.lowest?.bar ?? 7}:1 target${model?.lowest?.checked ? ` (${model.lowest.checked} checks${model.lowest.declared ? ` across ${model.lowest.declared} pairs in 4 themes` : ''})` : ''}.` },
     'gate-runs': { title: 'Gate runs', n: null, source: "GitHub's CI runs for BELLA's repository and CHIP's own gate log.", how: 'Every finished run is counted once, in the half hour, day or month it ran. A cancelled run is neither a pass nor a failure and is left out.' },
   }[id] ?? null;
@@ -227,12 +230,12 @@ function ContrastCoverage({ contrast }) {
   const plan = {
     title: `Declare contrast pairs for ${names.length} ${names.length === 1 ? 'part' : 'parts'}`,
     // what is true once it lands, said in the drawer and the toast (her review, 24 Nov)
-    doneSays: `all ${contrast.of} parts have a contrast pair`,
+    doneSays: `all ${contrast.of} parts are covered for contrast`,
     from: 'Health · Contrast coverage',
-    summary: names.length ? `${contrast.pass} of ${contrast.of} parts declare the contrast pairs they use. Declaring the other ${names.length} takes coverage to 100%.` : 'Every part declares its pairs: coverage is 100%.',
-    // the brief names the file and the check (24 Nov: a run on four colourless parts changed nothing, rightly; a pair
-    // lives in PAIRS in scripts/contrast-pairs.mjs and only a part with colour tokens of its own has one)
-    brief: [`Add the missing contrast pairs for ${names.length} parts in BELLA, one commit. A pair is a line in PAIRS in scripts/contrast-pairs.mjs: [label, text token, surface token, minimum ratio].`, ...names.map((n) => `- ${n}: if src/components/${n}/${n}.module.css sets a text colour and a background of its own, add that text-on-surface pair to PAIRS; if it sets none (layout only, currentColor, or decorative), add nothing.`), 'Then run node scripts/contrast-pairs.mjs; it must pass in all four themes.', 'Follow BELLA AGENTS.md; no new tokens. Say in your summary which parts had no colours.'].join('\n'),
+    summary: names.length ? `${contrast.pass} of ${contrast.of} parts are covered. Declaring pairs for the other ${names.length} takes coverage to 100%.` : 'Every part is covered: coverage is 100%.',
+    // the brief names the file and the check; only a part that paints is ever here (one with no colour of its own is
+    // covered, noColour.js)
+    brief: [`Add the missing contrast pairs for ${names.length} ${names.length === 1 ? 'part' : 'parts'} in BELLA, one commit. A pair is a line in PAIRS in scripts/contrast-pairs.mjs: [label, text token, surface token, minimum ratio].`, ...names.map((n) => `- ${n}: add the text-on-surface pairs it draws (read src/components/${n}/) to PAIRS; if it sets no colour of its own, record "a11y.contrast": "none" in its contract instead.`), 'Then run node scripts/contrast-pairs.mjs; it must pass in all four themes.', 'Follow BELLA AGENTS.md; no new tokens.'].join('\n'),
     minutes: measuredMinutes(runs),
     expect: 'a card on Work; works on a copy of BELLA; the pairs check runs first; nothing is pushed.',
   };
@@ -247,18 +250,18 @@ function ContrastCoverage({ contrast }) {
         unit="%"
         chart="bar"
         meter={{ fill: contrast.pct, target: TARGET, showTargetLabel: false }}
-        context={`${contrast.pass} of ${contrast.of} have pairs${contrast.toGo ? ` · ${contrast.toGo} to go` : ''}`}
-        caption={names.length ? `Without pairs: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}` : undefined}
+        context={`${contrast.pass} of ${contrast.of} covered${contrast.toGo ? ` · ${contrast.toGo} to go` : ''}`}
+        caption={names.length ? `Without pairs: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}` : Object.keys(contrast.noColour ?? {}).length ? `${Object.keys(contrast.noColour).length} need none: no colour of their own` : undefined}
         onOpen={() => setOpen(true)}
       />
       <ReadingDrawer
         open={open}
         onClose={() => setOpen(false)}
         label="Contrast coverage"
-        status={`${contrast.pass} of ${contrast.of} parts declare their pairs`}
-        answer={names.length ? <><Marker>{`${names.length} of ${contrast.of} parts`}</Marker>{` still need their pairs declared; that takes coverage from ${contrast.pct}% to 100%.`}</> : 'Every part declares its pairs: coverage is 100%.'}
-        picture={<Progress label="Parts that declare their contrast pairs" value={`${contrast.pass} of ${contrast.of}`} fill={contrast.pct} target={TARGET} targetLabel={`${TARGET}% target`} tone={contrast.pct >= TARGET ? 'success' : 'attention'} />}
-        source={{ from: "BELLA's declared contrast pairs for each part" }}
+        status={`${contrast.pass} of ${contrast.of} parts covered`}
+        answer={names.length ? <><Marker>{`${names.length} of ${contrast.of} parts`}</Marker>{` still need their pairs declared; that takes coverage from ${contrast.pct}% to 100%.`}</> : <><Marker>Every part is covered</Marker>{': nothing to run.'}</>}
+        picture={<Progress label="Parts covered for contrast" value={`${contrast.pass} of ${contrast.of}`} fill={contrast.pct} target={TARGET} targetLabel={`${TARGET}% target`} tone={contrast.pct >= TARGET ? 'success' : 'attention'} />}
+        source={{ from: `BELLA's declared pairs, contracts and CSS${contrast.says ? `: ${contrast.says}` : ''}` }}
         footer={fix.footer}
         footerNote={fix.footerNote}
         notice={fix.notice}
@@ -897,6 +900,13 @@ function AccessibilityDrawer({ rows, n, onClose }) {
   const runs = useCached(['/runs']).data?.[0]?.runs ?? [];
   const a = got?.gaps ? accessibilityPlan({ gaps: got.gaps, rows, n }) : null;
   const fix = useFixPlan(a?.plan ? { ...a.plan, minutes: measuredMinutes(runs) } : null, onClose);
+  // the last run from here that still leaves her something: its still-to-do and its questions lead the drawer, and its
+  // button takes the footer; while its change is not in BELLA, no second Start for the same gaps (26 Nov)
+  const last = [...runs].filter((r) => r.from === 'Health · Accessibility' && /^Accessibility and contrast for /.test(r.title ?? '') && ['passed', 'kept'].includes(r.status)).sort((x, y) => String(y.startedAt).localeCompare(String(x.startedAt)))[0] ?? null;
+  const follow = useRunFollowUp(last);
+  const open = last ? stillToDo(last) : [];
+  const waits = open.length > 0;
+  const see = () => (onClose(), openRun(last.id));
   // said in the footer, where she is looking: why a row started no run
   const [note, setNote] = useState(null);
   const openOne = (name) => {
@@ -938,10 +948,22 @@ function AccessibilityDrawer({ rows, n, onClose }) {
         </Flow>
       }
       source={{ from: "BELLA's contracts, declared contrast pairs and git history" }}
-      footer={fix.footer}
-      footerNote={note ?? fix.footerNote}
-      notice={fix.notice}
+      footer={
+        waits ? (
+          <>
+            <Button variant="tertiary" onClick={see}>
+              See what changed
+            </Button>
+            {follow?.footer}
+          </>
+        ) : (
+          fix.footer
+        )
+      }
+      footerNote={note ?? (waits ? follow?.footerNote : fix.footerNote)}
+      notice={waits ? <Notification tone="info" message={`Your last run is not counted yet. ${open[0].text}`} /> : fix.notice}
     >
+      {follow?.body}
       {a ? (
         <>
           <Inset>
@@ -972,7 +994,7 @@ function AccessibilityDrawer({ rows, n, onClose }) {
               { key: 'who', label: 'Who', sortable: true },
             ]}
           />
-          {fix.body}
+          {waits ? null : fix.body}
         </>
       ) : (
         <Loading title="Reading which parts miss what" place="section" sources={[{ url: '/gaps', label: "each part's checks" }]} />

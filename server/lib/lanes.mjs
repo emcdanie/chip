@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { projectList, workRepos } from './projects.mjs';
 import { DATA_DIR } from './config.mjs';
 import { folderPath } from './folders.mjs';
+import { QUESTION_REFUSED, questionBrief } from '../../app/src/runRules.js';
 
 export const WINDOW_DAYS = 14;
 export const ACTIVE_MIN = 10;
@@ -566,6 +567,7 @@ export function saveIdea({ title, brief, lane = 'next' }, file = BOARD) {
   if (typeof title !== 'string' || !title.trim()) throw new Error('An idea needs a title');
   if (typeof brief !== 'string' || !brief.trim()) throw new Error('An idea needs its brief');
   if (!BOARD_LANES.includes(lane)) throw new Error(`No lane called ${lane}`);
+  if (questionBrief(brief)) throw new Error(QUESTION_REFUSED);
   const b = readBoard(file);
   const idea = { id: `idea-${Date.now()}`, title: title.trim().slice(0, 120), brief: brief.trim().slice(0, 4000), at: new Date().toISOString() };
   b.ideas.push(idea);

@@ -20,7 +20,6 @@
 // Folded rows keep Disclosure's hairline,
 // as Figma Flow 12 draws them.
 import Marker from '@bella/components/Marker/Marker';
-import { planRun } from './RunPlan.jsx';
 import { useEffect, useRef, useState } from 'react';
 import ChatBubble from '@bella/components/ChatBubble/ChatBubble';
 import { ChatThreadDelivered, ThinkingList, ThinkingTick } from '@bella/components/ChatThread/ChatThread';
@@ -476,13 +475,6 @@ export function briefOf(answer) {
     .filter(Boolean)
     .join('\n');
 }
-/** Fix: opens the plan for an answer (templates/RunPlan.jsx); resolves to the run's id once she
- *  approves it, null when she closes the plan, or throws with the reason. */
-export async function sendToAgent(answer, from = 'Work panel') {
-  const run = await planRun({ brief: briefOf(answer), title: String(answer.q).slice(0, 90), from });
-  return run?.id ?? null;
-}
-
 /* A model's reply in the answer's shape: the verdict (first sentence, one short bold phrase) and up to 3 bullets. */
 export function shapeReply(reply) {
   // the prompt's last line, "Next: question | question": the follow-ups, never part of the answer

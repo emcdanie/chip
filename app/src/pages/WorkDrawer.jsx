@@ -31,6 +31,10 @@ import Progress from '@bella/components/Progress/Progress';
 import Flow from '../templates/Flow.jsx';
 import { plainStop } from '../runClock.js';
 import { afterSteps } from './workModel.js';
+import { RunLive, RunNothing } from '../templates/RunBodies.jsx';
+import { useRunFollowUp } from '../templates/RunFollowUp.jsx';
+import { changedNothing } from '../runRules.js';
+import { clearRunNotice } from '../templates/runNotice.js';
 import { planRun } from '../templates/RunPlan.jsx';
 import { Words, AnswerLines } from '../templates/useAsk.jsx';
 import ActionChip from '@bella/components/ActionChip/ActionChip';
@@ -275,19 +279,23 @@ function shapeOf(item, d) {
   if (item.kind === 'run') {
     const waiting = d.status === 'passed';
     const failed = d.status === 'failed' || d.status === 'login';
-    // finished without changing a file (her contrast run, 24 Nov: the drawer said "Working." over a run long ended)
-    const nochange = d.status === 'nochange';
+    // finished without changing a file: a result, not a failure (26 Nov); its own body (templates/RunBodies.jsx)
+    const nochange = changedNothing(d);
     const going = ['starting', 'running', 'gate'].includes(d.status);
     return {
       title: d.title,
-      status: ['Agent', d.from ? `from ${d.from}` : null, d.startedAt ? `ran ${when(d.startedAt)}` : null].filter(Boolean).join(' · '),
+      status: ['Agent', d.from ? `from ${d.from}` : null, d.startedAt ? `${going ? 'started' : 'ran'} ${when(d.startedAt)}` : null].filter(Boolean).join(' · '),
+      going,
+      nochange,
+      run: d,
       // the outcome in one plain line: a gate stop names its tests and file; the agent's notes fold, whole
-      outcome: failed ? (d.gate && d.gate.passed === false ? gateReason(d).line : `${plainStop(d.error ?? 'The run stopped before it finished')}. **Nothing was kept.**`) : d.status === 'kept' ? 'Accepted: **the branch is kept**.' : d.status === 'passed' ? (firstLine(d.summary) ? `**Gate passed**: ${firstLine(d.summary)}` : '**The gate passed.**') : nochange ? `**It changed nothing**${firstLine(d.summary) ? `: ${firstLine(d.summary)}` : '.'}` : d.step || 'Working.',
+      outcome: failed ? (d.gate && d.gate.passed === false ? gateReason(d).line : `${plainStop(d.error ?? 'The run stopped before it finished')}. **Nothing was kept.**`) : d.status === 'kept' ? 'Accepted: **the branch is kept**.' : d.status === 'passed' ? (firstLine(d.summary) ? `**Gate passed**: ${firstLine(d.summary)}` : '**The gate passed.**') : d.status === 'closed' ? `**Closed**: ${d.closedWhy ?? 'nothing is left to decide'}.` : null,
       gate: d.gate?.passed ? `Gate passed · ${d.sha ? '1 commit' : 'no commit'}` : failed && d.gate && d.gate.passed === false ? gateReason(d).facts : null,
       notes: d.summary ?? null,
       // what the change shows, in one line: what the agent wrote and what the gate made of it
       proves: `The agent ${failed ? 'wrote' : 'made'} ${plural(parseDiff(d.diff).length, 'file')}${d.gate ? (d.gate.passed ? '; BELLA’s gate ran on them and passed.' : '; BELLA’s gate didn’t pass them, so none of it is kept.') : '.'}`,
-      again: (failed || nochange) && d.brief ? { brief: d.brief, title: d.title, from: d.from } : null,
+      // a run that changed nothing starts again only from here, its own record (the server asks which record)
+      again: (failed || nochange) && d.brief ? { brief: d.brief, title: d.title, from: d.from, ...(nochange ? { again: d.id } : {}) } : null,
       id: d.id,
       diff: d.diff ?? null,
       branch: d.branch,
@@ -321,6 +329,7 @@ function FixDrawer({ item, onClose, onNotice, onChanged, onAccepted }) {
   // a run that is going is read again every 3 s, so its step and its Stop stay current
   // after her Accept it keeps reading until the last after-Accept step (specs, docs, commit, Storybook, Figma, sync)
   const going = item.kind === 'run' && (['starting', 'running', 'gate'].includes(data?.status) || afterSteps(data)?.state === 'working');
+  const follow = useRunFollowUp(item.kind === 'run' && ['passed', 'kept', 'nochange', 'closed'].includes(data?.status) ? data : null);
   useEffect(() => {
     if (!going) return undefined;
     const t = setInterval(() => setTick((n) => n + 1), 3000);
@@ -328,12 +337,12 @@ function FixDrawer({ item, onClose, onNotice, onChanged, onAccepted }) {
   }, [going]);
   const shell = (label, status, body, footer, footerNote) => (
     <ReadingDrawer open onClose={onClose} label={label} status={status} footer={footer} footerNote={footerNote}>
-      {/* one left edge with the sheet's title (audit 4, item 5) */}
-      <Flow inset>{body}</Flow>
+      {body}
     </ReadingDrawer>
   );
-  if (error) return shell('Fix', undefined, <EmptyState size="lane" title="Couldn’t open this one" line="CHIP didn’t answer just now. Close it and try again." />);
-  if (!data) return shell('Fix', undefined, <EmptyState size="lane" title="Opening it" line="Reading the fix from CHIP." />);
+  // a poll that fails while she is watching keeps what is on screen; the next one catches up
+  if (error && !data) return shell('Fix', undefined, <Flow inset><EmptyState size="lane" title="Couldn’t open this one" line="CHIP didn’t answer just now. Close it and try again." /></Flow>);
+  if (!data) return shell('Fix', undefined, <Flow inset><EmptyState size="lane" title="Opening it" line="Reading the fix from CHIP." /></Flow>);
   const s = shapeOf(item, data);
   const act = async (verb, done) => {
     setBusy(verb);
@@ -370,6 +379,7 @@ function FixDrawer({ item, onClose, onNotice, onChanged, onAccepted }) {
   const footer =
     s.can === 'decide' ? (
       <>
+        {follow?.marked ? follow.footer : null}
         <Button variant="secondary" disabled={!!busy} onClick={() => act('undo', { title: 'Undone', message: `The branch ${s.branch} is gone; nothing else changed.` })}>
           {busy === 'undo' ? 'Undoing…' : 'Undo'}
         </Button>
@@ -390,10 +400,25 @@ function FixDrawer({ item, onClose, onNotice, onChanged, onAccepted }) {
           {busy === 'stop' ? 'Stopping…' : 'Stop'}
         </Button>
       </>
+    ) : s.nochange ? (
+      <>
+        {follow?.footer ?? null}
+        {s.again && !follow?.footer ? (
+          <Button variant="tertiary" disabled={!!busy} onClick={() => again(s.again)}>
+            {busy === 'again' ? 'Opening…' : 'Start again'}
+          </Button>
+        ) : null}
+        {/* Done: she has read it, so the notice at the top of the page goes too */}
+        <Button variant={follow?.footer ? 'secondary' : 'primary'} onClick={() => (clearRunNotice(s.id), onClose())}>
+          Done
+        </Button>
+      </>
     ) : s.again ? (
       <Button variant="primary" disabled={!!busy} onClick={() => again(s.again)}>
         {busy === 'again' ? 'Starting…' : 'Run again'}
       </Button>
+    ) : s.kept && follow?.footer ? (
+      follow.footer
     ) : s.can === 'run' ? (
       <>
         <Button variant="primary" disabled={!!busy} onClick={() => act('accept', { title: 'Started', message: 'CHIP is making the fix on its own branch. It shows here when the gate has passed.' })}>
@@ -407,26 +432,41 @@ function FixDrawer({ item, onClose, onNotice, onChanged, onAccepted }) {
       ? `${s.merge ? 'Keep branch' : 'Accept'} keeps the branch; Undo deletes it.`
       : s.can === 'stop'
         ? 'Running; Stop keeps nothing.'
-        : s.again
+        : s.nochange
+          ? follow?.footerNote ?? 'Nothing was changed or committed.'
+          : s.kept && follow?.footer
+            ? follow.footerNote
+            : s.again
           ? 'Opens the same plan; nothing runs until you approve it.'
           : undefined;
   // Add it: a new run on the same brief with the agent's question and her answer added
   const answer = item.kind === 'run' && data.brief ? (q) => again({ title: `${data.title}: ${q.label}`, from: data.from, brief: `${data.brief}\n\n---\nThe last run asked: ${q.label}. ${q.line}\nElleta's answer: add it.` }) : undefined;
-  return shell(s.title, s.status, <FixBody s={s} onAnswer={answer} />, footer ?? undefined, footer ? footerNote : undefined);
+  // by how the run stands: live while it works, why and the notes when nothing was needed, else the fix to review
+  const body = s.going ? (
+    <RunLive run={s.run} />
+  ) : s.nochange ? (
+    <RunNothing run={s.run}>{follow?.body}</RunNothing>
+  ) : (
+    <FixBody s={s} onAnswer={answer} follow={follow} />
+  );
+  return shell(s.title, s.status, body, footer ?? undefined, footer ? footerNote : undefined);
 }
 
 /* The approved drawer's order (Flow 12, 791:264033): the outcome in one strong line with its facts
    under it, what changed, then the agent's notes. */
-function FixBody({ s, onAnswer }) {
+function FixBody({ s, onAnswer, follow }) {
+  // one left edge with the sheet's title (audit 4, item 5): each block takes the inset; the questions' groups bring theirs
   return (
     <Flow gap={24}>
-      {s.outcome ? (
-        <Flow gap={4}>
-          <TextStack body={<Words text={s.outcome} />} />
+      {s.outcome || s.kept ? (
+        <Flow gap={4} inset>
+          {s.outcome ? <TextStack body={<Words text={s.outcome} />} /> : null}
           {s.gate ? <TextStack subtitle={s.gate} /> : null}
+          {s.kept ? <TextStack body={s.run?.landed === true ? 'Accepted, and its change is in BELLA.' : 'Merging and pushing stay with a maintainer.'} /> : null}
         </Flow>
       ) : null}
-      {s.kept ? <TextStack body={`Kept on ${s.branch}. Merging and pushing stay with a maintainer.`} /> : null}
+      {follow?.body}
+      <Flow gap={24} inset>
       {s.after ? (
         // after Accept: what CHIP does next, live, one numbered step each, until the last one
         <Flow gap={8}>
@@ -455,9 +495,11 @@ function FixBody({ s, onAnswer }) {
         </Flow>
       ) : null}
       {s.diff ? <Change diff={s.diff} proves={s.proves} branch={s.branch} /> : null}
-      {s.notes ? <Notes summary={s.notes} onAnswer={onAnswer} /> : null}
+      {/* a run whose questions CHIP asks above has one place to answer them, never a second "add it" start */}
+      {s.notes ? <Notes summary={s.notes} onAnswer={s.run?.questions?.length ? undefined : onAnswer} /> : null}
       {s.merge ? <TextStack subtitle="CHIP doesn’t merge. Keep branch marks it ready for a maintainer to merge in git; Undo deletes it." /> : null}
       {s.can === 'run' && s.thisWill ? <TextStack subtitle={`Run the fix will ${s.thisWill}`} /> : null}
+      </Flow>
     </Flow>
   );
 }

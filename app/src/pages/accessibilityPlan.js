@@ -17,20 +17,15 @@ const drafts = (l) => l.group === 'draft' || l.group === 'contract';
 /* The run's brief line for one thing an agent writes: a part's record, its contract and record, or its pairs. */
 const writeLine = (name, l) => {
   if (l.check === 'contrast') return `- ${l.how ?? `${name}: add its contrast pairs to PAIRS in scripts/contrast-pairs.mjs.`}`;
+  if (l.how) return l.how;
   if (l.group === 'contract') return `- ${name}: write its Tier 3 contract from the exported Props first (contract-parity must pass), then draft $extensions.bella.a11y in it.`;
   return `- ${name}: draft $extensions.bella.a11y in tokens/contracts.json from its .tsx, CSS and tokens (${l.need.toLowerCase()}).`;
 };
 
 /* The run is headless and its prompt says "nobody will answer: decide". What is hers is therefore said in so many words:
-   write nothing for it, ask in the summary. Parts with no colours of their own are one question for all of them. */
+   write nothing for it, ask in the summary. */
 function askLines(parts) {
-  const ask = parts.flatMap((p) => p.lines.filter((l) => l.group === 'decide').map((l) => ({ name: p.part, ...l })));
-  const colourless = ask.filter((l) => l.noColour).map((l) => l.name);
-  const rest = ask.filter((l) => !l.noColour);
-  return [
-    ...rest.map((l) => `- Question, ${l.name} (${LABEL[l.check]}): ${l.need}`),
-    colourless.length ? `- Question, one for ${colourless.join(', ')}: no colours of their own. How should a contract say so? Propose a field CHIP's Contrast count can read; add no pair and no field.` : null,
-  ].filter(Boolean);
+  return parts.flatMap((p) => p.lines.filter((l) => l.group === 'decide').map((l) => `- Question, ${p.part} (${LABEL[l.check]}): ${l.need}`));
 }
 
 function briefOf({ intro, parts, leave = [] }) {

@@ -151,7 +151,6 @@ export function ReadingGroups({ groups, single = true, openFirst = false, label 
                 {items.map((it, k) => (
                   <ListRow
                     key={it.key ?? it.title}
-                    as="div"
                     layout="inline"
                     title={it.title}
                     description={it.line}

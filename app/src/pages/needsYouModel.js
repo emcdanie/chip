@@ -138,7 +138,8 @@ const pathOf = (href) => {
 };
 /** A card she has answered (not sent yet, or sent and not read back yet): it leaves the queue at once. */
 export function isAnsweredHere(card, st = readDrafts()) {
-  if (card.kind === 'fixes') return !!st.fixes[card.id]?.answer || (card.id in st.fixSent && st.fixSent[card.id] === (card.fixes?.changedAt ?? null));
+  // a run's question is answered the same way as a review card: marked, then sent in one message
+  if (card.kind === 'fixes' || card.kind === 'question') return !!st.fixes[card.id]?.answer || (card.id in st.fixSent && st.fixSent[card.id] === (card.fixes?.changedAt ?? null));
   if (card.open?.kind !== 'page') return false;
   const src = pathOf(card.open.href);
   return !!st.reviews[src]?.done || st.reviewSent[src] === card.line;
@@ -170,7 +171,7 @@ export function fixCardBody(area, draft) {
 export function markedCountOf(cards, st = readDrafts()) {
   const pages = Object.values(st.reviews ?? {}).filter((s) => countAnswers(s) > 0).length;
   const fixes = (cards ?? []).filter((c) => {
-    const d = c.kind === 'fixes' ? st.fixes?.[c.id] : null;
+    const d = c.kind === 'fixes' || c.kind === 'question' ? st.fixes?.[c.id] : null;
     return d && (d.answer || (d.note ?? '').trim() || (d.pins ?? []).some((p) => (p.note ?? '').trim()));
   }).length;
   return pages + fixes;

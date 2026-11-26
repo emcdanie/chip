@@ -16,7 +16,8 @@ import { BASE, measureBench, prepare, readResult, runCheck, staged } from './che
 import { gapFix } from './gaps.mjs';
 import { folderPath } from './folders.mjs';
 
-const ACTIONS = join(DATA_DIR, 'actions.jsonl');
+// CHIP_ACTIONS_FILE: a test run writes its own log, so a test never shows up in History
+const ACTIONS = process.env.CHIP_ACTIONS_FILE || join(DATA_DIR, 'actions.jsonl');
 const FIX_BRANCH = /^chip\/fix-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const git = (args, cwd = BELLA) => execFileSync('git', ['-C', cwd, '--no-optional-locks', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const hasBranch = (b) => !!git(['branch', '--list', b]).trim();

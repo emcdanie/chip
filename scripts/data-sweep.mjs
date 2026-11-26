@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { noColourBy } from '../app/src/noColour.js';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -176,7 +177,14 @@ for (const f of ['bella.json', 'foundations.json']) {
 // ---- Health -----------------------------------------------------------------
 const pairs = (await json('/contrast-pairs')).pairs ?? [];
 const pairToks = new Set(pairs.flatMap((p) => [p.fg, ...String(p.bg).split(' over ')]).flatMap((s) => s.match(/--[\w-]+/g) ?? []));
-missing.contrast = comps.filter((c) => ![...tokensOf[c]].some((t) => pairToks.has(t)));
+// a part with no colour of its own needs no pair (26 Nov): its contract records none, or its CSS and markup set none
+const contractsOf = JSON.parse(readFileSync(join(B, 'tokens/contracts.json'), 'utf8')).component;
+const noColour = (c) => {
+  const dir = join(B, 'src/components', c);
+  const text = (re) => readdirSync(dir).filter((f) => re.test(f) && !/\.(stories|test)\./.test(f)).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
+  return noColourBy({ ext: contractsOf[c.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()]?.$extensions?.bella, css: text(/\.css$/), markup: text(/\.tsx?$/) });
+};
+missing.contrast = comps.filter((c) => ![...tokensOf[c]].some((t) => pairToks.has(t)) && !noColour(c));
 // Component checks rows: the check's short name, its state line ("Failing: 30 parts to go", 26 Nov), then "N of M"
 const ROWS = { Story: 'story', Docs: 'docs', Contract: 'contract', Spec: 'dsds', Contrast: 'contrast', Accessibility: 'a11y' };
 for (const [title, id] of Object.entries(ROWS)) {

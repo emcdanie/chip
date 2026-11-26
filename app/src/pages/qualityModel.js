@@ -48,7 +48,7 @@ const startsAJob = (props) => props.some((p) => /^(onClick|href)$/.test(p));
  *   a11y: the contract's sentence; anatomy: the part's pins with measured contrast; touch: { w, h } from the live part
  *   propNames: every prop the contract lists; rendersAs: the spec's element; minTarget: bella.json's
  */
-export function a11yFacts({ a11y, anatomy = [], touch, propNames = [], rendersAs, minTarget }) {
+export function a11yFacts({ a11y, anatomy = [], touch, propNames = [], rendersAs, minTarget, noColour = null }) {
   const text = String(a11y ?? '');
   const sents = sentences(text);
   const out = [];
@@ -76,6 +76,7 @@ export function a11yFacts({ a11y, anatomy = [], touch, propNames = [], rendersAs
   const textRatios = sents.filter((s) => /label|text|field|placeholder/i.test(s)).flatMap(ratiosIn);
   if (weakest) out.push({ id: 'contrast', state: weakest.ratio >= weakest.bar ? 'ok' : 'fail', value: weakest.ratio, unit: 'to 1', target: weakest.bar, targetUnit: ':1', how: `Weakest of ${pairs.length} pairs: ${weakest.title}, ${weakest.ratio.toFixed(2)}:1. Needs ${weakest.bar}:1.`, source: 'BELLA contrast pairs' });
   else if (textRatios.length) out.push({ id: 'contrast', state: Math.min(...textRatios) >= 7 ? 'ok' : 'fail', value: Math.min(...textRatios), unit: 'to 1', target: 7, targetUnit: ':1', how: `Weakest text ratio in the contract: ${Math.min(...textRatios).toFixed(2)}:1. Needs 7:1.`, source: 'contract a11y' });
+  else if (noColour) out.push({ id: 'contrast', state: 'none', value: null, how: `It has no colour of its own, so it needs no pair: it takes the colour around it (${noColour === 'contract' ? 'recorded in its contract' : 'measured from its CSS'}).` });
   else out.push({ id: 'contrast', state: 'none', value: null, how: 'No contrast pair is declared for this part.' });
 
   // 4 role and name

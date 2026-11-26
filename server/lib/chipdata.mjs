@@ -15,6 +15,7 @@ import { ROOT, BELLA_JSON, BELLA_DIR } from './config.mjs';
 import { sessionTasks, ACTIVE_MIN, SESSION_HOURS } from './lanes.mjs';
 import { workRepos } from './projects.mjs';
 import { folderPath } from './folders.mjs';
+import { WORK_REQUEST } from '../../app/src/runRules.js';
 
 const iso = (ms) => new Date(ms).toISOString();
 const readJson = (f) => {
@@ -548,8 +549,8 @@ export function plainReply(results) {
 // answer, in one line; a request for work gets the plan route (a plan first, nothing runs). Never "open a session".
 export const CAN_ANSWER = 'what is running, what each session last reported, what landed today, what needs you, the Work board, where a piece of work is, and BELLA’s checks (on system, drift, gaps, the gate, audits, contrast)';
 export const NO_DATA = `CHIP’s data doesn’t cover that. I can answer ${CAN_ANSWER}.`;
-// a request for work, not a question: her imperative, or "can you ..."
-export const WORK_REQUEST = /^\s*(please\s+)?(make|add|fix|build|change|update|create|write|remove|delete|rename|move|redo|rebuild|refactor|implement|draft|turn|put|set up|clean|tidy|run|start|send|open a (pr|pull request)|align|replace)\b|^\s*(can|could|would|will) you\s+(please\s+)?(make|add|fix|build|change|update|create|write|remove|rename|move|redo|rebuild|implement|draft|turn|put|set up|clean|tidy|run|start|align|replace)\b|^\s*(i want|i need|let'?s|we need to)\b(?!\s+(to\s+)?(know|see|understand|check|find out|hear|ask)\b)/i;
+// a request for work, not a question: the one pattern the chat, the board and the run guard share (app/src/runRules.js)
+export { WORK_REQUEST };
 export function noDataReply(question) {
   return WORK_REQUEST.test(String(question ?? ''))
     ? { reply: 'That is work for an agent, not a question CHIP’s data answers. See the plan: an agent’s steps for it, and nothing runs until you press Start.', offerPlan: true }

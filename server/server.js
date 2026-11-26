@@ -40,6 +40,7 @@ import { ciReadAt, ciRuns, warmCi, systemMap } from './lib/map.mjs';
 import { notionState, saveNotionToken } from './lib/connections.mjs';
 import { readSource, sourceList } from './lib/sources.mjs';
 import { figmaKeyState, saveFigmaKey, saveFigmaToken, testFigma } from './lib/figma-key.mjs';
+import { QUESTION_REFUSED } from '../app/src/runRules.js';
 import { projectDetail, projectList, projectsSummary, saveNote, startDev, stopDev, workRepos } from './lib/projects.mjs';
 import { newRoutes } from './lib/new-routes.mjs';
 import { startJobs } from './lib/starts.mjs';
@@ -681,6 +682,7 @@ app.post('/work/ideas', (req, res) => {
     dropBoardCache();
     res.json(idea);
   } catch (e) {
+    if (e.message === QUESTION_REFUSED) return res.status(409).json({ error: e.message, refused: true });
     errorOut(res, e);
   }
 });
@@ -702,8 +704,10 @@ app.get('/runs/:id', (req, res) => {
 app.post('/runs', async (req, res) => {
   if (!sameApp(req, res)) return;
   try {
-    res.json(await startRun({ approved: req.body?.approved === true, brief: req.body?.brief, title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 120) : null, from: typeof req.body?.from === 'string' ? req.body.from.slice(0, 60) : null }));
+    res.json(await startRun({ approved: req.body?.approved === true, brief: req.body?.brief, title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 120) : null, from: typeof req.body?.from === 'string' ? req.body.from.slice(0, 60) : null, again: typeof req.body?.again === 'string' ? req.body.again.slice(0, 40) : null }));
   } catch (e) {
+    // a start CHIP refuses says why in its own words, with where to go (never the plain-error fallback)
+    if (e.refusal) return res.status(409).json({ error: e.message, refused: true, settled: e.settled, open: e.open });
     errorOut(res, e);
   }
 });

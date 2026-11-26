@@ -25,13 +25,8 @@ import useNarrow from './useNarrow.js';
 import Notification from '@bella/components/Notification/Notification';
 import { openRun } from '../Runs.jsx';
 import { plainStop } from '../runClock.js';
-
-// a summary's first sentence, without markdown ticks or stars, for a one-line alert
-const firstSentence = (t) => {
-  // its first clause only, so the alert stays one line ("No pairs added, so I changed no files…" → "no pairs added")
-  const c = String(t ?? '').replace(/[`*]/g, '').trim().split(/(?<=[.!?])\s|[,;:]\s/)[0]?.replace(/\.$/, '') ?? '';
-  return c ? `${c[0].toLowerCase()}${c.slice(1)}` : '';
-};
+import { whyNothing } from '../runWords.js';
+import { jobKey, settledJobs, stillToDo } from '../runRules.js';
 
 const post = (url, body) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
@@ -85,6 +80,18 @@ export function useFixPlan(plan, onBefore) {
     setEditing(false);
   }, [plan?.brief]);
   if (!plan) return { body: null, footer: undefined, footerNote: undefined, notice: null };
+  // this job ran and found nothing to change: CHIP does not propose it again (26 Nov); its record is one press away,
+  // and only there can it be started again
+  const nothing = settledJobs(live?.[0]?.runs ?? []).get(jobKey(brief));
+  if (nothing) {
+    const see = () => (onBefore?.(), openRun(nothing.id));
+    return {
+      body: null,
+      footer: <Button variant="primary" onClick={see}>See that run</Button>,
+      footerNote: 'It ran and changed nothing, so CHIP does not propose it again.',
+      notice: <Notification tone="info" message={`Nothing to change. ${whyNothing(nothing.summary)}`} />,
+    };
+  }
   const lines = brief.split('\n').map((l) => l.trim()).filter(Boolean);
   const lead = lines[0]?.startsWith('- ') ? null : lines[0];
   // a plan may give a short line per step for reading (plan.outline); the full brief is what Edit shows and what runs.
@@ -127,10 +134,11 @@ export function useFixPlan(plan, onBefore) {
   const first = (plan.summary ?? '').match(/^.+?[.!?](?=\s|$)/)?.[0] ?? plan.summary;
   const [took, why] = (plan.minutes ?? '').split(/:\s*/);
   // this plan's newest run, read live: the steps say Done, Now or Left from it (and the footer says where it is)
-  const run = (live?.[0]?.runs ?? []).filter((r) => r.title === plan.title).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0];
+  // a run of the same title that changed nothing was another job (a different brief): it says nothing about this plan
+  const run = (live?.[0]?.runs ?? []).filter((r) => r.title === plan.title && r.status !== 'nochange').sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0];
   const runDone = run ? (run.steps ?? []).filter((x) => x.status === 'done' || x.done).length : 0;
   const stepState = (i) => {
-    if (!run || ['failed', 'login', 'nochange', 'undone'].includes(run.status)) return 'pending';
+    if (!run || ['failed', 'login', 'undone'].includes(run.status)) return 'pending';
     if (['passed', 'kept'].includes(run.status)) return 'done';
     return i < runDone ? 'done' : i === runDone ? 'current' : 'pending';
   };
@@ -233,7 +241,7 @@ export function useFixPlan(plan, onBefore) {
   const idea = (live?.[1]?.board?.ideas ?? []).find((i) => i.title === plan.title);
   const lane = idea ? live?.[1]?.board?.place?.[idea.id]?.lane ?? 'next' : null;
   const ACTIVE = ['starting', 'running', 'gate'];
-  const LANDLESS = ['failed', 'login', 'nochange'];
+  const LANDLESS = ['failed', 'login'];
   const LANE = { ideas: 'Ideas', next: 'Next', now: 'Now', shipped: 'Shipped', 'not-doing': 'Not doing' };
   let footer;
   let footerNote;
@@ -246,8 +254,10 @@ export function useFixPlan(plan, onBefore) {
   } else if (run && ['passed', 'kept'].includes(run.status)) {
     footer = <Button variant="primary" onClick={open(run.id)}>See what changed</Button>;
     footerNote = run.status === 'kept' ? 'Done · kept on its branch' : 'Done · waiting for your Accept';
-    // what is now true, in the drawer where she acts (her review, 24 Nov): the plan's own line, else its title
-    alert = <Notification tone="success" message={plan.doneSays ? `${plan.doneSays[0].toUpperCase()}${plan.doneSays.slice(1)}.` : `Landed: ${plan.title}.`} />;
+    // what is now true, in the drawer where she acts (her review, 24 Nov): the plan's own line only once its change is in
+    // BELLA; before that, what is still to do (26 Nov: it said "drafted" while the counts had not moved)
+    const todo = stillToDo(run);
+    alert = todo.length ? <Notification tone="info" message={`Not counted yet. ${todo[0].text}`} /> : <Notification tone="success" message={plan.doneSays ? `${plan.doneSays[0].toUpperCase()}${plan.doneSays.slice(1)}.` : `Landed: ${plan.title}.`} />;
   } else if (idea && !(run && LANDLESS.includes(run.status) && String(run.startedAt) > String(idea.at ?? ''))) {
     footer = <Button variant="primary" onClick={open(idea.id)}>Open it</Button>;
     footerNote = `On your board in ${LANE[lane] ?? 'Next'}`;
@@ -266,8 +276,7 @@ export function useFixPlan(plan, onBefore) {
     // the last run did not land: what happened, in one line at the top of the drawer, and the run one click away
     // (her review, 24 Nov: "since that is where she acts"; the Contrast plan looked empty next to the others)
     if (run && LANDLESS.includes(run.status)) {
-      const why = run.status === 'nochange' ? `changed nothing${firstSentence(run.summary) ? ` (${firstSentence(run.summary)})` : ''}` : `did not land: ${plainStop(run.error ?? 'it stopped before it finished')}`;
-      alert = <Notification tone={run.status === 'nochange' ? 'attention' : 'danger'} message={`Last run ${why}`} action={{ label: 'See the run', onClick: () => (onBefore?.(), openRun(run.id)) }} />;
+      alert = <Notification tone="danger" message={`Last run ${plainStop(run.error ?? 'it stopped before it finished').replace(/^Did/, 'did')}`} action={{ label: 'See the run', onClick: () => (onBefore?.(), openRun(run.id)) }} />;
     }
   }
   // notice: the one-line bar the drawer shows at the top of its content (ReadingDrawer `notice`; rule "Notices are

@@ -15,6 +15,7 @@ import { CHECKS } from './healthModel.js';
 const LINK_WORDS = { story: 'Open story', docs: 'Open docs', contract: 'Matches the code', dsds: 'In the spec', contrast: 'Pairs declared', a11y: 'Notes written' };
 const MISSING_WORDS = { story: 'No story', docs: 'No doc page', contract: "Doesn't match", dsds: 'Not in the spec', contrast: 'No pair', a11y: 'No checks' };
 const ORDER = ['story', 'docs', 'contract', 'dsds', 'contrast', 'a11y'];
+const NO_COLOUR = { contract: 'No colour of its own, in its contract', css: 'No colour of its own, in its CSS' };
 /* The contract's state names in Figma's words. */
 const STATE_WORDS = { default: 'Default', resting: 'Default', rest: 'Default', hover: 'Hover', active: 'Pressed', pressed: 'Pressed', focus: 'Focus', disabled: 'Disabled' };
 
@@ -22,18 +23,21 @@ const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 export const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null);
 const firstSentence = (s) => (s ?? '').replace(/\s+/g, ' ').trim().match(/^.*?[.!?](\s|$)/)?.[0].trim() ?? (s ?? '').trim();
 
-export function componentsModel({ components = [], gaps = {}, version, checkedAt }) {
+export function componentsModel({ components = [], gaps = {}, noColour = {}, version, checkedAt }) {
   const parts = components
     .map((c) => {
       // the published content's order and words (690:490822, 21 Nov): Story, Docs, Contract, Machine-readable spec, Contrast, A11y; Figma set is the seventh row (ChecksCard)
       const checks = ORDER.map((id) => CHECKS.find((k) => k.id === id)).map((k) => {
         const ok = !gaps[k.id]?.[c.name];
-        return { id: k.id, title: k.id === 'story' ? 'Story' : k.title, ok, words: ok ? LINK_WORDS[k.id] : MISSING_WORDS[k.id], action: k.action };
+        // covered with no pair: the part has no colour of its own (noColour says how CHIP knows)
+        const none = ok && k.id === 'contrast' ? noColour[c.name] : null;
+        return { id: k.id, title: k.id === 'story' ? 'Story' : k.title, ok, words: none ? NO_COLOUR[none] : ok ? LINK_WORDS[k.id] : MISSING_WORDS[k.id], action: k.action, ...(none ? { noColour: none } : {}) };
       });
       const pass = checks.filter((k) => k.ok).length;
       return {
         id: c.id ?? c.name,
         name: c.name,
+        noColour: noColour[c.name] ?? null,
         category: c.category ?? 'Other',
         lede: firstSentence(c.description),
         variants: c.variants ?? [],
@@ -69,7 +73,7 @@ export function componentsModel({ components = [], gaps = {}, version, checkedAt
 export function useComponents() {
   const { data, error, reload } = useCached(['/data/bella.json', '/gaps'], { live: true });
   const model = useMemo(
-    () => (data ? componentsModel({ components: data[0].components, gaps: data[1].gaps, version: data[0].source?.version, checkedAt: data[1].at }) : null),
+    () => (data ? componentsModel({ components: data[0].components, gaps: data[1].gaps, noColour: data[1].noColour, version: data[0].source?.version, checkedAt: data[1].at }) : null),
     [data],
   );
   return { model, error, reload };
@@ -199,7 +203,7 @@ export function studioChecks({ part, checks, drift, lint, gate, gaps, gapsAt, li
           ...(g.where?.[0] ? [{ title: 'Where', value: `${g.where[0].file} · ${g.where[0].field}` }] : []),
           ...(g.suggest?.text ? [{ title: 'Start from', value: firstSentence(g.suggest.text) }] : []),
         ]
-      : [{ title: 'Result', value: k.id === 'contrast' && weakest ? `Weakest: ${weakest}` : k.words }];
+      : [{ title: 'Result', value: k.id === 'contrast' && weakest && !k.noColour ? `Weakest: ${weakest}` : k.words }];
     rows.push({ id: k.id, ran: gapsAt ?? null, title: STORY_TITLE[k.id] ?? k.title, tone: k.ok ? 'success' : 'danger', value: k.ok ? 'pass' : k.words, items, why, href: links[k.id] ?? null });
   }
   if (!lint || lint.read === false)

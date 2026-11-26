@@ -124,6 +124,13 @@ for (const width of WIDTHS) {
           const cut = [...body.querySelectorAll('td, th, p, li')].filter((e) => e.scrollWidth > e.clientWidth + 1 || /…$/.test(e.textContent.trim())).length;
           return { empty: Math.round(B.bottom - last), cut };
         });
+        // a finished count has nothing to list (contrast at 100%, 26 Nov): its drawer says so and cuts no text
+        const done = table ? null : await page.evaluate(() => {
+          const body = [...document.querySelectorAll('dialog[open]')].at(-1)?.querySelector(':scope > [role="region"]');
+          if (!body || !/Every part is covered/.test(body.innerText)) return null;
+          return { cut: [...body.querySelectorAll('p, li')].filter((e) => e.scrollWidth > e.clientWidth + 1 || /…$/.test(e.textContent.trim())).length };
+        });
+        if (done && !done.cut) { acc.lines.push(`ok   ${width} ${d.name}: every part is covered, nothing to list; 0 cut`); return; }
         if (!table) { acc.lines.push(`FAIL ${width} ${d.name} groups: no groups or table found, nothing measured`); acc.bad++; return; }
         const off = table.empty > 160 || table.cut;
         acc.lines.push(`${off ? 'FAIL' : 'ok  '} ${width} ${d.name}: a table, no groups; ${table.empty}px under the last content, ${table.cut} cut`);

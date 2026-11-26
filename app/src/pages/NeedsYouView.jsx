@@ -41,6 +41,7 @@ import StatusDot from '@bella/components/StatusDot/StatusDot';
 import { CardStrip } from '../templates/Workbench.jsx';
 import { decisionOf, fixTitle } from './workModel.js';
 import { githubAndTell } from './githubActions.js';
+import { OWN_ANSWER, USE_RECOMMENDED, questionCard } from '../runRules.js';
 import { SETS, cheersTracker, emptyView, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
 import { markOf } from '../templates/marks.js';
 import { confetti } from '../templates/confetti.js';
@@ -49,6 +50,8 @@ import { confetti } from '../templates/confetti.js';
 const CHEERS = ['--color-background-brand', '--color-border-accent-1', '--color-background-accent-2', '--color-background-accent-3', '--color-background-accent-4'];
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// the review server, for an answer that has no review page of its own (a run's question)
+const BOARD = 'http://localhost:3123';
 // an option's short name on the segmented control: its letter ("A · Tools fixed" -> A), else its words
 
 /* the picture: fits the room, a click drops a pin and its comment box, like Figma comments (PicturePins, shared with
@@ -214,8 +217,9 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const shots = shownCard?.shots ?? [];
   const shot = shots[Math.min(shotAt[shownCard?.id] ?? 0, shots.length - 1)];
   const area = current?.kind === 'fixes' ? current.fixes : null;
+  const asked = current?.kind === 'question' ? current : null; // a run's question, answered here
   const [ghBusy, setGhBusy] = useState(false); // a GitHub card's Push / Accept / Update / Close while it runs
-  const fix = (area && fixes[current.id]) || {};
+  const fix = ((area || asked) && fixes[current.id]) || {};
   const setFix = (patch) => setFixes((f) => ({ ...f, [current.id]: { ...(f[current.id] ?? {}), ...(typeof patch === 'function' ? patch(f[current.id] ?? {}) : patch) } }));
   const pins = area ? fix.pins ?? [] : state.pins ?? [];
   // a new card or picture opens fitted, with its comment field shut
@@ -225,7 +229,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
 
   const pageOf = (c) => (c.open?.kind === 'page' ? pages[c.open.href]?.page : null);
   const touched = useMemo(() => Object.entries(answers).filter(([, s]) => countAnswers(s) > 0), [answers]);
-  const fixTouched = cards.filter((c) => c.kind === 'fixes' && (fixes[c.id]?.answer || (fixes[c.id]?.note ?? '').trim() || (fixes[c.id]?.pins ?? []).some((p) => (p.note ?? '').trim())));
+  const fixTouched = cards.filter((c) => (c.kind === 'fixes' || c.kind === 'question') && (fixes[c.id]?.answer || (fixes[c.id]?.note ?? '').trim() || (fixes[c.id]?.pins ?? []).some((p) => (p.note ?? '').trim())));
   // one count for the footer's steps, Send all and the leave guard (needsYouModel)
   const markedCount = markedCountOf(cards, st);
   const pile = pileProgress({ total: cards.length, waiting: queue.length, marked: markedCount });
@@ -329,10 +333,10 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       if (Object.keys({ ...s.A, ...s.T }).length || Object.values(s.N ?? {}).some((n) => (n ?? '').trim())) cardsOut.push(...decisionBody(p.page, s).cards.filter((c) => c.answer || c.thumb || c.note));
       if ((s.pins ?? []).some((x) => x.note.trim())) markups.push(markupBody(p.page, s.pins.filter((x) => x.note.trim()), `${window.innerWidth}x${window.innerHeight}`));
     }
-    for (const c of fixList) cardsOut.push(fixCardBody(c.fixes, fixes[c.id]));
+    for (const c of fixList) cardsOut.push(c.kind === 'question' ? questionCard(c.run, c.question, fixes[c.id]) : fixCardBody(c.fixes, fixes[c.id]));
     const n = list.reduce((k, [, s]) => k + countAnswers(s), 0) + fixList.length;
     const firstReview = reviewCards.find((c) => list.some(([src]) => pageOf(c)?.src === src));
-    const to = firstReview ? firstReview.open.href : fixList[0].fixes.url;
+    const to = firstReview ? firstReview.open.href : fixList.find((c) => c.fixes)?.fixes.url ?? BOARD;
     try {
       const r = await fetch(answersUrl(to), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'batch', page: `Needs you · ${plural(n, 'answer')}`, url: '/needs-you', cards: cardsOut, markups }) });
       if (!r.ok) throw new Error('refused');
@@ -344,7 +348,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       setAnswers((a) => Object.fromEntries(Object.entries(a).filter(([src]) => !srcs.has(src))));
       const ids = new Set(fixList.map((c) => c.id));
       // a sent answer stays out of the queue until the board reads it back (or a picture changes after it)
-      setFixSent((m) => ({ ...m, ...Object.fromEntries(fixList.filter((c) => fixes[c.id]?.answer).map((c) => [c.id, c.fixes.changedAt ?? null])) }));
+      setFixSent((m) => ({ ...m, ...Object.fromEntries(fixList.filter((c) => fixes[c.id]?.answer).map((c) => [c.id, c.fixes?.changedAt ?? null])) }));
       setFixes((f) => Object.fromEntries(Object.entries(f).filter(([id]) => !ids.has(id))));
       setPicked(new Set());
       setMsg({ result: { n, at: done.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) } });
@@ -364,7 +368,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
   const bar = <SendBar count={0} onSend={() => send()} sending={sending} result={msg?.result} failed={msg?.failed} onBack={back} onDismiss={() => setMsg(null)} inFlow />;
   // the answered cards, one strip under the queue: a draft reads Marked until Send all, then Sent, then what she said
   const doneItems = done.map((c) => {
-    const draft = c.kind === 'fixes' ? fixes[c.id] : null;
+    const draft = c.kind === 'fixes' || c.kind === 'question' ? fixes[c.id] : null;
     const said = c.answer?.answer;
     const status = draft?.answer ? `Marked · ${saidWord(draft.answer)}` : c.kind === 'fixes' && c.id in fixSent && !said ? 'Sent' : said ? saidWord(said) : c.open?.kind === 'page' && answers[pathOfHref(c.open.href)]?.done ? 'Marked' : 'Sent';
     return { id: c.id, title: c.title, line: c.line, status, tone: /^Marked/.test(status) ? 'info' : 'success', change: isChangeAsked(draft?.answer ?? said) };
@@ -420,13 +424,25 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     if (!isDone) advance(current.id);
   };
 
-  const gh = current && !isReview && !area ? (() => {
+  const gh = current && !isReview && !area && !asked ? (() => {
     const d = decisionOf(current);
     return d.yes?.call?.github || d.no?.call?.github ? d : null;
   })() : null;
   // what is on the stage: the picture, the page itself when its pictures are drawn by a script, or the card's summary
   const picture = area ? (
     fixView.picture
+  ) : asked ? (
+    <Card>
+      <Flow gap={16}>
+        <TextStack overline={`The run “${asked.run.title}” asks`} title={asked.question.about.join(', ') || 'A question'} titleAs="h3" body={asked.question.text} />
+        {asked.question.recommended ? (
+          <TextStack body={<><Marker>Recommended</Marker>{`: ${asked.question.recommended.text}`}</>} subtitle={asked.question.recommended.source} />
+        ) : (
+          <TextStack subtitle="No reference settles it, so it is yours." />
+        )}
+        {fix.own || !asked.question.recommended ? <Input label="Your answer" multiline value={fix.note ?? ''} onChange={(v) => setFix({ note: v, answer: undefined })} /> : null}
+      </Flow>
+    </Card>
   ) : !isReview ? (
     <Card>
       <Flow gap={16}>
@@ -556,6 +572,30 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
         options={choice.options.map((o) => ({ value: o.label, ...optionButton(o, { pick: choice.pick?.letter === o.letter, narrow: phone }) }))}
       />
     )
+  ) : asked ? (
+    <>
+      {fix.own || !asked.question.recommended ? (
+        <>
+          {asked.question.recommended ? (
+            <Button variant="secondary" size={size} onClick={() => setFix({ own: false, note: '', answer: undefined })}>
+              Back
+            </Button>
+          ) : null}
+          <Button variant="primary" size={size} disabled={!(fix.note ?? '').trim()} ariaPressed={fix.answer === OWN_ANSWER} onClick={() => answerFix(OWN_ANSWER)}>
+            Keep my answer
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button variant="secondary" size={size} onClick={() => setFix({ own: true, answer: undefined })}>
+            Answer differently
+          </Button>
+          <Button variant="primary" size={size} ariaPressed={fix.answer === USE_RECOMMENDED} onClick={() => answerFix(USE_RECOMMENDED)}>
+            {USE_RECOMMENDED}
+          </Button>
+        </>
+      )}
+    </>
   ) : isReview && shownCard ? (
     <>
       {shownCard.options.length ? (
@@ -570,7 +610,11 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       <Button variant="secondary" iconOnly icon="ThumbsDown" ariaLabel="Change it" ariaPressed={T[shownCard.id] === 'down'} onClick={() => toggle('T', shownCard.id, 'down')} />
     </>
   ) : null;
-  const helper = area
+  const helper = asked
+    ? fix.answer
+      ? 'Marked, not sent yet'
+      : 'Use the recommendation, or write your own.'
+    : area
     ? standing ?? (choice.kind === 'look' ? 'Accept says it looks right. Change asks for a comment.' : choice.kind === 'ab' ? `Pick ${choice.options.map((o) => optionButton(o).label).join(' or ')}${choice.pick ? `; my pick is ${choice.pick.letter}` : ''}.` : `Yes or No${choice.pick ? `; my pick is ${choice.pick.letter}` : ''}.`)
     : mine.length
       ? 'Saved, not sent yet'
@@ -608,9 +652,9 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
             </Flow>
           </Flow>
         )}
-        <Flow direction="row" gap={8} align="center" justify="end" style={{ flex: '0 0 auto', marginInlineStart: 'auto', maxInlineSize: '100%' }}>
+        <Flow direction="row" gap={8} align="center" justify="end" wrap={Boolean(asked)} style={{ flex: '0 0 auto', marginInlineStart: 'auto', maxInlineSize: '100%' }}>
           {/* on a phone a look card's Change opens the comment itself, so the row keeps to Change, Accept and Send all */}
-          {phone && area && choice.kind === 'look' && !noteOpen ? null : answerControls || comment ? commentButton : null}
+          {asked || (phone && area && choice.kind === 'look' && !noteOpen) ? null : answerControls || comment ? commentButton : null}
           {answerControls}
           {sendAll}
         </Flow>
@@ -706,8 +750,8 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     <Workbench
       id="needs-stage"
       top={top}
-      title={area ? fixTitle(area) : shownCard?.title ?? current.title}
-      subtitle={area ? (question ? choice.why ?? undefined : area.bullets?.[0] ? area.bullets[0].replace(/\*\*/g, '') : area.line !== area.heading ? area.line : undefined) : [current.line, shownCard?.options.length ? `${shownCard.options.map((o) => optionButton({ label: o.label }).label).join(' or ')}?` : null].filter(Boolean).join(' · ')}
+      title={area ? fixTitle(area) : asked ? 'A run asks' : shownCard?.title ?? current.title}
+      subtitle={area ? (question ? choice.why ?? undefined : area.bullets?.[0] ? area.bullets[0].replace(/\*\*/g, '') : area.line !== area.heading ? area.line : undefined) : asked ? undefined : [current.line, shownCard?.options.length ? `${shownCard.options.map((o) => optionButton({ label: o.label }).label).join(' or ')}?` : null].filter(Boolean).join(' · ')}
       count={pins.length}
       notes={isReview || area ? panel : null}
       picture={picture}

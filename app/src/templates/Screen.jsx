@@ -27,7 +27,7 @@ import Search from './Search.jsx';
 import useNarrow from './useNarrow.js';
 import WorkDock, { BellButton } from './WorkDock.jsx';
 import MarkUp, { useMarkUp } from './MarkUp.jsx';
-import RunStatus from './RunStatus.jsx';
+import RunStatus, { RunNotice } from './RunStatus.jsx';
 import ChipWordmark from './ChipWordmark.jsx';
 
 // A page opens at its top with nothing scrolled or focused, unless a link
@@ -447,6 +447,8 @@ export default function Screen({ place, header, tabs, children }) {
         </>
       }
     >
+      {/* a run that changed nothing says so here, at the top of the content (26 Nov); nothing when there is none */}
+      <RunNotice />
       {children}
     </BellaScreen>
   );

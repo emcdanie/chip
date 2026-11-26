@@ -8,10 +8,10 @@
 // or merges, and her BELLA checkout is never touched.
 import { plainError } from './plain-error.mjs';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { CHIP_CLAUDE_BIN, CHIP_CLAUDE_MODEL, DATA_DIR, plainEnv } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { landFix } from './fixes.mjs';
@@ -19,6 +19,9 @@ import { BASE, prepare } from './checks.mjs';
 import { PROGRESS_DIR } from './lanes.mjs';
 import { logAction, portBusy, sh, strip, visualBlockers } from './review.mjs';
 import { folderPath } from './folders.mjs';
+import { gateLine, plainStep } from '../../app/src/runWords.js';
+import { DRIFT_REFUSED, DRIFT_TODAY, QUESTION_REFUSED, changedNothing, isScratch, jobKey, questionBrief, settledJobs, settledSays, staleDriftBrief } from '../../app/src/runRules.js';
+import { withFollowUp } from './run-questions.mjs';
 
 const RUNS_DIR = join(DATA_DIR, 'runs');
 const RUN_MS = 20 * 60 * 1000;
@@ -137,7 +140,8 @@ export async function gateReady({ deep = false } = {}) {
   // the hook's own port capture, in CHIP's own environment
   let raw = null;
   try {
-    const hook = readFileSync(join(git(['rev-parse', '--git-common-dir']).trim(), 'hooks', 'pre-commit'), 'utf8');
+    // a main checkout answers ".git", a worktree an absolute path: both are read from BELLA
+    const hook = readFileSync(resolve(BELLA, git(['rev-parse', '--git-common-dir']).trim(), 'hooks', 'pre-commit'), 'utf8');
     const line = hook.match(/^BELLA_SB_PORT=\$\(.*\)$/m)?.[0];
     if (!line) add('Gate port', true, 'the hook does not capture a port');
     else {
@@ -302,8 +306,10 @@ const settleNow = () => {
   if (settling || Date.now() - settledAt < 10_000) return;
   settledAt = Date.now();
   const passed = [...runs.values()].filter((r) => r.status === 'passed');
+  const kept = [...runs.values()].filter((r) => r.status === 'kept');
   settling = Promise.all(passed.map(async (r) => [r.id, await bellaProbeAsync(r)]))
     .then((pairs) => settleWith(new Map(pairs)))
+    .then(() => Promise.all(kept.map(async (r) => landed.set(r.id, await landedAsync(r)))))
     .catch(() => {})
     .finally(() => (settling = null));
 };
@@ -313,25 +319,39 @@ const settleSync = () => {
   const facts = new Map([...runs.values()].filter((r) => r.status === 'passed').map((r) => [r.id, bellaProbe(r)]));
   settleWith(facts);
 };
+/* Is a kept run's change in BELLA yet (the checkout the counts read)? true, false, or undefined when git cannot say. */
+const landed = new Map(); // id -> true | false | undefined
+export async function landedAsync(run, { base = BASE, dir = BELLA } = {}) {
+  const f = await bellaProbeAsync(run, { base, dir });
+  if (f.ahead === 0 || f.same === true) return true;
+  if (f.branch === true) return f.ahead === null ? undefined : false;
+  // the branch is gone: only the commit itself being in the base says it landed
+  return run.sha && (await gitAsync(dir, ['merge-base', '--is-ancestor', run.sha, base])) !== null ? true : undefined;
+}
+/* what a page reads: each record with its questions, whether a merge was asked for, and whether it landed */
+const seen = () => {
+  const all = [...runs.values()].map((r) => (r.status === 'kept' && landed.get(r.id) !== undefined ? { ...public_(r), landed: landed.get(r.id) } : public_(r)));
+  return withFollowUp(all, answersNow());
+};
 export const getRun = (id) => {
   settleNow();
-  return runs.has(id) ? public_(runs.get(id)) : null;
+  return runs.has(id) ? seen().find((r) => r.id === id) : null;
 };
 export const listRuns = () => {
   settleNow();
-  return [...runs.values()].map(public_).reverse();
+  return seen().reverse();
 };
 /** What the header indicator reads: the runs going now, and how long runs usually take. */
 export const runClock = () => ({ now: Date.now(), usual: usualRange([...runs.values()]), active: [...runs.values()].filter((r) => ACTIVE.includes(r.status) || r.after?.startedAt && !r.after.endedAt && !r.afterError && r.status === 'kept').map(public_) });
 
 // one line per thing Claude does, in words
-function stepOf(tool) {
+function stepOf(tool, most = 80) {
   const i = tool.input ?? {};
   const f = (p) => String(p ?? '').replace(/^.*?chip-runs\/[^/]+\//, '');
   if (tool.name === 'Edit' || tool.name === 'MultiEdit') return `Edited ${f(i.file_path)}`;
   if (tool.name === 'Write') return `Wrote ${f(i.file_path)}`;
   if (tool.name === 'Read') return `Read ${f(i.file_path)}`;
-  if (tool.name === 'Bash') return `Ran ${String(i.command ?? '').slice(0, 80)}`;
+  if (tool.name === 'Bash') return `Ran ${String(i.command ?? '').slice(0, most)}`;
   if (tool.name === 'Grep' || tool.name === 'Glob') return `Searched for ${String(i.pattern ?? '').slice(0, 60)}`;
   return `Used ${tool.name}`;
 }
@@ -340,9 +360,21 @@ function stepOf(tool) {
  *  A run costs plan usage, so it starts only from its approved plan (click test 22 Nov: one
  *  click on Health started a paid run). The page's plan drawer (templates/RunPlan.jsx) is the
  *  one place that sends approved: true; anything else is refused before Claude is touched. */
-export async function startRun({ brief, title, from, approved, dryRun = false }) {
+/** Why this brief may not start, in words, or null: a question, a drift plan from before the drift fix, or a job whose
+ *  last run changed nothing (unless `again` names such a run of the same job: Start again on its record). */
+export function refusal(brief, list, again = null) {
+  if (questionBrief(brief)) return { why: QUESTION_REFUSED };
+  if (staleDriftBrief(brief)) return { why: DRIFT_REFUSED, open: DRIFT_TODAY };
+  const done = settledJobs(list).get(jobKey(brief));
+  const asked = again ? list.find((r) => r.id === again) : null;
+  if (done && !(asked && changedNothing(asked) && jobKey(asked.brief) === jobKey(brief))) return { why: settledSays(done), settled: done.id };
+  return null;
+}
+export async function startRun({ brief, title, from, approved, dryRun = false, again = null }) {
   if (approved !== true) throw new Error('A run starts only from its approved plan. Open the plan, then Approve plan');
   if (typeof brief !== 'string' || brief.trim().length < 10) throw new Error('No brief to run');
+  const no = refusal(brief, [...runs.values()], again);
+  if (no) throw Object.assign(new Error(no.why), { refusal: true, settled: no.settled, open: no.open });
   const wrong = runBellaProblem({ dir: realBella(), base: BASE }) ?? packagesProblem();
   if (wrong) throw new Error(wrong);
   const busy = [...runs.values()].find((r) => ACTIVE.includes(r.status));
@@ -351,7 +383,7 @@ export async function startRun({ brief, title, from, approved, dryRun = false })
   const id = `${at.toISOString().slice(0, 10).replace(/-/g, '')}-${at.getTime().toString(36).slice(-5)}`;
   const name = title || brief.split('\n')[0].slice(0, 90);
   const branch = `chip/fix-run-${slug(name)}-${id.slice(-5)}`;
-  const run = { id, title: name, from: from || 'a page', brief, branch, base: BASE, status: 'starting', step: 'Checking Claude Code is signed in', steps: [], startedAt: at.toISOString(), summary: null, diff: null, files: [], gate: null, error: null, cost: null, dryRun: !!dryRun };
+  const run = { id, title: name, from: from || 'a page', brief, branch, base: BASE, status: 'starting', step: 'Checking Claude Code is signed in', steps: [], startedAt: at.toISOString(), summary: null, diff: null, files: [], gate: null, error: null, cost: null, dryRun: !!dryRun, ...(again ? { again } : {}) };
   runs.set(id, run);
   mkdirSync(RUNS_DIR, { recursive: true });
   run.briefFile = join(RUNS_DIR, `${id}.md`);
@@ -376,9 +408,51 @@ export async function startRun({ brief, title, from, approved, dryRun = false })
 const step = (run, s) => {
   if (run.step) run.steps.push({ step: run.step, endedAt: new Date().toISOString() });
   run.step = s;
+  run.now = null;
   run.lastStepAt = new Date().toISOString();
   save(run);
 };
+/* the live line: what the agent or the gate is doing now, in plain words (runWords.js) */
+const doing = (run, words, at = new Date().toISOString()) => {
+  run.now = words;
+  run.lastStepAt = at;
+};
+/** One event of Claude's stream, onto the run: each tool use is a step, and the live line follows what it does. */
+export function readEvent(run, m, at = new Date().toISOString()) {
+  if (m?.type === 'system' && m.subtype === 'init') return doing(run, 'Reading the brief', at);
+  if (m?.type !== 'assistant') return undefined;
+  for (const c of m.message?.content ?? []) {
+    if (c.type === 'tool_use') {
+      // the words come from the whole event; the saved step stays the short record
+      const words = plainStep(stepOf(c, Infinity));
+      run.steps.push({ step: stepOf(c), words, endedAt: at, claude: true });
+      doing(run, words, at);
+    } else if (c.type === 'text' && String(c.text ?? '').trim()) doing(run, 'Writing up what it found', at);
+    else if (c.type === 'thinking') doing(run, 'Thinking about what it read', at);
+  }
+  return undefined;
+}
+
+/** What a run changed in its worktree: { changed, left }. A new throwaway file (scratch script, backup, log) is deleted
+ *  from the run's own temporary worktree and listed in `left`, so it is never committed. */
+export function changedFiles(dir) {
+  const lines = git(['status', '--porcelain', '--untracked-files=all'], dir).split('\n').filter(Boolean);
+  const changed = [];
+  const left = [];
+  for (const l of lines) {
+    const f = l.slice(3);
+    if (f === 'node_modules' || f.startsWith('node_modules/') || f.startsWith('storybook-static')) continue;
+    if (/^(\?\?|A )/.test(l) && isScratch(f)) {
+      // staged by the agent or not, it is new here: out of the index and off the disk
+      try {
+        git(['rm', '--cached', '-q', '--ignore-unmatch', '--', f], dir);
+      } catch {}
+      rmSync(join(dir, f), { force: true });
+      left.push(f);
+    } else changed.push(f);
+  }
+  return { changed, left };
+}
 
 async function go(run) {
   const dir = join(tmpdir(), 'chip-runs', run.branch.replace(/\//g, '__'));
@@ -400,12 +474,13 @@ async function go(run) {
     }
     step(run, 'The agent is working on the brief');
     run.status = 'running';
-    const prompt = `${run.brief}\n\n---\nYou are running headless for CHIP. Nobody will answer questions: decide, using AGENTS.md. You are in a fresh worktree of BELLA on the local branch ${run.branch}, made from ${BASE}. Make the change here. Run npm run build if you change tokens, contracts or anything generated. Do not commit, push, merge or switch branches: CHIP commits your change through BELLA's gate afterwards. End with a short summary for Elleta: one line per file changed and why, then anything you could not do.`;
+    const prompt = `${run.brief}\n\n---\nYou are running headless for CHIP. Nobody will answer questions while you work: decide, using AGENTS.md, unless the brief says a point is hers. You are in a fresh worktree of BELLA on the local branch ${run.branch}, made from ${BASE}. Make the change here. Run npm run build if you change tokens, contracts or anything generated. Name any throwaway script scripts/_scratch-<what>.mjs: CHIP deletes those before it commits. Do not commit, push, merge or switch branches: CHIP commits your change through BELLA's gate afterwards. If nothing needs changing, change nothing and say why in your first sentence. End with a short summary for Elleta: one line per file changed and why, then anything you could not do. If something is hers to decide, end with a section headed "Questions", one line each: "- PartName (Check): the question. Recommended: your answer (the reference that settles it)."`;
     const r = await claude(run, prompt, dir);
     run.summary = r.summary;
     run.cost = r.cost;
     if (r.error) throw new Error(r.error);
-    const changed = git(['status', '--porcelain'], dir).split('\n').filter(Boolean).map((l) => l.slice(3)).filter((f) => f !== 'node_modules' && !f.startsWith('storybook-static'));
+    const { changed, left } = changedFiles(dir);
+    if (left.length) run.leftOut = left;
     if (!changed.length) {
       step(run, null);
       run.status = 'nochange';
@@ -416,7 +491,15 @@ async function go(run) {
     run.diff = git(['diff', '--cached'], dir).slice(0, 40000);
     step(run, 'Committing: BELLA’s hook runs the NDA scan and the full gate');
     run.status = 'gate';
-    const cm = await sh('git', ['-C', dir, 'commit', '-q', '-m', `fix: ${run.title}\n\nMade by Claude Code from a CHIP brief (headless), committed through BELLA's gate.`], dir);
+    // the live line follows the gate's own log while BELLA's hook runs
+    const logFile = join(git(['rev-parse', '--absolute-git-dir'], dir).trim(), 'pre-commit-gate.log');
+    const watch = setInterval(() => {
+      try {
+        const w = gateLine(readFileSync(logFile, 'utf8').slice(-4000));
+        if (w && w !== run.now) doing(run, w);
+      } catch {}
+    }, 2000);
+    const cm = await sh('git', ['-C', dir, 'commit', '-q', '-m', `fix: ${run.title}\n\nMade by Claude Code from a CHIP brief (headless), committed through BELLA's gate.`], dir).finally(() => clearInterval(watch));
     if (cm.code !== 0) {
       // the hook writes its log in the worktree's own git dir (BELLA pre-commit, 19 Nov), not /tmp
       let log = cm.out;
@@ -478,7 +561,7 @@ function claude(run, prompt, cwd) {
         } catch {
           continue;
         }
-        if (m.type === 'assistant') for (const c of m.message?.content ?? []) if (c.type === 'tool_use') (run.steps.push({ step: stepOf(c), endedAt: (run.lastStepAt = new Date().toISOString()), claude: true }));
+        readEvent(run, m);
         if (m.type === 'result') result = m;
       }
     });
@@ -585,7 +668,7 @@ export async function afterKeep(run, { only = AFTER_STEPS } = {}) {
       done('Docs regenerated');
     }
     if (on('commit')) {
-      const changed = git(['status', '--porcelain'], dir).split('\n').filter(Boolean).map((l) => l.slice(3)).filter((f) => f !== 'node_modules' && !f.startsWith('storybook-static'));
+      const { changed } = changedFiles(dir);
       if (!changed.length) done('Specs and docs already matched the change');
       else {
         step(run, `Committing ${changed.length} spec and doc ${changed.length === 1 ? 'file' : 'files'} through BELLA's gate`);

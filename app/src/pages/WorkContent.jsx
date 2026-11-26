@@ -390,6 +390,12 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
     if (!c) return;
     focused.current = focusId;
     requestAnimationFrame(() => document.querySelector(`[data-card="${CSS.escape(focusId)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' }));
+    // the link has done its work: it leaves the address, so coming Back to the board never opens the drawer again
+    // (26 Nov: a closed card's drawer came back over the board); the card stays outlined
+    const [at, query = ''] = window.location.hash.split('?');
+    const rest = new URLSearchParams(query);
+    rest.delete('card');
+    window.history.replaceState(window.history.state, '', `${at}${rest.toString() ? `?${rest}` : ''}`);
     open(c);
   });
   const handlers = {

@@ -46,9 +46,9 @@ function RunPlan({ plan, onDone }) {
   const approve = async () => {
     setBusy(true);
     try {
-      const r = await fetch('/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brief, title: plan.title, from: plan.from, approved: true }) });
+      const r = await fetch('/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brief, title: plan.title, from: plan.from, approved: true, again: plan.again }) });
       const run = await r.json().catch(() => ({}));
-      if (!r.ok || run.error) throw new Error(run.error || 'CHIP did not answer');
+      if (!r.ok || run.error) throw Object.assign(new Error(run.error || 'CHIP did not answer'), { refused: run.refused, settled: run.settled, open: run.open });
       if (run.status === 'login' || run.status === 'failed') throw new Error(run.error || 'The agent could not start');
       window.dispatchEvent(new Event('chip:changed'));
       window.dispatchEvent(new CustomEvent('chip:run-started', { detail: { id: run.id } }));
@@ -57,7 +57,9 @@ function RunPlan({ plan, onDone }) {
       onDone({ run, toast: { tone: 'success', text: `Running: ${plan.title}. Its card is on Work with its steps.`, card: run.id } });
     } catch (e) {
       e.shown = true; // the plan's own toast says it; the page adds nothing
-      onDone({ error: e, toast: { tone: 'danger', text: `Not sent: ${e.message.replace(/\.$/, '')}.` } });
+      // a start CHIP refuses (nothing to change, a question, an out of date plan) is said as it is, with where to go
+      const go = e.settled ? { label: 'See that run', onClick: () => window.dispatchEvent(new CustomEvent('chip:run', { detail: { id: e.settled } })) } : e.open ? { label: 'Open today’s plan', onClick: () => (window.location.hash = e.open) } : undefined;
+      onDone({ error: e, toast: e.refused ? { tone: 'info', text: e.message, action: go } : { tone: 'danger', text: `Not sent: ${e.message.replace(/\.$/, '')}.` } });
     }
   };
   return (
@@ -128,6 +130,19 @@ export default function RunPlanHost() {
     window.addEventListener('chip:plan', on);
     return () => window.removeEventListener('chip:plan', on);
   }, []);
+  // leaving the page closes its plan (26 Nov: it stayed open over the next page and over the board on the way back);
+  // nothing was approved, so nothing runs
+  useEffect(() => {
+    if (!plan) return undefined;
+    const at = window.location.hash.split('?')[0];
+    const left = () => {
+      if (window.location.hash.split('?')[0] === at) return;
+      plan.resolve(null);
+      setPlan(null);
+    };
+    window.addEventListener('hashchange', left);
+    return () => window.removeEventListener('hashchange', left);
+  }, [plan]);
   const done = ({ run, error, closed, toast: t }) => {
     if (closed) plan.resolve(null);
     else if (error) plan.reject(error);
@@ -141,7 +156,7 @@ export default function RunPlanHost() {
       {toast ? (
         <Toasts>
           {/* Take me to the board opens Work on this run's card: scrolled to, outlined, opened (#/work?card=<id>, her test 24 Nov) */}
-          <Toast tone={toast.tone} onClose={() => setToast(null)} action={toast.card ? { label: 'Take me to the board', onClick: () => ((window.location.hash = `#/work?card=${encodeURIComponent(toast.card)}`), setToast(null)) } : undefined}>
+          <Toast tone={toast.tone} duration={toast.action ? 0 : undefined} onClose={() => setToast(null)} action={toast.action ? { label: toast.action.label, onClick: () => (toast.action.onClick(), setToast(null)) } : toast.card ? { label: 'Take me to the board', onClick: () => ((window.location.hash = `#/work?card=${encodeURIComponent(toast.card)}`), setToast(null)) } : undefined}>
             {toast.text}
           </Toast>
         </Toasts>

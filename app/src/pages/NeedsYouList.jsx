@@ -24,6 +24,7 @@ import { answersUrl } from './needsYouModel.js';
 import Marker from '@bella/components/Marker/Marker';
 import Keyed from '../templates/Keyed.jsx';
 import { githubAndTell } from './githubActions.js';
+import { useRunFollowUp } from '../templates/RunFollowUp.jsx';
 
 /* when a picture was made or she answered: "24 Nov 14:12" */
 const stamp = (t) => {
@@ -267,7 +268,31 @@ const dotTone = (card) => (card.tone === 'danger' ? 'danger' : card.tone === 'su
  *  the answers at its right edge (the drawer footer rule). */
 export function CardDrawer({ card, onClose, handlers }) {
   if (card.kind === 'fixes') return <FixesDrawer card={card} onClose={onClose} onNotice={handlers.onNotice} />;
+  if (card.kind === 'question') return <QuestionDrawer card={card} onClose={onClose} handlers={handlers} />;
   return <DecisionDrawer card={card} onClose={onClose} handlers={handlers} />;
+}
+/* A run's question from its board card (26 Nov): the question, its recommendation and the answer, sent from the footer. */
+function QuestionDrawer({ card, onClose, handlers }) {
+  const follow = useRunFollowUp({ id: card.run.id, title: card.run.title, questions: [card.question] }, { only: card.question.key });
+  return (
+    <ReadingDrawer
+      open
+      onClose={onClose}
+      label="A run asks"
+      status={card.run.title}
+      footer={
+        <>
+          <Button variant="tertiary" onClick={() => handlers.onOpen(card, { kind: 'run', id: card.run.id })}>
+            Open the run
+          </Button>
+          {follow?.footer}
+        </>
+      }
+      footerNote={follow?.footerNote}
+    >
+      {follow?.body}
+    </ReadingDrawer>
+  );
 }
 function FixesDrawer({ card, onClose, onNotice }) {
   const { picture, body, helper, actions } = FixesDecision({ card, onNotice, framed: false });

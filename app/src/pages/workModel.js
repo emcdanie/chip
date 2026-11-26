@@ -4,6 +4,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import useCached, { fetchCached } from '../templates/useCached.js';
 import { MAIN_LINE, intoMain } from './githubActions.js';
+import { DRIFT_TODAY, jobKey, openQuestions, questionBrief, settledJobs, staleDriftBrief } from '../runRules.js';
+import { nowLine } from '../runWords.js';
 
 const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -193,7 +195,8 @@ function runProgress(r) {
   if (r.status === 'kept') return { ...p, state: 'done', now: 'Kept' };
   if (r.status === 'failed' || r.status === 'login') return { ...p, state: 'error', now: r.error ?? RUN_STEPS[at] };
   if (r.status === 'passed') return { ...p, state: 'waiting', now: RUN_STEPS[3] };
-  return { ...p, state: 'working', now: r.status === 'running' && r.step ? r.step : RUN_STEPS[at] };
+  // while it works, the step line says what it is doing now, from the run's own events (runWords.js)
+  return { ...p, state: 'working', now: ['starting', 'running', 'gate'].includes(r.status) ? nowLine(r) : RUN_STEPS[at] };
 }
 
 /* The card's line: what it is, then how far along ("2 of 5", the step now). */
@@ -234,7 +237,30 @@ function bSession(s, now) {
   };
 }
 
+/* A run that changed nothing is finished work, not a failure (26 Nov): it sits with what is shipped, marked, with no
+   bar and no Run again; its record, which says why, opens from the card. */
+const bNothing = (r) => ({
+  id: r.id,
+  kind: 'run',
+  nothing: true,
+  title: r.title ?? 'Fix',
+  // one line carries the mark (BELLA TaskCard draws no state word without progress); the why is in its record
+  line: ['Nothing to change', r.startedAt ? when(r.startedAt) : null].filter(Boolean).join(' · '),
+  status: 'Nothing to change',
+  tone: 'neutral',
+  needs: false,
+  home: 'shipped',
+  branch: null,
+  startedAt: r.startedAt ? Date.parse(r.startedAt) : null,
+  open: { kind: 'run', id: r.id },
+  runBrief: null,
+  who: 'agent',
+  area: 'Tooling & gate',
+  project: 'BELLA',
+});
+
 function bRun(r, base) {
+  if (r.status === 'nochange') return bNothing(r);
   const p = runProgress(r);
   const what = [afterSteps(r)?.state === 'working' ? 'Accepted, finishing' : afterSteps(r)?.state === 'error' ? 'Accepted, then stopped' : 'Started by you', r.startedAt ? when(r.startedAt) : null, base && r.base && r.base !== base ? `from ${r.base}` : null].filter(Boolean).join(' · ');
   // a run whose after-Accept steps stopped needs her again
@@ -409,12 +435,44 @@ const bComponent = (c) => ({
   project: 'BELLA',
 });
 
+/* A run's question that waits on her (26 Nov, "a run's questions reach her"): one card each, in Now, answerable on it. */
+const bQuestion = (run, q) => ({
+  id: `q-${run.id}-${q.key}`,
+  kind: 'question',
+  title: `${q.about.length ? `${q.about.join(', ')}: ` : ''}${q.text}`,
+  line: q.recommended ? `A run asks · Recommended: ${q.recommended.text}` : 'A run asks · No reference settles it',
+  status: 'Your answer',
+  tone: 'attention',
+  needs: true,
+  home: 'now',
+  question: q,
+  run: { id: run.id, title: run.title },
+  startedAt: run.startedAt ? Date.parse(run.startedAt) : null,
+  who: 'you',
+  area: 'Your call',
+  project: 'BELLA',
+});
+
+/* An idea whose brief may not start as it is (26 Nov): a job that found nothing to change leaves the board; a drift plan
+   from before the drift fix, or a brief made from a question, keeps its card but offers no start. */
+function startable(c, settled) {
+  if (!c.brief || !['idea', 'item', 'component'].includes(c.kind)) return c;
+  if (settled.has(jobKey(c.brief))) return null;
+  if (staleDriftBrief(c.brief)) return { ...c, brief: undefined, line: 'Out of date · written before the drift fix; today’s plan is on Health', status: 'Out of date', open: { kind: 'hash', href: DRIFT_TODAY } };
+  if (questionBrief(c.brief)) return { ...c, brief: undefined, line: 'A question, so there is nothing to run', status: 'Question' };
+  return c;
+}
+
 const hers = (c) => c.kind === 'run' || !!c.moved;
 export function boardModel({ needs = [], runs = [], runBase = null, lanes: extra = null, board = null, gaps = null, now = Date.now() }) {
   const parts = componentsOf(gaps ?? {});
+  const settled = settledJobs(runs);
+  // of the runs that changed nothing, one card per job, and only while that is how the job stands
+  const shownRuns = runs.filter((r) => r.status !== 'nochange' || settled.get(jobKey(r.brief))?.id === r.id || !r.brief);
   const all = [
     ...needs.map(bNeed),
-    ...runs.map((r) => bRun(r, runBase)).map((c, i, a) => (a.filter((o) => o.title === c.title).length > 1 && c.startedAt ? { ...c, title: `${c.title} · ${when(c.startedAt)}` } : c)),
+    ...shownRuns.map((r) => bRun(r, runBase)).map((c, i, a) => (a.filter((o) => o.title === c.title).length > 1 && c.startedAt ? { ...c, title: `${c.title} · ${when(c.startedAt)}` } : c)),
+    ...runs.flatMap((r) => openQuestions(r).map((q) => bQuestion(r, q))),
     ...prsOf(extra?.prs ?? []),
     // everything waiting for her look (24 Nov 10:40): one card per review-fix area she has not answered, one per A/B page
     ...(board?.reviews?.areas ?? []).filter((a) => !a.answered).map(bFixes),
@@ -425,7 +483,7 @@ export function boardModel({ needs = [], runs = [], runBase = null, lanes: extra
     ...(board?.landed ?? []).map(bLanded),
     ...(board?.board?.ideas ?? []).map((i) => ({ id: i.id, kind: 'idea', title: i.title, line: 'Idea · from Talk', status: 'Idea', tone: 'neutral', home: 'ideas', brief: i.brief, area: 'Your call' })),
     ...parts.map(bComponent),
-  ].filter((c) => c.home);
+  ].map((c) => startable(c, settled)).filter((c) => c?.home);
   // a check or idea an agent is already working on leaves its lane: its run shows in Now
   const busy = new Set(runs.filter((r) => ['starting', 'running', 'gate', 'passed'].includes(r.status)).map((r) => r.title));
   const place = board?.board?.place ?? {};
@@ -548,7 +606,8 @@ export function projectStats(model, project = null) {
   const inLane = (id) => (model?.lanes.find((l) => l.id === id)?.cards ?? []).filter(mine);
   const now = inLane('now');
   const waiting = now.filter((c) => c.needs).length;
-  const shipped = inLane('shipped').length;
+  // a run that changed nothing sits with finished work but shipped nothing
+  const shipped = inLane('shipped').filter((c) => !c.nothing).length;
   const atWork = now.length - waiting;
   const cards = (model?.lanes ?? []).reduce((n, l) => n + l.cards.filter(mine).length, 0);
   return { shipped, now: atWork, waiting, total: shipped + atWork + waiting, cards };
@@ -626,6 +685,10 @@ function decide(c) {
     return { ask: `Keep ${c.title}?`, why: 'The agent made the change and BELLA’s gate passed it.', yes: { label: 'Yes, keep it', does: 'keeps the change on its branch and rebuilds its spec and docs', call: { post: `/runs/${c.id}/keep` } }, no: { label: 'No, undo it', does: 'deletes the branch; nothing else changes', call: { post: `/runs/${c.id}/undo` } }, picture: { kind: 'run', id: c.id } };
   if (c.kind === 'run' && (c.status === 'Failed' || c.status === 'Sign in'))
     return { ask: `Run ${c.title} again?`, why: c.progress?.now ? `It stopped: ${c.progress.now}` : 'It stopped before it finished; nothing was kept.', yes: c.runBrief ? { label: 'Yes, run it again', does: 'opens its plan first, then starts a new run on a new branch', call: { again: true } } : { label: 'See why it stopped', does: 'opens the run with what it did and where it stopped', call: { open: c.open } }, no: { label: 'No, close it', does: 'closes it here; nothing is deleted', call: { post: `/runs/${c.id}/close` } }, picture: { kind: 'run', id: c.id } };
+  if (c.kind === 'question') {
+    const q = c.question;
+    return { ask: c.title, why: q.recommended ? `Recommended: ${q.recommended.text}` : 'No reference settles it, so it is yours.', facts: [q.recommended ? `From ${q.recommended.source}` : null, `Asked by the run “${c.run.title}”`].filter(Boolean), yes: { label: 'Answer it', does: 'opens the run with the question and its recommendation', call: { open: { kind: 'run', id: c.run.id } } }, no: later('the question'), picture: null };
+  }
   if (c.kind === 'fixes')
     return { ask: fixTitle(c.fixes), why: c.fixes.line, yes: { label: 'Accept', does: 'says it looks right; the builder hands it over', call: { fixAnswer: 'Accept' } }, no: { label: 'Change', does: 'sends your note on what to change to the builder', call: { fixAnswer: 'Change', note: true } }, picture: null };
   if (c.kind === 'pr-old') {
@@ -665,7 +728,7 @@ function decide(c) {
 /* The order of Needs you while she reviews (24 Nov): what waits on her look first (review-fix areas, newest picture first,
    then the A/B pages), then her runs, then the rest in the board's own order. */
 export function needsOrder(cards) {
-  const rank = (c) => (c.kind === 'fixes' ? 0 : c.kind === 'review' ? 1 : c.kind === 'run' ? 2 : 3);
+  const rank = (c) => (c.kind === 'fixes' ? 0 : c.kind === 'review' ? 1 : c.kind === 'question' || c.kind === 'run' ? 2 : 3);
   return cards.map((c, i) => [c, i]).sort(([a, i], [b, j]) => rank(a) - rank(b) || (rank(a) === 0 ? (b.startedAt ?? 0) - (a.startedAt ?? 0) : i - j)).map(([c]) => c);
 }
 
@@ -677,7 +740,7 @@ export const needsYouCards = (model) => needsOrder((model?.lanes?.find((l) => l.
 /** The feed's count, by kind, from the same list: review folders and A/B pages, CHIP checks, pull requests, runs, the rest. */
 export function needsYouSummary(model) {
   const cards = needsYouCards(model);
-  const KIND = { fixes: 'reviews', review: 'reviews', need: 'checks', pr: 'pullRequests', 'pr-old': 'pullRequests', run: 'runs' };
+  const KIND = { fixes: 'reviews', review: 'reviews', need: 'checks', pr: 'pullRequests', 'pr-old': 'pullRequests', run: 'runs', question: 'runs' };
   const byKind = { reviews: 0, checks: 0, pullRequests: 0, runs: 0, other: 0 };
   for (const c of cards) byKind[KIND[c.kind] ?? 'other'] += 1;
   return { total: cards.length, byKind, cards: cards.map((c) => ({ id: c.id, kind: c.kind, title: c.title })) };
@@ -689,6 +752,7 @@ export function needsYouSummary(model) {
 /* the lane's own colour, as BoardLane's count plate draws it: Ideas ochre, Next navy, Now blue, Shipped green, Not doing pink */
 export const LANE_TAG = { ideas: 'ochre', next: 'navy', now: 'info', shipped: 'success', 'not-doing': 'pink' };
 export function tableStatus(c) {
+  if (c.nothing) return 'Nothing to change';
   // a pull request into main: the table says where it is merged
   if (c.kind === 'pr' && c.note) return c.note;
   const p = c.progress;

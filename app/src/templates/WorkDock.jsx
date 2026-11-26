@@ -427,7 +427,7 @@ export default function WorkDock({ needs: shared }) {
   const waiting = tree?.filter((s) => sessionState(s)[1] === 'attention').length ?? 0;
   const runSplit = useMemo(() => splitRuns(runs), [runs]);
   // a run in her words: running, waiting for your Accept, did not land, or how it closed; the action on the row
-  const RUN_WORD = { running: ['Running', 'info'], passed: ['Waiting for your Accept', 'success'], failed: ['Did not land', 'danger'], login: ['Needs a sign-in', 'attention'] };
+  const RUN_WORD = { running: ['Running', 'info'], passed: ['Waiting for your Accept', 'success'], failed: ['Did not land', 'danger'], login: ['Needs a sign-in', 'attention'], nochange: ['Nothing to change', 'neutral'] };
   const runRow = (r) => {
     const row = activityRow(r, null);
     const [word, tone] = isGoing(r) ? RUN_WORD.running : RUN_WORD[r.status] ?? [r.status === 'kept' ? 'Kept' : r.status === 'undone' ? 'Undone' : 'Closed', 'neutral'];
@@ -779,7 +779,8 @@ export default function WorkDock({ needs: shared }) {
               {finished.slice(0, 5).map((r) => {
                 const row = activityRow(r, null);
                 const failed = row.state === 'failed';
-                return dotRow(r.id, failed ? 'danger' : 'success', row.title, failed ? plainStop(r.error).split(':')[0] : 'Done', go(() => setItem({ kind: 'run', id: r.id })), { word: failed ? 'did not land' : 'done' });
+                const none = r.status === 'nochange';
+                return dotRow(r.id, failed ? 'danger' : none ? 'neutral' : 'success', row.title, failed ? plainStop(r.error).split(':')[0] : none ? 'Nothing to change' : 'Done', go(() => setItem({ kind: 'run', id: r.id })), { word: failed ? 'did not land' : none ? 'nothing to change' : 'done' });
               })}
             </Flow>
           }

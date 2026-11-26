@@ -78,7 +78,7 @@ export function useQuality({ part, detail, studio, touch }) {
   return useMemo(() => {
     if (!part || !detail || !contract) return null;
     const propNames = (contract.props ?? []).map((p) => p.name);
-    const facts = a11yFacts({ a11y: contract.contract?.a11y ?? part.doc.a11y, anatomy: detail.anatomy, touch, propNames: [...new Set([...propNames, ...part.doc.props])], rendersAs: part.doc.rendersAs, minTarget: part.doc.minTarget });
+    const facts = a11yFacts({ a11y: contract.contract?.a11y ?? part.doc.a11y, anatomy: detail.anatomy, touch, propNames: [...new Set([...propNames, ...part.doc.props])], rendersAs: part.doc.rendersAs, minTarget: part.doc.minTarget, noColour: part.noColour });
     const card = scorecard({ facts, part, contract, visual, contractCheck, drift: studio?.drift, stories: studio?.stories });
     const groups = readGroups({ contract, tokens: part.doc.tokens, read: tokenValue });
     return { facts, pins: a11yPins(facts), card, groups, contract };

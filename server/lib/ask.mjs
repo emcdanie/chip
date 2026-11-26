@@ -550,7 +550,7 @@ let dataDeps = {};
 export const setChipDataDeps = (d) => { dataDeps = d; };
 // a question that is about code or design, not about what CHIP measures: only an agent can read it
 const AGENT_WORK = /\b(built|written|implemented|coded) (correctly|right|properly)\b|\bfrom the (stories|story|figma|design)\b|\b(matches?|follows?|same as) (the )?(figma|design|stories|story)\b/i;
-const AGENT_LINE = 'Whether the code is built that way is not something CHIP measures: an agent has to read it.';
+const AGENT_LINE = 'Whether the code is built that way is not something CHIP measures. To have an agent change it, say what to change, starting with a verb.';
 export async function* dataStream(message, sessionId, opts = {}) {
   const id = sessionId || randomUUID();
   const ctx = opts.ctx ?? defaultCtx(dataDeps);
@@ -564,7 +564,7 @@ export async function* dataStream(message, sessionId, opts = {}) {
   if (!results.length) {
     const none = noDataReply(message);
     yield { type: 'provider', id: 'data', place: 'data', model: 'CHIP’s data' };
-    yield { type: 'done', reply: toAgent ? AGENT_LINE : none.reply, sessionId: id, sources: [], data: [], needsAgent: toAgent || none.offerPlan, offerPlan: toAgent || none.offerPlan, next: none.offerPlan ? [] : ['What is running?', 'What landed today?'], provider: 'data', place: 'data', model: 'CHIP’s data', route: opts.routed ? { why: opts.routed.why } : { why: 'Answered from CHIP’s data, no model' }, tokens: { prompt: 0, output: 0 } };
+    yield { type: 'done', reply: toAgent && !none.offerPlan ? AGENT_LINE : none.reply, sessionId: id, sources: [], data: [], needsAgent: none.offerPlan, offerPlan: none.offerPlan, next: none.offerPlan ? [] : ['What is running?', 'What landed today?'], provider: 'data', place: 'data', model: 'CHIP’s data', route: opts.routed ? { why: opts.routed.why } : { why: 'Answered from CHIP’s data, no model' }, tokens: { prompt: 0, output: 0 } };
     return;
   }
   // the record answers itself (how it was built, where to improve, the work): written from the facts, no model, so it can't drift
@@ -595,7 +595,7 @@ export async function* dataStream(message, sessionId, opts = {}) {
   if (own) reply = own;
   else if (!reply || !numbersHeld(reply, results) || SAYS_NO_DATA.test(reply)) reply = plainReply(results);
   if (toAgent) reply = `${reply}\n${AGENT_LINE}`;
-  yield { type: 'done', reply, sessionId: id, sources: shaped.sources, data: shaped.data, needsAgent: toAgent, next: [], provider: own ? 'data' : 'local', place: 'data', model: own ? 'CHIP’s data' : slow?.to ?? modelName, route: own ? { why: 'Answered from the record, no model, free' } : opts.routed ? { why: slow ? `${opts.routed.why}; ${slow.from} did not start in ${Math.round(FIRST_MS() / 1000)} seconds, so ${slow.to} answered` : opts.routed.why, id: opts.routed.id, alt: opts.routed.alt ?? null } : { why: `Local ${modelName} says it from CHIP’s data, free` }, tokens: { prompt: stats.prompt ?? 0, output: stats.output ?? 0 } };
+  yield { type: 'done', reply, sessionId: id, sources: shaped.sources, data: shaped.data, needsAgent: false, next: [], provider: own ? 'data' : 'local', place: 'data', model: own ? 'CHIP’s data' : slow?.to ?? modelName, route: own ? { why: 'Answered from the record, no model, free' } : opts.routed ? { why: slow ? `${opts.routed.why}; ${slow.from} did not start in ${Math.round(FIRST_MS() / 1000)} seconds, so ${slow.to} answered` : opts.routed.why, id: opts.routed.id, alt: opts.routed.alt ?? null } : { why: `Local ${modelName} says it from CHIP’s data, free` }, tokens: { prompt: stats.prompt ?? 0, output: stats.output ?? 0 } };
 }
 
 // questions the data router answers in any scope: how it was built, where the gaps are and how to improve

@@ -36,8 +36,9 @@ test('"usually 4 to 7 min" only from a range', () => {
 test('activity rows say why a run did not land, never silence', () => {
   assert.match(activityRow({ id: 'x', title: 'T', status: 'failed', startedAt: '2026-11-23T09:00:00.000Z', error: 'the gate refused the commit' }).line, /Did not land: the gate refused the commit/);
   const nc = activityRow({ id: 'x', title: 'T', status: 'nochange', startedAt: '2026-11-23T09:00:00.000Z', durationMs: 90000 });
-  assert.equal(nc.state, 'failed');
-  assert.match(nc.line, /Did not land: it changed nothing/);
+  assert.equal(nc.state, 'done');
+  assert.match(nc.line, /Nothing to change/);
+  assert.doesNotMatch(nc.line, /Did not land/);
   assert.equal(activityRow(running, { n: 3, minMs: 240000, maxMs: 420000 }).state, 'running');
 });
 
