@@ -38,7 +38,9 @@ function readConfig() {
 export function projectList() {
   const configured = Array.isArray(readConfig().projects) ? readConfig().projects : FALLBACK;
   // projects made by New › Project (data/projects.json): with no folder of their own they sit in the notes folder CHIP made
-  const made = readStore().map((p) => ({ id: p.id, name: p.name, short: p.short, description: p.description, repo: p.repo ?? madeDir(p.id), pages: { kind: 'none' }, made: true }));
+  // ownRepo false: no folder of its own, so its "repo" is the notes folder inside CHIP's checkout, and git or gh there
+  // would read CHIP's own branches and pull requests (onboarding 26 Nov): workRepos() leaves it out
+  const made = readStore().map((p) => ({ id: p.id, name: p.name, short: p.short, description: p.description, repo: p.repo ?? madeDir(p.id), ownRepo: !!p.repo, pages: { kind: 'none' }, made: true }));
   const list = [...configured, ...made.filter((m) => !configured.some((b) => b.id === m.id))];
   return list
     .filter((p) => p && /^[\w-]+$/.test(p.id ?? '') && p.repo)
@@ -50,6 +52,9 @@ export function projectList() {
     });
 }
 export const projectOf = (id) => projectList().find((p) => p.id === id) ?? null;
+/** The projects whose own folder is there to read git, pull requests and sessions from: every reader of live work uses
+ *  this, never projectList() alone, so a project with no folder never shows CHIP's pull requests as its own. */
+export const workRepos = () => projectList().filter((p) => p.ownRepo !== false && existsSync(p.repo));
 
 /* ---------- shell helpers: read only, short timeouts ---------- */
 const run = (cmd, args, cwd, timeout = 4000) =>
@@ -341,8 +346,9 @@ export async function projectDetail(id, { fresh } = {}) {
   const p = projectOf(id);
   if (!p) return null;
   const b = base(p);
-  // a project made by New › Project that has no repo has nothing to read git from (its notes folder sits inside CHIP's own repo)
-  if (!b.exists || p.made) return { ...b, made: !!p.made, pages: [], bella: null, run: { state: 'none' }, live: null };
+  // a project made by New › Project with no folder has nothing to read git from (its notes folder sits inside CHIP's own
+  // repo); one made with a folder reads its own
+  if (!b.exists || p.ownRepo === false) return { ...b, made: !!p.made, pages: [], bella: null, run: { state: 'none' }, live: null };
   const [lv, rs] = await Promise.all([live(p, fresh), runState(p)]);
   const pages = pagesOf(p);
   return {

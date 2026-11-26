@@ -86,7 +86,9 @@ test('Set up lists what it will make; Approve writes it; Undo removes everything
   const fields = { name: 'Harbour', purpose: 'A ferry timetable', repo: join(home, 'Harbour'), figma: 'https://www.figma.com/design/AbC123/Harbour', branches: 'chip/ferries' };
   const plan = await (await go('POST', '/projects/plan', { fields })).json();
   assert.equal(plan.id, 'harbour');
-  assert.equal(plan.creates.length, 4);
+  assert.equal(plan.creates.length, 3);
+  assert.doesNotMatch(plan.creates.join(' '), /side menu/i, 'the plan promises only what the app shows today');
+  assert.match(plan.reads, /Harbour/, 'a project with a folder reads its own');
   assert.equal(readStore().length, 0, 'the plan wrote nothing');
   const made = await go('POST', '/projects', { fields });
   assert.equal(made.status, 201);
@@ -101,4 +103,25 @@ test('Set up lists what it will make; Approve writes it; Undo removes everything
   assert.equal((await go('DELETE', '/projects/harbour')).status, 200);
   assert.equal(readStore().length, 0);
   assert.equal(existsSync(join(tmp, 'data', 'projects', 'harbour')), false);
+});
+
+test('a typed line gets a guessed name, never a blank one, and a heading that is only a file name is not a name', () => {
+  for (const [line, want] of [['Test project: a checkout flow for a shop', 'Test project'], ['A booking app for dog groomers', 'Booking app'], ['Something called Test project, for the pilot', 'Test project'], ['a tool to sort photos', 'Tool to sort photos']]) {
+    const r = readDropped(line);
+    assert.equal(r.fields.name.value, want, line);
+    assert.equal(r.fields.name.sure, false, 'a guess stays a guess');
+  }
+  assert.equal(readDropped('# CLAUDE.md\n\nTest project: notes', 'CLAUDE.md').fields.name.value, 'Test project');
+});
+
+test('a project with no folder never reads CHIP’s pull requests, and Undo takes it out of every list', async () => {
+  const { projectList, workRepos } = await import('../lib/projects.mjs');
+  const fields = { name: 'Test project', purpose: 'A test' };
+  const plan = await (await go('POST', '/projects/plan', { fields })).json();
+  assert.match(plan.reads, /No branches or pull requests until you connect its folder/);
+  assert.equal((await go('POST', '/projects', { fields })).status, 201);
+  assert.ok(projectList().some((p) => p.id === 'test-project'), 'it is a project');
+  assert.equal(workRepos().some((p) => p.id === 'test-project'), false, 'its notes folder sits in CHIP’s checkout, so git and gh are never asked there');
+  assert.equal((await go('DELETE', '/projects/test-project')).status, 200);
+  assert.equal(projectList().some((p) => p.id === 'test-project'), false);
 });

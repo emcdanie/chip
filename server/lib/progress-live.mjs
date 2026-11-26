@@ -12,7 +12,7 @@ import { ROOT } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { BASE } from './checks.mjs';
 import { PROGRESS_DIR, SESSIONS_DIR, areaOfFiles, isAnswered, warmCheckouts, warmSessions, workBoard } from './lanes.mjs';
-import { projectList } from './projects.mjs';
+import { workRepos } from './projects.mjs';
 import { listRuns } from './runs.mjs';
 import { readDrift } from './drift.mjs';
 import { reviewsWaiting } from './review-fixes.mjs';
@@ -224,7 +224,7 @@ export async function workBoardLive(now = Date.now(), over = {}) {
 }
 async function computeBoard(now, over) {
   if (!over.repos) {
-    const projects = projectList().filter((p) => existsSync(p.repo));
+    const projects = workRepos();
     await warmCheckouts(projects, now);
     await warmSessions(projects, now);
   }

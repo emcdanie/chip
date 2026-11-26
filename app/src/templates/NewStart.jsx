@@ -220,6 +220,14 @@ export function NewStart({ variant = 'primary' }) {
     try {
       await post(`/projects/${made.id}`, null, 'DELETE');
       await fetchCached('/projects', { fresh: true }).catch(() => {});
+      // a board filtered to the project it removed goes back to every card, so nothing of it is left on screen
+      const [path, query = ''] = window.location.hash.split('?');
+      const q = new URLSearchParams(query);
+      const gone = [made.id, made.name].map((x) => String(x).toLowerCase());
+      if (gone.includes(String(q.get('project') ?? '').toLowerCase())) {
+        q.delete('project');
+        window.location.hash = q.toString() ? `${path}?${q}` : path;
+      }
       window.dispatchEvent(new Event('chip:changed'));
       setToast({ tone: 'success', text: `${made.name} removed. Everything CHIP made for it is gone.` });
       reset(true);
@@ -234,7 +242,7 @@ export function NewStart({ variant = 'primary' }) {
     if (close) { setOpen(false); setStep('pick'); }
   }
   function accept() {
-    setToast({ tone: 'success', text: `${made.name} is under Projects, and the Work board can filter to it.` });
+    setToast({ tone: 'success', text: `${made.name} is kept. Pick its chip on the Work board to see its cards.` });
     reset(true);
   }
 
@@ -426,6 +434,7 @@ export function NewStart({ variant = 'primary' }) {
                 <ListRow key={c} layout="stacked" divider={i < plan.creates.length - 1} title={c} tag={<Tag variant="line">{`Step ${i + 1}`}</Tag>} />
               ))}
             </Flow>
+            {plan.reads ? <Inset><TextStack subtitle={plan.reads} /></Inset> : null}
           </Flow>
         ) : null}
 

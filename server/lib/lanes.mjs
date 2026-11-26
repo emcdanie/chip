@@ -11,7 +11,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, s
 import { promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { projectList } from './projects.mjs';
+import { projectList, workRepos } from './projects.mjs';
 import { DATA_DIR } from './config.mjs';
 
 export const WINDOW_DAYS = 14;
@@ -203,7 +203,7 @@ export function activeSessions(projects, now = Date.now(), dir = join(homedir(),
 let cache = null;
 let fresh = null;
 async function readLanes() {
-  const projects = projectList().filter((p) => existsSync(p.repo));
+  const projects = workRepos();
   const byProject = await Promise.all(projects.map(async (project) => ({ project, prs: await gh(project.repo) })));
   const reached = byProject.some((x) => x.prs);
   const { cards, left } = prCards(byProject);
@@ -259,6 +259,9 @@ export function prDetail(projectId, number) {
   return { project: p.short ?? p.name, number: d.number, title: d.title, why: firstLine.length > 220 ? `${firstLine.slice(0, firstLine.lastIndexOf(' ', 217))}…` : firstLine, picture: firstPicture(d.body), areas: plainFiles(d.files ?? []), files: (d.files ?? []).length, added: d.additions, removed: d.deletions, commits: (d.commits ?? []).length, into: d.baseRefName, url: d.url };
 }
 
+/** A project made or removed (New › Project, Undo): the next read starts again, so a removed project's cards go at once
+ *  instead of staying up to a minute (onboarding 26 Nov: its card stayed after Undo). */
+export const dropLanesCache = () => (cache = null);
 export async function workLanes() {
   if (!cache) return (fresh ??= readLanes().finally(() => (fresh = null)));
   if (Date.now() - cache.at > CACHE_MS && !fresh) fresh = readLanes().finally(() => (fresh = null));
@@ -561,7 +564,7 @@ export function saveIdea({ title, brief, lane = 'next' }, file = BOARD) {
 
 /** GET /work/board: everything the lanes are made of, read now. */
 export function workBoard(now = Date.now()) {
-  const projects = projectList().filter((p) => existsSync(p.repo));
+  const projects = workRepos();
   return { sessions: sessionTasks(projects, now), progress: progressItems(), board: readBoard(), activeMin: ACTIVE_MIN, sessionHours: SESSION_HOURS, at: new Date(now).toISOString() };
 }
 

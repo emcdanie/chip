@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, BELLA_JSON, BELLA_DIR } from './config.mjs';
 import { sessionTasks, ACTIVE_MIN, SESSION_HOURS } from './lanes.mjs';
-import { projectList } from './projects.mjs';
+import { workRepos } from './projects.mjs';
 
 const iso = (ms) => new Date(ms).toISOString();
 const readJson = (f) => {
@@ -732,7 +732,7 @@ export function defaultCtx(deps = {}) {
     builtInfo,
     onSystemReport,
     // the work: the app's session records (CHIP's projects only, private lines left out), CHIP's runs, the board, git
-    sessions: async () => (deps.sessions ? deps.sessions() : sessionTasks(projectList().filter((p) => existsSync(p.repo)))),
+    sessions: async () => (deps.sessions ? deps.sessions() : sessionTasks(workRepos())),
     runs: async () => (deps.runs ? deps.runs() : []),
     workBoard: async () => (deps.workBoard ? deps.workBoard() : null),
     landedCommits: (since) => branchCommits(since),
