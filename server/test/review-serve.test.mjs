@@ -8,8 +8,9 @@ import { request } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appOrigins, onlyChip } from '../lib/origin.mjs';
+import { appOrigins, noFraming, onlyChip, reviewOrigin } from '../lib/origin.mjs';
 import { ANSWERS_LIMIT, reviewRoutes } from '../lib/review-serve.mjs';
+import { isAnswered } from '../lib/lanes.mjs';
 import { progressItems } from '../lib/lanes.mjs';
 import { FIXES_DIR, reviewsWaiting } from '../lib/review-fixes.mjs';
 
@@ -28,6 +29,17 @@ writeFileSync(join(root, 'reference', 'audit', 'report.md'), 'KEEP-OUT report');
 writeFileSync(join(root, 'reference', 'inbox', 'secret.md'), 'KEEP-OUT note');
 writeFileSync(join(screens, '.hidden'), 'KEEP-OUT hidden');
 symlinkSync(join(root, 'reference', 'inbox'), join(screens, 'way-out'));
+// a folder whose index.html is a link out, and links to a hidden file inside the folder
+mkdirSync(join(screens, 'linked-index'));
+symlinkSync(join(root, 'reference', 'inbox', 'secret.md'), join(screens, 'linked-index', 'index.html'));
+symlinkSync(join(screens, '.hidden'), join(screens, 'shown.txt'));
+// BELLA's stylesheet, which review pages link to from outside the folders
+const sheet = join(root, 'theme', 'tokens', 'bella.css');
+mkdirSync(join(root, 'theme', 'tokens'), { recursive: true });
+writeFileSync(sheet, ':root{}');
+writeFileSync(join(root, 'theme', 'tokens', 'other.css'), 'KEEP-OUT sheet');
+symlinkSync(sheet, join(screens, 'bella.css'));
+symlinkSync(join(root, 'theme', 'tokens', 'other.css'), join(screens, 'other.css'));
 
 const app = express();
 const server = app.listen(0, '127.0.0.1');
@@ -36,10 +48,20 @@ const port = server.address().port;
 const own = `http://localhost:${port}`;
 const origins = appOrigins(port);
 let changes = 0;
+const review = reviewOrigin(port);
+const routes = reviewRoutes({ origins, port, progress, changed: () => (changes += 1), linked: [sheet] });
+app.use(routes.site);
+app.use(noFraming);
 app.use(onlyChip(origins));
 app.use(cors({ origin: [...origins], credentials: false }));
-app.use(reviewRoutes({ origins, progress, changed: () => (changes += 1) }));
+app.use(routes.own);
 app.use(express.json());
+// stands for the routes that change things: runs, GitHub, tokens, commands
+let reached = 0;
+app.all(['/runs', '/cmd', '/figma-token', '/'], (_req, res) => {
+  reached += 1;
+  res.send('KEEP-OUT app');
+});
 after(() => {
   server.close();
   rmSync(root, { recursive: true, force: true });
@@ -57,6 +79,18 @@ const raw = (path, headers = {}, method = 'GET') =>
     r.end();
   });
 const post = (body, origin = own) => fetch(`${own}/answers`, { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body });
+// as a page on the review address asks it
+const onReview = (path, headers = {}, method = 'GET') => raw(path, { host: new URL(review).host, ...headers }, method);
+const reviewPost = (body, headers) =>
+  new Promise((ok, no) => {
+    const r = request({ host: '127.0.0.1', port, path: '/answers', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), ...headers } }, (res) => {
+      res.resume();
+      res.on('end', () => ok(res.statusCode));
+    });
+    r.on('error', no);
+    r.end(body);
+  });
+const rule = (csp, name) => csp.split('; ').find((d) => d.split(' ')[0] === name);
 
 test('a review picture and page come from CHIP, never stale, with Mark up added to the page', async () => {
   const pic = await raw(`/screens/${FIXES_DIR}/runs/after-1440.png`);
@@ -73,13 +107,46 @@ test('a review picture and page come from CHIP, never stale, with Mark up added 
   assert.equal((await raw('/audit/shot.png')).status, 200);
 });
 
-test('a review page may post answers but not reach CHIP’s other routes or another site', async () => {
-  const csp = (await raw(`/screens/${FIXES_DIR}/runs/`)).headers['content-security-policy'];
-  const connect = csp.split('; ').find((d) => d.startsWith('connect-src'));
-  assert.ok(connect.includes(`${own}/answers`));
-  assert.ok(!connect.split(' ').includes(own) && !connect.includes("'self'"));
-  assert.match(csp, /script-src 'self' 'unsafe-inline';/);
-  assert.match(csp, /form-action 'none'/);
+test('opened or framed as a page, a review page moves to an address that is not CHIP’s', async () => {
+  const path = `/screens/${FIXES_DIR}/runs/index.html?x=1`;
+  const moved = await raw(path, { 'sec-fetch-mode': 'navigate' });
+  assert.equal(moved.status, 302);
+  assert.equal(moved.headers.location, `${review}${path}`);
+  assert.ok(!origins.has(review));
+  // read on CHIP's own address (the app reads its text and shows its pictures), it can never run a script
+  const read = (await raw(path)).headers['content-security-policy'];
+  assert.equal(rule(read, 'sandbox'), 'sandbox');
+});
+
+test('on the review address a page runs its script, with no worker, form or way to move CHIP', async () => {
+  const page = await onReview(`/screens/${FIXES_DIR}/runs/`, { 'sec-fetch-mode': 'navigate' });
+  assert.equal(page.status, 200);
+  assert.match(page.body, /markup\.js/);
+  const csp = page.headers['content-security-policy'];
+  assert.equal(rule(csp, 'default-src'), "default-src 'self' data: blob:");
+  assert.equal(rule(csp, 'worker-src'), "worker-src 'none'");
+  assert.equal(rule(csp, 'form-action'), "form-action 'none'");
+  assert.match(rule(csp, 'sandbox'), /allow-scripts/);
+  assert.ok(!rule(csp, 'sandbox').includes('allow-top-navigation'));
+  assert.ok(rule(csp, 'frame-ancestors').includes(own));
+});
+
+test('the review address answers its three routes only, and CHIP refuses it everywhere else', async () => {
+  for (const [path, method] of [['/', 'GET'], ['/runs', 'POST'], ['/cmd', 'POST'], ['/figma-token', 'POST'], ['/cmd', 'OPTIONS'], ['/screens/x', 'POST']]) {
+    const r = await onReview(path, { origin: review }, method);
+    assert.equal(r.status, 404, `${method} ${path}`);
+    assert.match(r.headers['content-security-policy'], /form-action 'none'/, 'every answer there carries the rules');
+  }
+  for (const path of ['/runs', '/cmd', '/figma-token']) assert.equal((await raw(path, { origin: review }, 'POST')).status, 403, path);
+  assert.equal((await onReview(`/screens/${FIXES_DIR}/runs/`, { origin: 'https://evil.example' })).status, 403);
+  assert.equal(reached, 0);
+});
+
+test('no page may frame CHIP but its own', async () => {
+  const r = await raw('/');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-security-policy'], "frame-ancestors 'self'");
+  assert.equal(r.headers['x-frame-options'], 'SAMEORIGIN');
 });
 
 test('nothing outside the review folders is served', async () => {
@@ -96,12 +163,24 @@ test('nothing outside the review folders is served', async () => {
     '/audit/report.md',
     '/audit/../inbox/secret.md',
     '/inbox/secret.md',
+    '/screens/linked-index/',
+    '/screens/linked-index/index.html',
+    '/screens/shown.txt',
+    '/screens/other.css',
   ];
   for (const t of tries) {
-    const r = await raw(t);
-    assert.notEqual(r.status, 200, t);
-    assert.ok(!r.body.includes('KEEP-OUT'), t);
+    for (const r of [await raw(t), await onReview(t)]) {
+      assert.notEqual(r.status, 200, t);
+      assert.ok(!r.body.includes('KEEP-OUT'), t);
+    }
   }
+});
+
+test('the stylesheet the review pages link to is served, and no other file outside', async () => {
+  const r = await onReview('/screens/bella.css');
+  assert.equal(r.status, 200);
+  assert.equal(r.body, ':root{}');
+  assert.match(r.headers['content-type'], /^text\/css/);
 });
 
 test('another website, a page with no origin and another host are refused, and nothing is written', async () => {
@@ -148,4 +227,39 @@ test('a link saved for the old :3123 server opens from CHIP’s own', () => {
   const [item] = progressItems(progress, 'http://localhost:3260/screens/progress/').items;
   assert.equal(item.link, 'http://localhost:3260/screens/x/#b');
   assert.equal(item.img, 'http://localhost:3260/screens/x/a.png');
+});
+
+test('an answer sent from a review page is saved; each address takes only its own pages', async () => {
+  const body = '{"type":"markup","notes":[]}';
+  const host = new URL(review).host;
+  const count = () => JSON.parse(readFileSync(answersFile, 'utf8')).length;
+  const before = count();
+  assert.equal(await reviewPost(body, { host, origin: review }), 200);
+  assert.equal(count(), before + 1);
+  for (const headers of [{ host, origin: own }, { host, origin: 'null' }, { host }, { host: `localhost:${port}`, origin: review }]) assert.equal(await reviewPost(body, headers), 403, JSON.stringify(headers));
+  assert.equal(await reviewPost(JSON.stringify({ text: 'x'.repeat(ANSWERS_LIMIT) }), { host, origin: review }), 413);
+  assert.equal(count(), before + 1);
+});
+
+test('a message CHIP’s readers cannot walk is refused, so the Work board keeps loading', async () => {
+  const before = readFileSync(answersFile, 'utf8');
+  const bad = ['null', '1', '"x"', '[]', '{"cards":1}', '{"cards":[null]}', '{"cards":[{"from":{"toString":1}}]}', '{"url":{"toString":1}}', '{"A":{"answers":"x"}}', '{"A":{"title":{"toString":1}}}'];
+  for (const b of bad) assert.equal((await post(b)).status, 400, b);
+  assert.equal(readFileSync(answersFile, 'utf8'), before);
+  // every shape in use still goes in, and reads back
+  const good = [{ page: 'p', url: '/x', cards: [{ from: '/x', title: 't', answer: null }], markups: [] }, { type: 'reply', to: 'all', ask: null, text: 'hi' }, { 'A card': { title: 'A card', answers: [{ q: 'Keep?', a: 'yes' }] } }];
+  for (const g of good) assert.equal((await post(JSON.stringify(g))).status, 200);
+  assert.doesNotThrow(() => isAnswered({ title: 'a card', link: '/x' }, JSON.parse(readFileSync(answersFile, 'utf8'))));
+});
+
+test('the server and the Mac app are wired to the same two addresses', () => {
+  const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const server = source('../server.js');
+  const order = ['app.use(review.site)', 'app.use(noFraming)', 'app.use(onlyChip(APP_ORIGINS))', 'app.use(review.own)', 'app.use(express.static('].map((s) => server.indexOf(s));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.ok(order[0] > 0);
+  // the Mac app keeps both inside its window, compared as whole addresses
+  const mac = source('../../mac/main.cjs');
+  assert.ok(mac.includes(reviewOrigin('${port}')));
+  assert.ok(!mac.includes('url.startsWith(origin)) return') && !mac.includes('!url.startsWith(origin)'));
 });

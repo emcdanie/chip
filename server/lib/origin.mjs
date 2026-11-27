@@ -9,6 +9,16 @@ export function appOrigins(port) {
   ]);
 }
 
+/* Review pages are written by agents and run scripts, so they get an address of their own, never one of CHIP's: the
+   browser then keeps them out of CHIP's page and routes (lib/review-serve.mjs). Not in appOrigins, on purpose. */
+export const reviewOrigin = (port) => `http://review.localhost:${port}`;
+
+/* No other page, a review page included, may frame CHIP and have her click its buttons unseen. */
+export function noFraming(_req, res, next) {
+  res.set({ 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Frame-Options': 'SAMEORIGIN' });
+  next();
+}
+
 export function onlyChip(origins) {
   const hosts = new Set([...origins].map((o) => new URL(o).host));
   return (req, res, next) => {
