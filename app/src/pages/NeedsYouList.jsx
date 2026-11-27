@@ -20,7 +20,7 @@ import PicturePins from '../templates/PicturePins.jsx';
 import { planRun } from '../templates/RunPlan.jsx';
 import ReadingDrawer from '../templates/ReadingDrawer.jsx';
 import { decisionOf, fixTitle, noQuotes, saveMove } from './workModel.js';
-import { answersUrl } from './needsYouModel.js';
+import { ANSWERS_URL } from './needsYouModel.js';
 import Marker from '@bella/components/Marker/Marker';
 import Keyed from '../templates/Keyed.jsx';
 import { githubAndTell } from './githubActions.js';
@@ -127,7 +127,7 @@ const Bullets = ({ list }) => (
 
 /* A review-fix area (24 Nov 10:40, "everything waiting for her look is in Needs you"): the after picture large, the before of
    the same view one click away, each thing that changed as a chip, each width it was checked at, then Accept or Change with a
-   note. The answer goes to the review server's POST /answers in the review pages' own shape, so the builder reads it there.
+   note. The answer goes to CHIP's POST /answers in the review pages' own shape, so the builder reads it there.
    She comments on the picture like Figma (24 Nov 13:35, "can't comment on the review cards' pictures"): a click drops a pin with
    her initials and a field (templates/PicturePins.jsx, Comment.jsx), Enter keeps it, Esc cancels; the pins go with her answer,
    Accept or Change, in the same post: in the card's note as words, and as a pins list beside it. */
@@ -150,7 +150,7 @@ function FixesDecision({ card, onNotice, framed = true }) {
       const said = pins.filter((p) => (p.note ?? '').trim());
       const where = (p) => [p.topic, p.width ? String(p.width) : null, p.side === 'before' ? 'before' : null].filter(Boolean).join(' · ');
       const words = [note.trim() || null, ...said.map((p, i) => `pin ${i + 1}${where(p) ? ` (${where(p)})` : ''}: ${p.note.trim()}`)].filter(Boolean).join(' · ') || null;
-      const r = await fetch(answersUrl(a.url), {
+      const r = await fetch(ANSWERS_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -159,7 +159,7 @@ function FixesDecision({ card, onNotice, framed = true }) {
           cards: [{ from: path, title: a.title, answer, thumb: null, note: words, pins: said.length ? said.map((p, i) => ({ n: i + 1, note: p.note.trim(), x: p.x, y: p.y, picture: p.shot, topic: p.topic, width: p.width ?? null, side: p.side })) : undefined }],
         }),
       });
-      if (!r.ok) throw new Error('The review server did not take it');
+      if (!r.ok) throw new Error('CHIP’s server did not take it');
       setPins([]);
       setNote('');
       setNoting(false);

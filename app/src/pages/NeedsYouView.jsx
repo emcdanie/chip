@@ -4,7 +4,7 @@
 // templates/Workbench.jsx): the picture big in the middle with the tool column fixed beside it, one row under it (the
 // choice, thumbs, one comment box, one Send for this card), the comments as a thin panel from the count, and every
 // card that needs her as a strip of board cards along the bottom with Back and Next. Choose one or all for one pass of
-// thumbs or a comment on every chosen card; one Send all posts every answer to the review server's own POST /answers
+// thumbs or a comment on every chosen card; one Send all posts every answer to CHIP's own POST /answers
 // (the shape decide.js and markup.js send), so nothing sends her out of CHIP.
 // The side menu's Needs you opens here (25 Nov: "an answered card leaves the queue at once, and Needs you opens on the
 // review view"): a review-fix card shows its pictures, and asks its own question in place: A or B (my pick marked), Yes or
@@ -42,7 +42,7 @@ import { CardStrip } from '../templates/Workbench.jsx';
 import { decisionOf, fixTitle } from './workModel.js';
 import { githubAndTell } from './githubActions.js';
 import { OWN_ANSWER, USE_RECOMMENDED, questionCard } from '../runRules.js';
-import { SETS, cheersTracker, emptyView, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
+import { SETS, cheersTracker, emptyView, optionButton, ANSWERS_URL, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
 import { markOf } from '../templates/marks.js';
 import { confetti } from '../templates/confetti.js';
 
@@ -50,8 +50,6 @@ import { confetti } from '../templates/confetti.js';
 const CHEERS = ['--color-background-brand', '--color-border-accent-1', '--color-background-accent-2', '--color-background-accent-3', '--color-background-accent-4'];
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-// the review server, for an answer that has no review page of its own (a run's question)
-const BOARD = 'http://localhost:3123';
 // an option's short name on the segmented control: its letter ("A · Tools fixed" -> A), else its words
 
 /* the picture: fits the room, a click drops a pin and its comment box, like Figma comments (PicturePins, shared with
@@ -335,10 +333,8 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     }
     for (const c of fixList) cardsOut.push(c.kind === 'question' ? questionCard(c.run, c.question, fixes[c.id]) : fixCardBody(c.fixes, fixes[c.id]));
     const n = list.reduce((k, [, s]) => k + countAnswers(s), 0) + fixList.length;
-    const firstReview = reviewCards.find((c) => list.some(([src]) => pageOf(c)?.src === src));
-    const to = firstReview ? firstReview.open.href : fixList.find((c) => c.fixes)?.fixes.url ?? BOARD;
     try {
-      const r = await fetch(answersUrl(to), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'batch', page: `Needs you · ${plural(n, 'answer')}`, url: '/needs-you', cards: cardsOut, markups }) });
+      const r = await fetch(ANSWERS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'batch', page: `Needs you · ${plural(n, 'answer')}`, url: '/needs-you', cards: cardsOut, markups }) });
       if (!r.ok) throw new Error('refused');
       const done = new Date();
       byHer.current = Date.now();
@@ -357,7 +353,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       setSending(false);
       return true;
     } catch {
-      setMsg({ failed: 'Not sent: the review server on localhost:3123 did not answer. Your marks are kept here.' });
+      setMsg({ failed: 'Not sent: CHIP’s server did not answer. Your marks are kept here.' });
     }
     setSending(false);
     return false;
@@ -463,7 +459,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       </Flow>
     </Card>
   ) : read?.error ? (
-    <Notification tone="danger" title="The review page didn’t load" message="The review server on localhost:3123 did not answer." />
+    <Notification tone="danger" title="The review page didn’t load" message="CHIP’s server did not hand it over." />
   ) : !page ? (
     <EmptyState size="lane" {...markOf('⏳')} title="Reading the review page" line={current.title} />
   ) : (

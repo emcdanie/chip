@@ -32,6 +32,7 @@ import { needsYou, refStamp, reposOf } from './lib/needs.mjs';
 import { githubRoutes } from './lib/github-actions.mjs';
 import { dropBoardCache, warmBoard, workBoardLive } from './lib/progress-live.mjs';
 import { reviewsWaiting } from './lib/review-fixes.mjs';
+import { reviewRoutes } from './lib/review-serve.mjs';
 import { dropLanesCache, prDetail, replacedPrs, saveBoard, saveIdea, sessionTasks, workLanes } from './lib/lanes.mjs';
 import { claudeReady, gateReady, getRun, keepRun, listRuns, runClock, startRun, stopRun, undoRun, closeRun, runPlan } from './lib/runs.mjs';
 import { declaredPairs, decideGap, gapFixes, gapReport } from './lib/gaps.mjs';
@@ -44,7 +45,7 @@ import { QUESTION_REFUSED } from '../app/src/runRules.js';
 import { projectDetail, projectList, projectsSummary, saveNote, startDev, stopDev, workRepos } from './lib/projects.mjs';
 import { newRoutes } from './lib/new-routes.mjs';
 import { startJobs } from './lib/starts.mjs';
-import { appOrigins, onlyChip } from './lib/origin.mjs';
+import { appOrigins, noFraming, onlyChip } from './lib/origin.mjs';
 import { plainError } from './lib/plain-error.mjs';
 import { menuOf } from './lib/model-router.mjs';
 import { createSystemDocs, mountSystemDocs } from './lib/system-docs.mjs';
@@ -56,8 +57,15 @@ const app = express();
 // Only CHIP's own page may read this server, /ask included (product inspection
 // 12 Nov, station 8): the guard refuses other sites, CORS names CHIP's origins only.
 const APP_ORIGINS = appOrigins(PORT);
+// The review pictures and pages, and POST /answers, from CHIP itself. Their scripts run on an address of their own
+// (review.localhost), which `site` answers whole, so it comes before everything of CHIP's.
+const review = reviewRoutes({ origins: APP_ORIGINS, port: PORT, changed: () => dropBoardCache(), linked: [join(folderPath('theme'), 'tokens', 'bella.css')] });
+app.use(review.site);
+app.use(noFraming);
 app.use(onlyChip(APP_ORIGINS));
 app.use(cors({ origin: [...APP_ORIGINS], credentials: false }));
+// before the JSON reader: /answers has its own limit
+app.use(review.own);
 app.use(express.json());
 
 // The built app (npm run app:build) at /, real BELLA data at /data. The old

@@ -2,8 +2,8 @@
 // that says it waits and in Needs you, written with the recommended answer and answerable there. A kept run says what is
 // still to do before the counts move, with the button that does it."
 // One hook for every drawer that shows a run: its body (still to do, then the questions), and the footer's one action,
-// Send n answers while questions wait, else Ask for the merge. Answers are marks until Send; they go to the review
-// server's POST /answers in the review pages' own shape, where the builders read them. CHIP never merges.
+// Send n answers while questions wait, else Ask for the merge. Answers are marks until Send; they go to CHIP's own
+// POST /answers in the review pages' own shape, where the builders read them. CHIP never merges.
 import { useState } from 'react';
 import Button from '@bella/components/Button/Button';
 import FilterChip from '@bella/components/FilterChip/FilterChip';
@@ -14,20 +14,19 @@ import TextStack from '@bella/components/TextStack/TextStack';
 import Flow from './Flow.jsx';
 import { Inset, ReadingGroups } from './ReadingDrawer.jsx';
 import { OWN_ANSWER, USE_RECOMMENDED, mergeCard, openQuestions, questionCard, stillToDo } from '../runRules.js';
-import { readDrafts, writeDraft } from '../pages/needsYouModel.js';
+import { ANSWERS_URL, readDrafts, writeDraft } from '../pages/needsYouModel.js';
 
-const BOARD = 'http://localhost:3123';
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Her answers to POST /answers; throws in plain words. */
 export async function sendRunAnswers(page, cards) {
   let r;
   try {
-    r = await fetch(`${BOARD}/answers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'batch', page, url: '/runs', cards, markups: [] }) });
+    r = await fetch(ANSWERS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'batch', page, url: '/runs', cards, markups: [] }) });
   } catch {
-    throw new Error('the review server on localhost:3123 did not answer. Start it, then send again; your marks are kept here');
+    throw new Error('CHIP’s server did not answer. Send again; your marks are kept here');
   }
-  if (!r.ok) throw new Error('the review server did not take it. Send again; your marks are kept here');
+  if (!r.ok) throw new Error('CHIP’s server did not take it. Send again; your marks are kept here');
 }
 
 const ready = (d) => d?.answer === USE_RECOMMENDED || (d?.answer === OWN_ANSWER && !!(d.note ?? '').trim());

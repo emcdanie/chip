@@ -274,7 +274,7 @@ export default function PicturePins({ src, alt, pins, setPins, onCommit, numberO
   if (!src) return <EmptyState size="lane" {...markOf('🖼')} title="No picture on this card" />;
   if (!size) return <EmptyState size="lane" {...markOf('⏳')} title="Loading the picture" />;
   // a picture that doesn't load says where it comes from and offers Try again (her review, 24 Nov: "the picture
-  // didn't load"; the review board on localhost:3123 serves every picture, and it had stopped)
+  // didn't load"; a second server served the pictures and had stopped; CHIP serves them itself now)
   if (!size.w) {
     let from = 'its page';
     try {

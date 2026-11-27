@@ -167,14 +167,18 @@ async function start() {
   }
   status('Opening CHIP…');
   const origin = `http://localhost:${port}`;
-  // keep CHIP inside the window; anything else opens in your browser
+  // keep CHIP and its review pages (their own address, server/lib/origin.mjs) inside the app; anything else opens in
+  // your browser. Compared as whole origins: a look-alike address that only starts the same is not CHIP.
+  const ours = (url) => {
+    try { return [origin, `http://review.localhost:${port}`].includes(new URL(url).origin); } catch { return false; }
+  };
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(origin)) return { action: 'allow' };
+    if (ours(url)) return { action: 'allow' };
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(origin)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); }
+    if (!ours(url)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); }
   });
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) => {
     cb(perm === 'media' && (details.requestingUrl || '').startsWith(origin));
