@@ -6,7 +6,7 @@
 // verdict, then Accept (keep the branch to merge) or Undo (delete it). Claude
 // may edit and run the build in that worktree only; it never commits, pushes
 // or merges, and her BELLA checkout is never touched.
-import { plainError, runReason, said } from './plain-error.mjs';
+import { modelSide, plainError, runReason, said } from './plain-error.mjs';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,6 +22,11 @@ import { folderPath } from './folders.mjs';
 import { gateLine, plainStep } from '../../app/src/runWords.js';
 import { DRIFT_REFUSED, DRIFT_TODAY, QUESTION_REFUSED, changedNothing, isScratch, jobKey, questionBrief, settledJobs, settledSays, staleDriftBrief } from '../../app/src/runRules.js';
 import { withFollowUp } from './run-questions.mjs';
+import { runOther } from './other-agent.mjs';
+import { blocked } from './outbound.mjs';
+import { capProblem, state as openrouterState } from './openrouter-settings.mjs';
+import { mayWrite } from './limited-tools.mjs';
+import { labelOf, placeOf, runModels } from './run-models.mjs';
 
 const RUNS_DIR = join(DATA_DIR, 'runs');
 const RUN_MS = 20 * 60 * 1000;
@@ -126,15 +131,17 @@ export function packagesProblem(bella = BELLA, exception = PACKAGES_EXCEPTION) {
    and packages, Claude signed in, the visual audit's port free, the hook's port capture giving a bare number in CHIP's
    own environment, and wait-on reaching a listener on that port. deep: also an empty commit through the full gate in
    a throwaway worktree (minutes). Nothing is pushed, and the branch and worktree are removed. */
-export async function gateReady({ deep = false } = {}) {
+export async function gateReady({ deep = false, claude: needsClaude = true } = {}) {
   const checks = [];
   const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail });
   const wrong = runBellaProblem({ dir: realBella(), base: BASE });
   add('BELLA checkout', !wrong, wrong ?? `${basename(realBella())} on ${BASE}`);
   const pk = packagesProblem();
   add('Packages', !pk, pk ?? 'bella-parts’ own (through the one allowed link)');
-  const ready = claudeReady();
-  add('Claude Code signed in', ready.ok, ready.ok ? ready.how : ready.why);
+  if (needsClaude) {
+    const ready = claudeReady();
+    add('Claude Code signed in', ready.ok, ready.ok ? ready.how : ready.why);
+  }
   const busy = await portBusy(6006);
   add('Port 6006 free', !busy, busy ? 'a Storybook is running there' : 'free');
   // the hook's own port capture, in CHIP's own environment
@@ -186,7 +193,7 @@ export async function gateReady({ deep = false } = {}) {
 }
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'brief';
-const public_ = ({ child, ...r }) => r;
+const public_ = ({ child, abort, ...r }) => r;
 
 /* Open or closed (23 Nov 2026: Activity still listed runs "waiting for your Accept" that were long done, and failed
    runs a newer run had already replaced). A run asks her only while it is the newest of its kind and, if it passed,
@@ -330,7 +337,7 @@ export async function landedAsync(run, { base = BASE, dir = BELLA } = {}) {
 }
 /* what a page reads: each record with its questions, whether a merge was asked for, and whether it landed */
 const seen = () => {
-  const all = [...runs.values()].map((r) => (r.status === 'kept' && landed.get(r.id) !== undefined ? { ...public_(r), landed: landed.get(r.id) } : public_(r)));
+  const all = [...runs.values()].map((r) => ({ ...public_(r), ...(r.status === 'kept' && landed.get(r.id) !== undefined ? { landed: landed.get(r.id) } : {}), ...(['failed', 'login'].includes(r.status) ? { otherModel: r.otherModel ?? modelSide(r.error) } : {}) }));
   return withFollowUp(all, answersNow());
 };
 export const getRun = (id) => {
@@ -370,11 +377,30 @@ export function refusal(brief, list, again = null) {
   if (done && !(asked && changedNothing(asked) && jobKey(asked.brief) === jobKey(brief))) return { why: settledSays(done), settled: done.id };
   return null;
 }
-export async function startRun({ brief, title, from, approved, dryRun = false, again = null }) {
+/** Why this brief may not go to this model, in words, or null. `local` and `ready`: what is installed and set up. */
+export function modelProblem(model, brief, { local = [], ready = openrouterState().ready, listed = [], terms } = {}) {
+  if (model === 'claude') return null;
+  const place = placeOf(model);
+  if (place === 'local') return local.includes(model) ? null : 'That model is not installed on this Mac, or Ollama is not running. Start Ollama, or pick another model.';
+  if (place !== 'openrouter' || !listed.includes(model)) return 'CHIP has no model by that name. Pick one from the plan’s list.';
+  if (!ready) return 'OpenRouter is not set up. Set it up in Connectors, with a spending cap, then approve the plan again.';
+  const why = blocked(brief, { brief: true, ...(terms === undefined ? {} : { terms }) });
+  return why ? `Not sent to OpenRouter: ${why}. Take it out of the brief, or run it on a model on this Mac.` : null;
+}
+export async function startRun({ brief, title, from, approved, dryRun = false, again = null, model = 'claude' }) {
   if (approved !== true) throw said('A run starts only from its approved plan. Open the plan, then Approve plan.');
   if (typeof brief !== 'string' || brief.trim().length < 10) throw said('There is no brief to run. Write what should change in the plan, then approve it.');
   const no = refusal(brief, [...runs.values()], again);
   if (no) throw Object.assign(new Error(no.why), { refusal: true, settled: no.settled, open: no.open });
+  if (model !== 'claude') {
+    const { models } = await runModels();
+    const ids = (place) => models.filter((m) => m.place === place).map((m) => m.id);
+    // the title goes out with the brief (the commit message stays here), so it is read too
+    const cannot = modelProblem(model, `${title ?? ''}\n${brief}`, { local: ids('local'), listed: ids('openrouter') });
+    if (cannot) throw said(cannot, { refusal: true });
+    const noCap = placeOf(model) === 'openrouter' ? await capProblem() : null;
+    if (noCap) throw said(noCap, { refusal: true });
+  }
   const wrong = runBellaProblem({ dir: realBella(), base: BASE }) ?? packagesProblem();
   if (wrong) throw said(`The run did not start. ${wrong}. Fix that, then approve the plan again.`);
   const busy = [...runs.values()].find((r) => ACTIVE.includes(r.status));
@@ -391,9 +417,10 @@ export async function startRun({ brief, title, from, approved, dryRun = false, a
   writeFileSync(run.briefFile, brief);
   // the interactive fallback: the same brief, typed into claude in BELLA
   run.terminal = `claude "$(cat '${run.briefFile}')"`;
-  const ready = claudeReady();
+  run.model = model;
+  const ready = model === 'claude' ? claudeReady() : { ok: true };
   if (!ready.ok) {
-    Object.assign(run, { status: 'login', step: null, error: ready.why.replace(/\.$/, ''), todo: `Type ${ready.fix} in the terminal, then run it again`, fix: ready.fix });
+    Object.assign(run, { status: 'login', step: null, error: ready.why.replace(/\.$/, ''), todo: `Run it on another model, or type ${ready.fix} in the terminal and run it again`, fix: ready.fix, otherModel: true });
     save(run);
     return public_(run);
   }
@@ -409,7 +436,7 @@ export async function startRun({ brief, title, from, approved, dryRun = false, a
 /* How a run that stopped reads: her own Stop, or why it stopped and what to do. The raw words go to the server log. */
 function failed(run, e, at = run.step) {
   plainError(e, { where: 'run' });
-  const why = run.stopped ? { error: 'Stopped by a maintainer', todo: 'Run it again when you want it' } : runReason(e.message, { step: at, ...e.run });
+  const why = run.stopped ? { error: 'Stopped by a maintainer', todo: 'Run it again when you want it', otherModel: false } : runReason(e.message, { step: at, model: run.model, ...e.run });
   Object.assign(run, { status: 'failed', step: null, ...why });
 }
 /* Stop works at every step (click test 26 Nov): between two steps the run reads that she stopped it and goes no further. */
@@ -467,6 +494,9 @@ export function changedFiles(dir) {
   return { changed, left };
 }
 
+/** Files in a run's change that its model may not write. Claude's runs are not narrowed. */
+export const outsideLimits = (model, changed) => ((model ?? 'claude') === 'claude' ? [] : changed.filter((f) => !mayWrite(f)));
+
 async function go(run) {
   const dir = join(tmpdir(), 'chip-runs', run.branch.replace(/\//g, '__'));
   mkdirSync(join(tmpdir(), 'chip-runs'), { recursive: true });
@@ -477,7 +507,7 @@ async function go(run) {
     unlessStopped(run);
     // the gate's harness is checked before any model call: a run must not spend plan usage to find a broken harness
     step(run, 'Checking the gate is ready');
-    const ready = await gateReady();
+    const ready = await gateReady({ claude: (run.model ?? 'claude') === 'claude' });
     unlessStopped(run);
     const bad = ready.checks.filter((c) => !c.ok);
     if (!ready.ok) throw stopped(`The gate is not ready: ${bad.map((c) => `${c.name}: ${c.detail}`).join('; ')}`, { checks: bad });
@@ -491,7 +521,7 @@ async function go(run) {
     step(run, 'The agent is working on the brief');
     run.status = 'running';
     const prompt = `${run.brief}\n\n---\nYou are running headless for CHIP. Nobody will answer questions while you work: decide, using AGENTS.md, unless the brief says a point is hers. You are in a fresh worktree of BELLA on the local branch ${run.branch}, made from ${BASE}. Make the change here. Run npm run build if you change tokens, contracts or anything generated. Name any throwaway script scripts/_scratch-<what>.mjs: CHIP deletes those before it commits. Do not commit, push, merge or switch branches: CHIP commits your change through BELLA's gate afterwards. If nothing needs changing, change nothing and say why in your first sentence. End with a short summary for Elleta: one line per file changed and why, then anything you could not do. If something is hers to decide, end with a section headed "Questions", one line each: "- PartName (Check): the question. Recommended: your answer (the reference that settles it)."`;
-    const r = await claude(run, prompt, dir);
+    const r = (run.model ?? 'claude') === 'claude' ? await claude(run, prompt, dir) : await other(run, dir);
     run.summary = r.summary;
     run.cost = r.cost;
     unlessStopped(run);
@@ -503,6 +533,9 @@ async function go(run) {
       run.status = 'nochange';
       return;
     }
+    // the gate runs only after another model changed what it may write: nothing the gate would execute
+    const odd = outsideLimits(run.model, changed);
+    if (odd.length) throw stopped(`The change holds files this model may not write (${odd.join(', ')}), so the gate was not run`, {});
     git(['add', '--', ...changed], dir);
     run.files = changed;
     run.diff = git(['diff', '--cached'], dir).slice(0, 40000);
@@ -516,7 +549,7 @@ async function go(run) {
         if (w && w !== run.now) doing(run, w);
       } catch {}
     }, 2000);
-    const cm = await sh('git', ['-C', dir, 'commit', '-q', '-m', `fix: ${run.title}\n\nMade by Claude Code from a CHIP brief (headless), committed through BELLA's gate.`], dir, {}, { onStart: (gate) => (run.child = gate) }).finally(() => (clearInterval(watch), (run.child = null)));
+    const cm = await sh('git', ['-C', dir, 'commit', '-q', '-m', `fix: ${run.title}\n\nMade by ${run.model && run.model !== 'claude' ? `the model ${labelOf(run.model)}` : 'Claude Code'} from a CHIP brief (headless), committed through BELLA's gate.`], dir, {}, { onStart: (gate) => (run.child = gate) }).finally(() => (clearInterval(watch), (run.child = null)));
     // a Stop that arrives after the commit landed is too late: the run passed, and Undo takes it back
     if (cm.code !== 0) {
       unlessStopped(run);
@@ -555,6 +588,31 @@ async function go(run) {
         if (hasBranch(run.branch) && git(['rev-parse', run.branch]).trim() === git(['rev-parse', BASE]).trim()) git(['branch', '-D', run.branch]);
       } catch {}
     }
+  }
+}
+
+// a model on this Mac or on OpenRouter, with CHIP's limited tools; each tool call becomes a step. Its prompt names
+// nobody and no folder: it may leave this Mac.
+async function other(run, cwd) {
+  run.abort = new AbortController();
+  const timer = setTimeout(() => run.abort.abort(), RUN_MS);
+  const prompt = `${run.brief}\n\n---\nYou are in a fresh copy of the project. Make the change here. If nothing needs changing, change nothing and say why in your first sentence. End with a short summary: one line per file changed and why, then anything you could not do. If something is for a maintainer to decide, end with a section headed "Questions", one line each: "- PartName (Check): the question. Recommended: your answer (the reference that settles it)."`;
+  const names = { read_file: 'Read', edit_file: 'Edit', write_file: 'Write', search: 'Grep', list_files: 'Glob', run: 'Bash' };
+  try {
+    if (run.stopped) return { error: 'Stopped' };
+    const r = await runOther({
+      model: run.model,
+      prompt,
+      cwd,
+      signal: run.abort.signal,
+      onTool: ({ name, args }) => readEvent(run, { type: 'assistant', message: { content: [{ type: 'tool_use', name: names[name] ?? name, input: { file_path: args.path, command: args.command, pattern: args.pattern ?? args.path } }] } }),
+    });
+    return { summary: r.summary, cost: r.cost };
+  } catch (e) {
+    return { error: run.abort.signal.aborted && !run.stopped ? 'It took longer than 20 minutes and was stopped' : e.message };
+  } finally {
+    clearTimeout(timer);
+    run.abort = null;
   }
 }
 
@@ -608,6 +666,7 @@ export function stopRun(id) {
   run.stopped = true; // so the end reads as a maintainer's stop, not the process's exit code
   // the agent or the gate, when one is going; between two steps the run reads `stopped` before its next one
   run.child?.kill('SIGTERM');
+  run.abort?.abort();
   doing(run, 'Stopping');
   return public_(run);
 }

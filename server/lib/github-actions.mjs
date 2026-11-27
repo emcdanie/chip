@@ -52,7 +52,7 @@ export class Refused extends Error {
 }
 
 /* ---------- the scan ---------- */
-function ndaTerms(file = process.env.CHIP_NDA_TERMS || join(homedir(), '.claude', 'nda-terms.txt')) {
+export function ndaTerms(file = process.env.CHIP_NDA_TERMS || join(homedir(), '.claude', 'nda-terms.txt')) {
   try {
     return readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   } catch {
@@ -60,7 +60,7 @@ function ndaTerms(file = process.env.CHIP_NDA_TERMS || join(homedir(), '.claude'
   }
 }
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const SECRETS = [
+export const SECRETS = [
   ['a GitHub token', /\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b/],
   ['an Anthropic or OpenAI key', /\bsk-(ant-)?[A-Za-z0-9_-]{24,}\b/],
   ['an AWS key', /\bAKIA[0-9A-Z]{16}\b/],

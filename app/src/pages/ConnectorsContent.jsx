@@ -30,6 +30,7 @@ import useNarrow from '../templates/useNarrow.js';
 import FigmaSetup, { useFigma } from '../templates/FigmaSetup.jsx';
 import ConnectorSetup, { PLAIN } from '../templates/ConnectorSetup.jsx';
 import { FoldersCard, ToolsCard } from './ConnectorsSetup.jsx';
+import { OtherModelsCard } from '../templates/OpenRouterSetup.jsx';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 // map state → the words and tone Figma uses on a tile
@@ -285,6 +286,8 @@ export default function ConnectorsContent() {
           </Flow>
         </Card>
       ) : null}
+
+      <OtherModelsCard />
 
       {/* what CHIP needs on this Mac (onboarding, 26 Nov): the tools it runs and the folders it reads, each with its fix */}
       <ToolsCard />

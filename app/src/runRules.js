@@ -39,6 +39,8 @@ export function settledJobs(runs = []) {
   const newest = new Map();
   for (const r of runs) {
     if (!r?.brief || r.status === 'dry') continue;
+    // another model finding nothing to change settles nothing: only Claude's own "no change" does (27 Nov)
+    if (r.model && r.model !== 'claude' && changedNothing(r)) continue;
     const k = jobKey(r.brief);
     const was = newest.get(k);
     if (!was || String(r.startedAt) > String(was.startedAt)) newest.set(k, r);

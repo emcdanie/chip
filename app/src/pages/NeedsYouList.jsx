@@ -334,7 +334,7 @@ export function useDecide({ onOpen, onReview, onSession, onTerminal, onNotice, o
     }
     if (call.again || call.start) {
       try {
-        const run = await planRun({ brief: call.again ? card.runBrief : card.brief, title: card.title, from: 'Work', subtitle: call.again ? 'Run again · the same brief, on a new branch' : 'Start it · edit the brief first if you like' });
+        const run = await planRun({ brief: call.again ? card.runBrief : card.brief, title: card.title, from: 'Work', after: call.after, subtitle: call.after ? 'Run it on another model · the same brief, on a new branch' : call.again ? 'Run again · the same brief, on a new branch' : 'Start it · edit the brief first if you like' });
         if (run) (window.dispatchEvent(new Event('chip:changed')), onDone?.());
       } catch (e) {
         if (!e.shown) onNotice({ tone: 'danger', title: 'Not started', message: `${e.message.replace(/\.$/, '')}.` });

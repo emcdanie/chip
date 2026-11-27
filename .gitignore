@@ -36,6 +36,8 @@
 # Server — secrets and build artifacts never committed
 /server/.env
 /server/.chip-env-id
+# OpenRouter key and its last test (set in CHIP's Set up drawer): never committed
+/server/openrouter.local.json
 /node_modules/
 /server/node_modules/
 /app/dist/

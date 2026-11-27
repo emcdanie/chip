@@ -224,7 +224,7 @@ function useMove({ open }) {
       let brief = card.brief ?? card.runBrief;
       if (!brief && card.check) brief = (await fetch(`/review/${encodeURIComponent(card.check)}`).then((r) => r.json())).brief;
       if (!brief) throw new Error('CHIP has its own fix for this one, so it waits on its review card, not an agent.');
-      const run = await planRun({ brief, title: card.title, from: 'Work board' });
+      const run = await planRun({ brief, title: card.title, from: 'Work board', after: card.otherModel ? card.model : undefined });
       if (!run) return toast('info', `Not started: ${card.title}. The plan was closed, so it stays where it was.`);
       await saveMove(card.id, 'now');
       toast('success', `Started: ${card.title}. It shows in Now on step 1.`);

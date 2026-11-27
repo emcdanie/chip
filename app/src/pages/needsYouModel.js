@@ -255,7 +255,7 @@ export function runAnswers(card, d) {
   const cap = (t) => `${t[0].toUpperCase()}${t.slice(1)}`;
   return {
     // a phone's footer is one row at 320: the short words, the full ones as the buttons' names
-    yes: { ...d.yes, short: passed ? 'Keep' : d.yes.call.again ? 'Run again' : 'See why' },
+    yes: { ...d.yes, short: passed ? 'Keep' : d.yes.call.after ? 'Other model' : d.yes.call.again ? 'Run again' : 'See why' },
     no: { ...d.no, short: passed ? 'Undo' : 'Close' },
     why: d.why,
     todo: passed ? null : card.todo ?? null,

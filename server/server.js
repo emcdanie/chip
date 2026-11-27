@@ -46,6 +46,8 @@ import { projectDetail, projectList, projectsSummary, saveNote, startDev, stopDe
 import { newRoutes } from './lib/new-routes.mjs';
 import { startJobs } from './lib/starts.mjs';
 import { appOrigins, noFraming, onlyChip } from './lib/origin.mjs';
+import { openrouterRoutes, quietBadBody } from './lib/openrouter-settings.mjs';
+import { runModels } from './lib/run-models.mjs';
 import { plainError } from './lib/plain-error.mjs';
 import { menuOf } from './lib/model-router.mjs';
 import { createSystemDocs, mountSystemDocs } from './lib/system-docs.mjs';
@@ -67,6 +69,7 @@ app.use(cors({ origin: [...APP_ORIGINS], credentials: false }));
 // before the JSON reader: /answers has its own limit
 app.use(review.own);
 app.use(express.json());
+app.use(quietBadBody);
 
 // The built app (npm run app:build) at /, real BELLA data at /data. The old
 // static bridge is archived in docs/archive/chip-bridge-v0.
@@ -705,6 +708,8 @@ app.post('/runs/gate-ready', async (req, res) => {
   if (!sameApp(req, res)) return;
   res.json(await gateReady({ deep: req.body?.deep === true }));
 });
+// the models a run's plan may use, with CHIP's pick; ?after=<model> offers another one than the one that failed
+app.get('/runs/models', async (req, res) => res.json(await runModels({ runs: listRuns(), after: typeof req.query.after === 'string' ? req.query.after.slice(0, 80) : null })));
 app.get('/runs/:id', (req, res) => {
   const r = getRun(String(req.params.id));
   r ? res.json(r) : res.status(404).json({ error: 'No such run (runs are kept until CHIP restarts)' });
@@ -712,7 +717,7 @@ app.get('/runs/:id', (req, res) => {
 app.post('/runs', async (req, res) => {
   if (!sameApp(req, res)) return;
   try {
-    res.json(await startRun({ approved: req.body?.approved === true, brief: req.body?.brief, title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 120) : null, from: typeof req.body?.from === 'string' ? req.body.from.slice(0, 60) : null, again: typeof req.body?.again === 'string' ? req.body.again.slice(0, 40) : null }));
+    res.json(await startRun({ approved: req.body?.approved === true, brief: req.body?.brief, title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 120) : null, from: typeof req.body?.from === 'string' ? req.body.from.slice(0, 60) : null, again: typeof req.body?.again === 'string' ? req.body.again.slice(0, 40) : null, model: typeof req.body?.model === 'string' ? req.body.model.slice(0, 80) : 'claude' }));
   } catch (e) {
     // a start CHIP refuses says why in its own words, with where to go (never the plain-error fallback)
     if (e.refusal) return res.status(409).json({ error: e.message, refused: true, settled: e.settled, open: e.open });
@@ -949,6 +954,7 @@ app.get('/starts', (_req, res) => {
   }
 });
 app.use(fixesRoutes({ origins: APP_ORIGINS }));
+app.use(openrouterRoutes({ origins: APP_ORIGINS }));
 // a project made or removed: every read that lists projects or their cards starts again, so Undo leaves no card behind
 const projectsChanged = () => {
   dropLanesCache();

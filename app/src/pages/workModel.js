@@ -82,7 +82,7 @@ export function workModel({ needs = [], runs = [], agents = [], runBase = null, 
   const needsYou = needs.map(needCard).filter((c) => !(c.fixable && working.has(c.title))).sort((a, b) => Number(b.failed) - Number(a.failed) || (a.at ?? 0) - (b.at ?? 0));
   const by = (...s) => runs.filter((r) => s.includes(r.status));
   const lanes = [
-    { id: 'needs', name: 'Needs you', cards: [...by('failed', 'login').map((r) => ({ ...runCard(r, runBase), status: 'Failed', tone: 'danger', who: 'developer', runBrief: r.brief ?? null, todo: r.todo ?? null })), ...needsYou] },
+    { id: 'needs', name: 'Needs you', cards: [...by('failed', 'login').map((r) => ({ ...runCard(r, runBase), status: 'Failed', tone: 'danger', who: 'developer', runBrief: r.brief ?? null, todo: r.todo ?? null, model: r.model ?? 'claude', otherModel: !!r.otherModel })), ...needsYou] },
     { id: 'agent', name: 'Agent', cards: [...by('starting', 'running').map((r) => ({ ...runCard(r, runBase), status: 'Working', tone: 'info', who: 'agent' })), ...agents.filter((l) => laneState(l) === 'working').map(laneCard), ...(extra?.sessions ?? []).map(sessionCard)] },
     { id: 'gate', name: 'At the gate', cards: [...by('gate').map((r) => ({ ...runCard(r, runBase), status: 'Checking', tone: 'info', who: 'gate' })), ...(extra?.prs ?? []).filter((p) => p.lane === 'gate').map(prCard)] },
     { id: 'ready', name: 'Ready', cards: [...by('passed').map((r) => ({ ...runCard(r, runBase), status: 'Gate passed', tone: 'success', who: 'reviewer' })), ...(extra?.prs ?? []).filter((p) => p.lane === 'ready').map(prCard)] },
@@ -281,6 +281,8 @@ function bRun(r, base) {
     lastStepAt: r.lastStepAt ?? r.steps?.at(-1)?.endedAt ?? null,
     open: { kind: 'run', id: r.id },
     todo: r.todo ?? null,
+    model: r.model ?? 'claude',
+    otherModel: !!r.otherModel,
     runBrief: ['failed', 'login'].includes(r.status) ? (r.brief ?? null) : null,
     who: needs ? 'reviewer' : 'agent',
     area: 'Tooling & gate',
@@ -685,7 +687,7 @@ function decide(c) {
   if (c.kind === 'run' && c.status === 'Your Accept')
     return { ask: `Keep ${c.title}?`, why: 'The agent made the change and BELLA’s gate passed it.', yes: { label: 'Yes, keep it', does: 'keeps the change on its branch and rebuilds its spec and docs', call: { post: `/runs/${c.id}/keep` } }, no: { label: 'No, undo it', does: 'deletes the branch; nothing else changes', call: { post: `/runs/${c.id}/undo` } }, picture: { kind: 'run', id: c.id } };
   if (c.kind === 'run' && (c.status === 'Failed' || c.status === 'Sign in'))
-    return { ask: `Run ${c.title} again?`, why: c.progress?.now ? `It stopped: ${c.progress.now}` : 'It stopped before it finished; nothing was kept.', yes: c.runBrief ? { label: 'Yes, run it again', does: 'opens its plan first, then starts a new run on a new branch', call: { again: true } } : { label: 'See why it stopped', does: 'opens the run with what it did and where it stopped', call: { open: c.open } }, no: { label: 'No, close it', does: 'closes it here; nothing is deleted', call: { post: `/runs/${c.id}/close` } }, picture: { kind: 'run', id: c.id } };
+    return { ask: `Run ${c.title} again?`, why: c.progress?.now ? `It stopped: ${c.progress.now}` : 'It stopped before it finished; nothing was kept.', yes: c.runBrief && c.otherModel ? { label: 'Run on another model', does: 'opens its plan with another model picked, then starts a new run on a new branch', call: { again: true, after: c.model ?? 'claude' } } : c.runBrief ? { label: 'Yes, run it again', does: 'opens its plan first, then starts a new run on a new branch', call: { again: true } } : { label: 'See why it stopped', does: 'opens the run with what it did and where it stopped', call: { open: c.open } }, no: { label: 'No, close it', does: 'closes it here; nothing is deleted', call: { post: `/runs/${c.id}/close` } }, picture: { kind: 'run', id: c.id } };
   if (c.kind === 'question') {
     const q = c.question;
     return { ask: c.title, why: q.recommended ? `Recommended: ${q.recommended.text}` : 'No reference settles it, so it is yours.', facts: [q.recommended ? `From ${q.recommended.source}` : null, `Asked by the run “${c.run.title}”`].filter(Boolean), yes: { label: 'Answer it', does: 'opens the run with the question and its recommendation', call: { open: { kind: 'run', id: c.run.id } } }, no: later('the question'), picture: null };

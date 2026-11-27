@@ -30,6 +30,10 @@ npm link        # makes `chip` available everywhere; undo with `npm unlink -g ch
 
 `chip sync` writes each shared page to `data/notion/<slug>.md`. The next sync skips pages that haven't changed. Pages you stop sharing are removed. `data/notion/` and `data/index/` are gitignored; Notion content never gets committed.
 
+## Other models for runs (optional)
+
+When Claude cannot run a job, a run's plan offers a model on this Mac (Ollama, free) or one on OpenRouter. For OpenRouter, open Connectors, then Other models, Set up: make a key with a credit limit, paste it, Test it. The key stays in `server/openrouter.local.json` on your machine. Other models edit styles, specs and docs only, never component or story code (BELLA's gate runs that code); they cannot run scripts, push or write to Figma. Ollama's cloud models are not offered.
+
 ## 4. Sync and run
 
 ```sh

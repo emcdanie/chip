@@ -14,6 +14,7 @@ import SectionHead from '@bella/components/SectionHead/SectionHead';
 import Toast from '@bella/components/Toast/Toast';
 import Flow from './Flow.jsx';
 import Toasts from './Toasts.jsx';
+import ModelChoice from './ModelChoice.jsx';
 
 /** Asks for a run: opens its plan. Resolves with the run once she approves it,
  *  with null when she closes the plan; rejects when the run could not start.
@@ -43,10 +44,12 @@ function RunPlan({ plan, onDone }) {
   const [brief, setBrief] = useState(plan.brief);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  // CHIP's pick arrives with the list; nothing can be approved before it
+  const [model, setModel] = useState(null);
   const approve = async () => {
     setBusy(true);
     try {
-      const r = await fetch('/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brief, title: plan.title, from: plan.from, approved: true, again: plan.again }) });
+      const r = await fetch('/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brief, title: plan.title, from: plan.from, approved: true, again: plan.again, model }) });
       const run = await r.json().catch(() => ({}));
       if (!r.ok || run.error) throw Object.assign(new Error(run.error || 'CHIP did not answer'), { refused: run.refused, settled: run.settled, open: run.open });
       if (run.status === 'login' || run.status === 'failed') throw new Error([run.error, run.todo].filter(Boolean).join('. ') || 'The agent could not start. Run it again');
@@ -76,7 +79,7 @@ function RunPlan({ plan, onDone }) {
           <Button variant="secondary" size="sm" onClick={() => setEditing((e) => !e)}>
             {editing ? 'Done editing' : 'Edit plan'}
           </Button>
-          <Button variant="primary" size="sm" busy={busy} onClick={busy ? undefined : approve}>
+          <Button variant="primary" size="sm" busy={busy} disabled={!model} onClick={busy ? undefined : approve}>
             {busy ? 'Sending…' : 'Approve plan'}
           </Button>
         </>
@@ -85,6 +88,9 @@ function RunPlan({ plan, onDone }) {
       <Flow gap={16}>
         <Flow inset>
           <SectionHead icon="WarningCircle" iconTone="warning" title={`${steps.length} ${steps.length === 1 ? 'step' : 'steps'}, then the gate`} showInfo={false} description={said(plan.summary)} />
+        </Flow>
+        <Flow inset>
+          <ModelChoice after={plan.after} value={model} onChange={setModel} />
         </Flow>
         {editing ? (
           <Flow inset>

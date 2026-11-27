@@ -284,7 +284,7 @@ function shapeOf(item, d) {
     const going = ['starting', 'running', 'gate'].includes(d.status);
     return {
       title: d.title,
-      status: ['Agent', d.from ? `from ${d.from}` : null, d.startedAt ? `${going ? 'started' : 'ran'} ${when(d.startedAt)}` : null].filter(Boolean).join(' · '),
+      status: ['Agent', d.model && d.model !== 'claude' ? `model ${d.model.replace(/^(local|openrouter):/, '')}` : null, d.from ? `from ${d.from}` : null, d.startedAt ? `${going ? 'started' : 'ran'} ${when(d.startedAt)}` : null].filter(Boolean).join(' · '),
       going,
       nochange,
       run: d,
@@ -297,7 +297,7 @@ function shapeOf(item, d) {
       // what the change shows, in one line: what the agent wrote and what the gate made of it
       proves: `The agent ${failed ? 'wrote' : 'made'} ${plural(parseDiff(d.diff).length, 'file')}${d.gate ? (d.gate.passed ? '; BELLA’s gate ran on them and passed.' : '; BELLA’s gate didn’t pass them, so none of it is kept.') : '.'}`,
       // a run that changed nothing starts again only from here, its own record (the server asks which record)
-      again: (failed || nochange) && d.brief ? { brief: d.brief, title: d.title, from: d.from, ...(nochange ? { again: d.id } : {}) } : null,
+      again: (failed || nochange) && d.brief ? { brief: d.brief, title: d.title, from: d.from, ...(nochange ? { again: d.id } : {}), ...(failed && d.otherModel ? { after: d.model ?? 'claude' } : {}) } : null,
       id: d.id,
       diff: d.diff ?? null,
       branch: d.branch,
@@ -367,7 +367,7 @@ function FixDrawer({ item, onClose, onNotice, onChanged, onAccepted }) {
   const again = async (a) => {
     setBusy('again');
     try {
-      const run = await planRun({ ...a, subtitle: 'Run again · the same brief, on a new branch' });
+      const run = await planRun({ ...a, subtitle: `${a.after ? 'Run it on another model' : 'Run again'} · the same brief, on a new branch` });
       if (run) {
         onChanged();
         onClose();
@@ -417,7 +417,7 @@ function FixDrawer({ item, onClose, onNotice, onChanged, onAccepted }) {
       </>
     ) : s.again ? (
       <Button variant="primary" disabled={!!busy} onClick={() => again(s.again)}>
-        {busy === 'again' ? 'Starting…' : 'Run again'}
+        {busy === 'again' ? 'Starting…' : s.again.after ? 'Run on another model' : 'Run again'}
       </Button>
     ) : s.kept && follow?.footer ? (
       follow.footer
