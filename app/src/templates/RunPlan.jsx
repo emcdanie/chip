@@ -49,7 +49,7 @@ function RunPlan({ plan, onDone }) {
       const r = await fetch('/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brief, title: plan.title, from: plan.from, approved: true, again: plan.again }) });
       const run = await r.json().catch(() => ({}));
       if (!r.ok || run.error) throw Object.assign(new Error(run.error || 'CHIP did not answer'), { refused: run.refused, settled: run.settled, open: run.open });
-      if (run.status === 'login' || run.status === 'failed') throw new Error(run.error || 'The agent could not start');
+      if (run.status === 'login' || run.status === 'failed') throw new Error([run.error, run.todo].filter(Boolean).join('. ') || 'The agent could not start. Run it again');
       window.dispatchEvent(new Event('chip:changed'));
       window.dispatchEvent(new CustomEvent('chip:run-started', { detail: { id: run.id } }));
       // what is true once it lands, kept by run id for the toast that says so (RunStatus.jsx)

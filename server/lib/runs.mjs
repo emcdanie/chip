@@ -6,7 +6,7 @@
 // verdict, then Accept (keep the branch to merge) or Undo (delete it). Claude
 // may edit and run the build in that worktree only; it never commits, pushes
 // or merges, and her BELLA checkout is never touched.
-import { plainError } from './plain-error.mjs';
+import { plainError, runReason, said } from './plain-error.mjs';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,7 +62,7 @@ if (existsSync(RUNS_DIR)) {
   for (const f of readdirSync(RUNS_DIR).filter((x) => x.endsWith('.json')).sort()) {
     try {
       const r = JSON.parse(readFileSync(join(RUNS_DIR, f), 'utf8'));
-      if (ACTIVE.includes(r.status)) Object.assign(r, { status: 'failed', step: null, error: 'CHIP restarted while this run was going' });
+      if (ACTIVE.includes(r.status)) Object.assign(r, { status: 'failed', step: null, error: 'CHIP restarted while this run was going', todo: 'Run it again' });
       // runs saved before the end time was recorded: the last finished step is the best honest end
       if (!ACTIVE.includes(r.status) && !r.endedAt) {
         const last = r.steps?.at(-1)?.endedAt;
@@ -371,14 +371,15 @@ export function refusal(brief, list, again = null) {
   return null;
 }
 export async function startRun({ brief, title, from, approved, dryRun = false, again = null }) {
-  if (approved !== true) throw new Error('A run starts only from its approved plan. Open the plan, then Approve plan');
-  if (typeof brief !== 'string' || brief.trim().length < 10) throw new Error('No brief to run');
+  if (approved !== true) throw said('A run starts only from its approved plan. Open the plan, then Approve plan.');
+  if (typeof brief !== 'string' || brief.trim().length < 10) throw said('There is no brief to run. Write what should change in the plan, then approve it.');
   const no = refusal(brief, [...runs.values()], again);
   if (no) throw Object.assign(new Error(no.why), { refusal: true, settled: no.settled, open: no.open });
   const wrong = runBellaProblem({ dir: realBella(), base: BASE }) ?? packagesProblem();
-  if (wrong) throw new Error(wrong);
+  if (wrong) throw said(`The run did not start. ${wrong}. Fix that, then approve the plan again.`);
   const busy = [...runs.values()].find((r) => ACTIVE.includes(r.status));
-  if (busy) throw new Error(`Another run is still going: “${busy.title}”. It has to finish first (the gate needs port 6006).`);
+  // said as a refusal, so the plan offers "See that run" (with its Stop)
+  if (busy) throw said(`Another run is still going: “${busy.title}”. Only one runs at a time, because the gate needs port 6006. Wait for it or Stop it, then approve this plan again.`, { refusal: true, settled: busy.id });
   const at = new Date();
   const id = `${at.toISOString().slice(0, 10).replace(/-/g, '')}-${at.getTime().toString(36).slice(-5)}`;
   const name = title || brief.split('\n')[0].slice(0, 90);
@@ -392,18 +393,30 @@ export async function startRun({ brief, title, from, approved, dryRun = false, a
   run.terminal = `claude "$(cat '${run.briefFile}')"`;
   const ready = claudeReady();
   if (!ready.ok) {
-    Object.assign(run, { status: 'login', step: null, error: ready.why, fix: ready.fix });
+    Object.assign(run, { status: 'login', step: null, error: ready.why.replace(/\.$/, ''), todo: `Type ${ready.fix} in the terminal, then run it again`, fix: ready.fix });
     save(run);
     return public_(run);
   }
   if (await portBusy(6006)) {
-    Object.assign(run, { status: 'failed', step: null, error: 'Port 6006 is in use (a Storybook is running). The gate needs it; stop that Storybook, then run again.' });
+    Object.assign(run, { status: 'failed', step: null, error: 'Port 6006 is in use (a Storybook is running), and the gate needs it', todo: 'Stop that Storybook, then run it again' });
     save(run);
     return public_(run);
   }
-  go(run).catch((e) => (Object.assign(run, { status: 'failed', step: null, error: plainError(e, { where: 'run' }).text }), save(run)));
+  go(run).catch((e) => (failed(run, e), save(run)));
   return public_(run);
 }
+
+/* How a run that stopped reads: her own Stop, or why it stopped and what to do. The raw words go to the server log. */
+function failed(run, e, at = run.step) {
+  plainError(e, { where: 'run' });
+  const why = run.stopped ? { error: 'Stopped by a maintainer', todo: 'Run it again when you want it' } : runReason(e.message, { step: at, ...e.run });
+  Object.assign(run, { status: 'failed', step: null, ...why });
+}
+/* Stop works at every step (click test 26 Nov): between two steps the run reads that she stopped it and goes no further. */
+const unlessStopped = (run) => {
+  if (run.stopped) throw new Error('Stopped by a maintainer');
+};
+const stopped = (message, run) => Object.assign(new Error(message), { run });
 
 const step = (run, s) => {
   if (run.step) run.steps.push({ step: run.step, endedAt: new Date().toISOString() });
@@ -461,10 +474,13 @@ async function go(run) {
   try {
     step(run, `Making ${run.branch} from ${BASE}`);
     prepare(dir, { branch: run.branch, withStaged: false });
+    unlessStopped(run);
     // the gate's harness is checked before any model call: a run must not spend plan usage to find a broken harness
     step(run, 'Checking the gate is ready');
     const ready = await gateReady();
-    if (!ready.ok) throw new Error(`The gate is not ready: ${ready.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join('; ')}`);
+    unlessStopped(run);
+    const bad = ready.checks.filter((c) => !c.ok);
+    if (!ready.ok) throw stopped(`The gate is not ready: ${bad.map((c) => `${c.name}: ${c.detail}`).join('; ')}`, { checks: bad });
     // a dry run (tests, the demo check) goes this far and stops before the paid model call
     if (run.dryRun) {
       step(run, null);
@@ -478,7 +494,8 @@ async function go(run) {
     const r = await claude(run, prompt, dir);
     run.summary = r.summary;
     run.cost = r.cost;
-    if (r.error) throw new Error(r.error);
+    unlessStopped(run);
+    if (r.error) throw stopped(r.error, { claude: !!r.said });
     const { changed, left } = changedFiles(dir);
     if (left.length) run.leftOut = left;
     if (!changed.length) {
@@ -499,8 +516,10 @@ async function go(run) {
         if (w && w !== run.now) doing(run, w);
       } catch {}
     }, 2000);
-    const cm = await sh('git', ['-C', dir, 'commit', '-q', '-m', `fix: ${run.title}\n\nMade by Claude Code from a CHIP brief (headless), committed through BELLA's gate.`], dir).finally(() => clearInterval(watch));
+    const cm = await sh('git', ['-C', dir, 'commit', '-q', '-m', `fix: ${run.title}\n\nMade by Claude Code from a CHIP brief (headless), committed through BELLA's gate.`], dir, {}, { onStart: (gate) => (run.child = gate) }).finally(() => (clearInterval(watch), (run.child = null)));
+    // a Stop that arrives after the commit landed is too late: the run passed, and Undo takes it back
     if (cm.code !== 0) {
+      unlessStopped(run);
       // the hook writes its log in the worktree's own git dir (BELLA pre-commit, 19 Nov), not /tmp
       let log = cm.out;
       try {
@@ -508,7 +527,7 @@ async function go(run) {
       } catch {}
       const blockers = visualBlockers(dir, log, run.branch);
       run.gate = { passed: false, log: strip(cm.out).slice(-3000), blockers };
-      throw new Error(blockers ? `The gate refused the commit: ${blockers.suites.join(', ')} no longer match their baselines` : 'BELLA’s gate refused the commit');
+      throw stopped(blockers ? `The gate refused the commit: ${blockers.suites.join(', ')} no longer match their baselines` : 'BELLA’s gate refused the commit', { gate: { out: cm.out, log, suites: blockers?.suites } });
     }
     run.sha = git(['rev-parse', '--short', 'HEAD'], dir).trim();
     run.gate = { passed: true };
@@ -517,9 +536,9 @@ async function go(run) {
     ok = true;
     logAction({ kind: 'run', title: run.title, branch: run.branch, sha: run.sha, base: BASE, files: changed, sentence: run.summary?.split('\n')[0] ?? '' });
   } catch (e) {
+    const at = run.step;
     step(run, null);
-    run.status = 'failed';
-    run.error = run.stopped ? 'Stopped by a maintainer' : plainError(e, { where: 'run' }).text;
+    failed(run, e, at);
     logAction({ kind: 'run-failed', title: run.title, branch: run.branch, error: e.message });
   } finally {
     // the end state goes to disk too, or a restart reads a finished run as cut off
@@ -575,8 +594,9 @@ function claude(run, prompt, cwd) {
         run.fix = 'claude /login';
         return resolve({ error: 'Claude Code is not signed in.' });
       }
+      // `said` marks words Claude Code wrote for a person, which the run may quote
       if (!result) return resolve({ error: code === null ? 'Claude took longer than 20 minutes and was stopped.' : `Claude Code exited ${code}: ${strip(err).trim().slice(-300)}` });
-      resolve({ summary: result.result ?? null, cost: result.total_cost_usd ?? null, error: result.is_error ? `Claude stopped: ${String(result.result ?? result.subtype).slice(0, 300)}` : null });
+      resolve({ summary: result.result ?? null, cost: result.total_cost_usd ?? null, said: !!result.is_error && !!result.result, error: result.is_error ? `Claude stopped: ${String(result.result || result.subtype).slice(0, 300)}` : null });
     });
   });
 }
@@ -584,9 +604,11 @@ function claude(run, prompt, cwd) {
 /** POST /runs/:id/stop */
 export function stopRun(id) {
   const run = runs.get(id);
-  if (!run?.child) throw new Error('Nothing is running');
+  if (!run || !ACTIVE.includes(run.status)) throw said('Nothing is running: this run has already ended. Open it to see how it ended.');
   run.stopped = true; // so the end reads as a maintainer's stop, not the process's exit code
-  run.child.kill('SIGTERM');
+  // the agent or the gate, when one is going; between two steps the run reads `stopped` before its next one
+  run.child?.kill('SIGTERM');
+  doing(run, 'Stopping');
   return public_(run);
 }
 
@@ -594,8 +616,8 @@ export function stopRun(id) {
 export function keepRun(id) {
   settleSync();
   const run = runs.get(id);
-  if (run?.status === 'closed') throw new Error(`This run is closed: ${run.closedWhy}`);
-  if (run?.status !== 'passed') throw new Error('Only a run whose gate passed can be accepted');
+  if (run?.status === 'closed') throw said(`This run is closed: ${run.closedWhy}. Nothing here waits on you.`);
+  if (run?.status !== 'passed') throw said('Only a run whose gate passed can be accepted. Open the run to see where it stands.');
   run.status = 'kept';
   save(run);
   logAction({ kind: 'keep', title: run.title, branch: run.branch, sha: run.sha, base: BASE, files: run.files ?? [], sentence: run.summary?.split('\n')[0] ?? '' });
@@ -711,8 +733,8 @@ export async function afterKeep(run, { only = AFTER_STEPS } = {}) {
  *  is deleted: the run leaves Needs you and Now, saying she closed it and when. A passed run is Undone instead. */
 export function closeRun(id, now = new Date(), { keep = true } = {}) {
   const run = runs.get(id);
-  if (!run) throw new Error('No such run');
-  if (!['failed', 'login', 'nochange'].includes(run.status)) throw new Error(run.status === 'passed' ? 'A run whose gate passed is kept or undone, not closed' : 'Only a run that stopped can be closed');
+  if (!run) throw said('CHIP has no record of that run. Reload the page to read the runs again.');
+  if (!['failed', 'login', 'nochange'].includes(run.status)) throw said(run.status === 'passed' ? 'A run whose gate passed is kept or undone, not closed. Use Accept or Undo.' : 'Only a run that stopped can be closed. Open the run to see where it stands.');
   Object.assign(run, { status: 'closed', closedFrom: run.status, closedWhy: `you closed it on ${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`, step: null });
   if (!keep) return public_(run); // tests: nothing written to data/runs or the action log
   save(run);
@@ -725,10 +747,10 @@ export const _putRun = (r) => runs.set(r.id, r);
 /** POST /runs/:id/undo: deletes the branch, only when it holds the run's one commit. */
 export function undoRun(id) {
   const run = runs.get(id);
-  if (!run || !['passed', 'kept'].includes(run.status)) throw new Error('Nothing to undo');
-  if (!hasBranch(run.branch)) throw new Error(`No local branch ${run.branch}`);
+  if (!run || !['passed', 'kept'].includes(run.status)) throw said('Nothing to undo: this run kept no change. Open it to see how it ended.');
+  if (!hasBranch(run.branch)) throw said(`Nothing to undo: the branch ${run.branch} is already gone.`);
   const ahead = Number(git(['rev-list', '--count', `${BASE}..${run.branch}`]).trim());
-  if (ahead !== 1) throw new Error(`${run.branch} has ${ahead} commits, not the run's one; delete it yourself if you mean to`);
+  if (ahead !== 1) throw said(`CHIP left ${run.branch}: it holds ${ahead} commits, not just this run’s one. Delete it in git if you mean to.`);
   git(['branch', '-D', run.branch]);
   run.status = 'undone';
   save(run);

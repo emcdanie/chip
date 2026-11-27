@@ -337,7 +337,7 @@ export function useDecide({ onOpen, onReview, onSession, onTerminal, onNotice, o
         const run = await planRun({ brief: call.again ? card.runBrief : card.brief, title: card.title, from: 'Work', subtitle: call.again ? 'Run again · the same brief, on a new branch' : 'Start it · edit the brief first if you like' });
         if (run) (window.dispatchEvent(new Event('chip:changed')), onDone?.());
       } catch (e) {
-        if (!e.shown) onNotice({ tone: 'danger', title: 'Not started', message: `${e.message}.` });
+        if (!e.shown) onNotice({ tone: 'danger', title: 'Not started', message: `${e.message.replace(/\.$/, '')}.` });
       }
       return undefined;
     }
@@ -354,7 +354,7 @@ export function useDecide({ onOpen, onReview, onSession, onTerminal, onNotice, o
         window.dispatchEvent(new Event('chip:changed'));
         onDone?.();
       } catch (e) {
-        onNotice({ tone: 'danger', title: 'Not done', message: `${e.message}.` });
+        onNotice({ tone: 'danger', title: 'Not done', message: `${e.message.replace(/\.$/, '')}.` });
       } finally {
         setBusy(null);
       }
