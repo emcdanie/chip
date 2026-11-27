@@ -1,4 +1,4 @@
-// The Needs you view's data: a review page from the progress board (:3123) read into cards, and the
+// The Needs you view's data: a review page from the progress board (served by CHIP) read into cards, and the
 // answers written back in the shape the board's own pages send (decide.js and markup.js), to the
 // same POST /answers. No store of its own (Elleta, 23 Nov 2026: a card opens its review page inside CHIP).
 
@@ -100,8 +100,8 @@ export function countAnswers(state = {}) {
   return cards.size + pins.filter((p) => p.note.trim()).length;
 }
 
-/** The address the review page's server takes answers at: the same server the page came from. */
-export const answersUrl = (pageUrl) => new URL('/answers', pageUrl).href;
+/** Where every answer goes: CHIP's own server, whichever address CHIP is open at. */
+export const ANSWERS_URL = '/answers';
 
 /* Her answers on review-fix cards (Accept, Change, A or B, Yes or No), kept on her machine until one Send all (25 Nov: "an
    answered card leaves the queue at once"). id -> { answer, note, pins }. Every change tells the menu's count at once. */

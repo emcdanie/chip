@@ -32,6 +32,7 @@ import { needsYou, refStamp, reposOf } from './lib/needs.mjs';
 import { githubRoutes } from './lib/github-actions.mjs';
 import { dropBoardCache, warmBoard, workBoardLive } from './lib/progress-live.mjs';
 import { reviewsWaiting } from './lib/review-fixes.mjs';
+import { reviewRoutes } from './lib/review-serve.mjs';
 import { dropLanesCache, prDetail, replacedPrs, saveBoard, saveIdea, sessionTasks, workLanes } from './lib/lanes.mjs';
 import { claudeReady, gateReady, getRun, keepRun, listRuns, runClock, startRun, stopRun, undoRun, closeRun, runPlan } from './lib/runs.mjs';
 import { declaredPairs, decideGap, gapFixes, gapReport } from './lib/gaps.mjs';
@@ -57,6 +58,8 @@ const app = express();
 const APP_ORIGINS = appOrigins(PORT);
 app.use(onlyChip(APP_ORIGINS));
 app.use(cors({ origin: [...APP_ORIGINS], credentials: false }));
+// the review pictures and pages, and POST /answers, from CHIP itself; before the JSON reader, /answers has its own limit
+app.use(reviewRoutes({ origins: APP_ORIGINS, changed: () => dropBoardCache() }));
 app.use(express.json());
 
 // The built app (npm run app:build) at /, real BELLA data at /data. The old

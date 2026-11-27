@@ -5,7 +5,7 @@
 // Data is CHIP's own: her Claude Code sessions (/work/sessions, the app's own records, read only: who is working, what
 // each last reported, who waits on her; 24 Nov: Team read 0 working while a dozen sessions worked), CHIP's runs, the
 // relay agents, their asks and last report from The Bar (/bar/state, server/lib/bar.mjs), open PRs from /projects. A reply goes
-// to the progress board (localhost:3123/answers) like Mark up, where the
+// to the progress board (POST /answers) like Mark up, where the
 // coordinator passes it on; CHIP has no send-to-agent route of its own.
 // CHIP writes no drafts yet, so the draft state shows only when a draft is
 // passed in (the story does, from teamFixture.js).
@@ -36,8 +36,8 @@ import ActionChip from '@bella/components/ActionChip/ActionChip';
 import { openWork, sessionLine, sessionState } from '../templates/WorkDock.jsx';
 import { activityRow, isGoing } from '../runClock.js';
 import { markOf } from '../templates/marks.js';
+import { ANSWERS_URL } from './needsYouModel.js';
 
-export const BOARD = 'http://localhost:3123';
 const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const DAY = 86400000;
 
@@ -178,7 +178,7 @@ export default function TeamContent({ data, draft = null, sent: sentBefore = [],
     if (STATUS_Q.test(text)) askStatus();
     const body = { type: 'reply', to: replyTo?.agent ?? 'all', ask: replyTo?.text ?? null, text: text.trim(), page: 'Team' };
     try {
-      const r = await fetch(`${BOARD}/answers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch(ANSWERS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error(String(r.status));
       setSent((s) => [...s, { ask: replyTo, text: text.trim(), at: Date.now() }]);
       setReplyTo(null);
@@ -326,7 +326,7 @@ export default function TeamContent({ data, draft = null, sent: sentBefore = [],
             {isDraft ? <Tag variant="outline" tone="info">The agent’s draft, in your words · edit before sending</Tag> : null}
             {/* Figma: the send button sits in the field, as History's Ask */}
             <Input id="team-reply" label={replyTo ? `Reply to ${replyTo.agent}` : 'Reply'} value={text} placeholder="Reply, or @ an agent" onChange={setText} onSend={() => text.trim() && send()} sendLabel="Send" />
-            {failed ? <Notification tone="danger" title="The progress board" message={`It doesn't answer at ${BOARD}, so your reply wasn't sent. It's still in the box.`} /> : null}
+            {failed ? <Notification tone="danger" title="Not sent" message="CHIP’s server didn’t answer, so your reply wasn’t sent. It’s still in the box." /> : null}
           </Flow>
         </Card>
       </Flow>

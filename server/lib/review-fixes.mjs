@@ -1,7 +1,7 @@
 // Everything waiting for her look is in Needs you (Elleta, 24 Nov 2026, 10:40): the before and after pictures the builders
 // make today in screens/2026-11-24-review-fixes/<area>/ become one decision card per area, read live from the folders (a new
 // or changed picture shows on the next load), and the A/B pages still waiting on her pick are listed beside them. Her
-// answers go to the review server's POST /answers, as the review pages' own decide.js sends them; an area she answered stays
+// answers go to CHIP's POST /answers (lib/review-serve.mjs), as the review pages' own decide.js sends them; an area she answered stays
 // answered until a picture in it changes after her answer.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';

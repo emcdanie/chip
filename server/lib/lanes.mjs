@@ -12,7 +12,7 @@ import { promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { projectList, workRepos } from './projects.mjs';
-import { DATA_DIR } from './config.mjs';
+import { DATA_DIR, PORT } from './config.mjs';
 import { folderPath } from './folders.mjs';
 
 export const WINDOW_DAYS = 14;
@@ -292,7 +292,10 @@ const env = process.env;
 const hm = (p) => p.replace(/^~\//, `${homedir()}/`);
 export const SESSIONS_DIR = hm(env.CHIP_SESSIONS_DIR || '~/Library/Application Support/Claude/claude-code-sessions');
 export const PROGRESS_DIR = env.CHIP_PROGRESS_DIR ? hm(env.CHIP_PROGRESS_DIR) : join(folderPath('chipMain'), 'docs', 'reference', 'screens', 'progress');
-export const REVIEW_URL = env.CHIP_REVIEW_URL || 'http://localhost:3123/screens/progress/';
+// this server's own address, so a link follows whichever port CHIP runs on (the Mac app takes 3260 and up)
+export const REVIEW_URL = env.CHIP_REVIEW_URL || `http://localhost:${PORT}/screens/progress/`;
+/* a link saved when the review server on :3123 served the pages opens from CHIP's own server */
+const OLD_REVIEW = /^https?:\/\/(localhost|127\.0\.0\.1):3123(?=\/(screens|audit)\/)/;
 export const SESSION_HOURS = 36;
 const PROJECTS_DIR = join(homedir(), '.claude', 'projects');
 
@@ -497,7 +500,7 @@ export function isAnswered(item, answers) {
   return false;
 }
 
-/** The progress board's items and her new tasks, with links made whole (review pages on :3123). */
+/** The progress board's items and her new tasks, with links made whole (review pages on CHIP's own server). */
 export function progressItems(dir = PROGRESS_DIR, base = REVIEW_URL) {
   const read = (f) => {
     try {
@@ -510,7 +513,7 @@ export function progressItems(dir = PROGRESS_DIR, base = REVIEW_URL) {
   const whole = (p) => {
     if (!p) return null;
     try {
-      return new URL(p, base).href;
+      return new URL(String(p).replace(OLD_REVIEW, ''), base).href;
     } catch {
       return null;
     }
