@@ -245,3 +245,21 @@ export function cheersTracker() {
     },
   };
 }
+
+/** A run's card in the review view (click test 26 Nov: a failed run offered only "Open it"): its Yes and No, why in one
+ *  line and what to do, from the board's own decision (workModel.js decisionOf), so both places ask the same thing.
+ *  Null for a run with nothing to decide. Accept is only ever the answer of a run whose gate passed. */
+export function runAnswers(card, d) {
+  if (card?.kind !== 'run' || !['Your Accept', 'Failed', 'Sign in'].includes(card.status) || !d?.yes || !d.no) return null;
+  const passed = card.status === 'Your Accept';
+  const cap = (t) => `${t[0].toUpperCase()}${t.slice(1)}`;
+  return {
+    // a phone's footer is one row at 320: the short words, the full ones as the buttons' names
+    yes: { ...d.yes, short: passed ? 'Keep' : d.yes.call.again ? 'Run again' : 'See why' },
+    no: { ...d.no, short: passed ? 'Undo' : 'Close' },
+    why: d.why,
+    todo: passed ? null : card.todo ?? null,
+    // one line for the footer: what each answer does
+    helper: passed ? 'Keep holds the change; undo deletes it.' : `${cap(d.yes.does.split(',')[0])}; close deletes nothing.`,
+  };
+}

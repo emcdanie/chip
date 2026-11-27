@@ -292,6 +292,8 @@ function shapeOf(item, d) {
       outcome: failed ? (d.gate && d.gate.passed === false ? gateReason(d).line : `${plainStop(d.error ?? 'The run stopped before it finished')}. **Nothing was kept.**`) : d.status === 'kept' ? 'Accepted: **the branch is kept**.' : d.status === 'passed' ? (firstLine(d.summary) ? `**Gate passed**: ${firstLine(d.summary)}` : '**The gate passed.**') : d.status === 'closed' ? `**Closed**: ${d.closedWhy ?? 'nothing is left to decide'}.` : null,
       gate: d.gate?.passed ? `Gate passed · ${d.sha ? '1 commit' : 'no commit'}` : failed && d.gate && d.gate.passed === false ? gateReason(d).facts : null,
       notes: d.summary ?? null,
+      // what to do about a run that stopped, from its record
+      todo: failed ? d.todo ?? null : null,
       // what the change shows, in one line: what the agent wrote and what the gate made of it
       proves: `The agent ${failed ? 'wrote' : 'made'} ${plural(parseDiff(d.diff).length, 'file')}${d.gate ? (d.gate.passed ? '; BELLA’s gate ran on them and passed.' : '; BELLA’s gate didn’t pass them, so none of it is kept.') : '.'}`,
       // a run that changed nothing starts again only from here, its own record (the server asks which record)
@@ -356,7 +358,7 @@ function FixDrawer({ item, onClose, onNotice, onChanged, onAccepted }) {
       onChanged();
       setTick((t) => t + 1);
     } catch (e) {
-      onNotice({ tone: 'danger', title: 'That didn’t go through', message: `${e.message}. Nothing changed.` });
+      onNotice({ tone: 'danger', title: 'That didn’t go through', message: `${e.message.replace(/\.$/, '')}. Nothing changed.` });
     } finally {
       setBusy(null);
     }
@@ -462,6 +464,7 @@ function FixBody({ s, onAnswer, follow }) {
         <Flow gap={4} inset>
           {s.outcome ? <TextStack body={<Words text={s.outcome} />} /> : null}
           {s.gate ? <TextStack subtitle={s.gate} /> : null}
+          {s.todo ? <TextStack body={<Words text={`**What to do**: ${s.todo}.`} />} /> : null}
           {s.kept ? <TextStack body={s.run?.landed === true ? 'Accepted, and its change is in BELLA.' : 'Merging and pushing stay with a maintainer.'} /> : null}
         </Flow>
       ) : null}

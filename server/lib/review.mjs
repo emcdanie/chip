@@ -419,15 +419,40 @@ export function reviewCard(checkId) {
   };
 }
 
-export const sh = (cmd, args, cwd, env = {}) =>
+export const sh = (cmd, args, cwd, env = {}, { onStart } = {}) =>
   new Promise((resolve) => {
-    const p = spawn(cmd, args, { cwd, env: plainEnv(env) });
+    // with onStart the caller can stop it: the command leads its own process group, so a hook's children stop with it
+    const p = spawn(cmd, args, { cwd, env: plainEnv(env), detached: !!onStart });
+    if (onStart) onStart(stoppable(p));
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (out += d));
     p.on('close', (code) => resolve({ code, out }));
     p.on('error', (e) => resolve({ code: 1, out: e.message }));
   });
+
+/* A handle that ends a command and everything it started (SIGTERM, then SIGKILL after 5 s). A server that is stopped
+   while it runs takes the group with it, so no gate is left holding its port. */
+function stoppable(p) {
+  const group = (signal) => {
+    try {
+      process.kill(-p.pid, signal);
+    } catch {
+      /* already gone */
+    }
+  };
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const bye = (signal) => (group('SIGTERM'), process.kill(process.pid, signal));
+  signals.forEach((s) => process.once(s, bye));
+  let late = null;
+  p.on('close', () => (clearTimeout(late), signals.forEach((s) => process.removeListener(s, bye))));
+  return {
+    kill: () => {
+      group('SIGTERM');
+      late ??= setTimeout(() => (group('SIGKILL'), p.stdout?.destroy(), p.stderr?.destroy()), 5000);
+    },
+  };
+}
 
 // the gate's visual audit serves Storybook on 6006; a Storybook already
 // running there (another session's) would make it test the wrong build

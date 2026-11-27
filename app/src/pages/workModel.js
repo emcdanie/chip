@@ -82,7 +82,7 @@ export function workModel({ needs = [], runs = [], agents = [], runBase = null, 
   const needsYou = needs.map(needCard).filter((c) => !(c.fixable && working.has(c.title))).sort((a, b) => Number(b.failed) - Number(a.failed) || (a.at ?? 0) - (b.at ?? 0));
   const by = (...s) => runs.filter((r) => s.includes(r.status));
   const lanes = [
-    { id: 'needs', name: 'Needs you', cards: [...by('failed', 'login').map((r) => ({ ...runCard(r, runBase), status: 'Failed', tone: 'danger', who: 'developer', runBrief: r.brief ?? null })), ...needsYou] },
+    { id: 'needs', name: 'Needs you', cards: [...by('failed', 'login').map((r) => ({ ...runCard(r, runBase), status: 'Failed', tone: 'danger', who: 'developer', runBrief: r.brief ?? null, todo: r.todo ?? null })), ...needsYou] },
     { id: 'agent', name: 'Agent', cards: [...by('starting', 'running').map((r) => ({ ...runCard(r, runBase), status: 'Working', tone: 'info', who: 'agent' })), ...agents.filter((l) => laneState(l) === 'working').map(laneCard), ...(extra?.sessions ?? []).map(sessionCard)] },
     { id: 'gate', name: 'At the gate', cards: [...by('gate').map((r) => ({ ...runCard(r, runBase), status: 'Checking', tone: 'info', who: 'gate' })), ...(extra?.prs ?? []).filter((p) => p.lane === 'gate').map(prCard)] },
     { id: 'ready', name: 'Ready', cards: [...by('passed').map((r) => ({ ...runCard(r, runBase), status: 'Gate passed', tone: 'success', who: 'reviewer' })), ...(extra?.prs ?? []).filter((p) => p.lane === 'ready').map(prCard)] },
@@ -280,7 +280,8 @@ function bRun(r, base) {
     startedAt: r.startedAt ? Date.parse(r.startedAt) : null,
     lastStepAt: r.lastStepAt ?? r.steps?.at(-1)?.endedAt ?? null,
     open: { kind: 'run', id: r.id },
-    runBrief: r.status === 'failed' ? (r.brief ?? null) : null,
+    todo: r.todo ?? null,
+    runBrief: ['failed', 'login'].includes(r.status) ? (r.brief ?? null) : null,
     who: needs ? 'reviewer' : 'agent',
     area: 'Tooling & gate',
     project: 'BELLA', // CHIP's runs change BELLA, in its own checkout

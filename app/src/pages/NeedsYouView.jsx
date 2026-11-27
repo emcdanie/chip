@@ -40,9 +40,10 @@ import Marker from '@bella/components/Marker/Marker';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import { CardStrip } from '../templates/Workbench.jsx';
 import { decisionOf, fixTitle } from './workModel.js';
+import { useDecide } from './NeedsYouList.jsx';
 import { githubAndTell } from './githubActions.js';
 import { OWN_ANSWER, USE_RECOMMENDED, questionCard } from '../runRules.js';
-import { SETS, cheersTracker, emptyView, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft } from './needsYouModel.js';
+import { SETS, cheersTracker, emptyView, optionButton, answersUrl, countAnswers, decisionBody, fixCardBody, isAnsweredHere, isChangeAsked, isPicture, leaveAsk, markedCountOf, markupBody, parseReview, picturePage, pileProgress, readDrafts, writeDraft, runAnswers } from './needsYouModel.js';
 import { markOf } from '../templates/marks.js';
 import { confetti } from '../templates/confetti.js';
 
@@ -424,6 +425,16 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
     if (!isDone) advance(current.id);
   };
 
+  // a run that waits on her: why in one line, and its answers in the footer (Accept only when its gate passed)
+  const ran = current && !isReview && !area && !asked && !isDone ? runAnswers(current, current.kind === 'run' ? decisionOf(current) : null) : null;
+  const { decide, busy: answering } = useDecide({
+    onOpen: () => onOpenOther(current),
+    onNotice,
+    onDone: () => {
+      byHer.current = Date.now();
+      advance(current.id);
+    },
+  });
   const gh = current && !isReview && !area && !asked ? (() => {
     const d = decisionOf(current);
     return d.yes?.call?.github || d.no?.call?.github ? d : null;
@@ -441,6 +452,24 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
           <TextStack subtitle="No reference settles it, so it is yours." />
         )}
         {fix.own || !asked.question.recommended ? <Input label="Your answer" multiline value={fix.note ?? ''} onChange={(v) => setFix({ note: v, answer: undefined })} /> : null}
+      </Flow>
+    </Card>
+  ) : ran ? (
+    <Card>
+      <Flow gap={16}>
+        <Flow as="ul" gap={8} bullets aria-label="Why it waits on you">
+          <li>
+            <TextStack body={<><Marker>Why</Marker>{`: ${ran.why.replace(/^It stopped: /, '')}`}</>} />
+          </li>
+          {ran.todo ? (
+            <li>
+              <TextStack body={<><Marker>What to do</Marker>{`: ${ran.todo}`}</>} />
+            </li>
+          ) : null}
+        </Flow>
+        <Flow direction="row" justify="end">
+          <Button variant="tertiary" onClick={() => onOpenOther(current)}>See the run</Button>
+        </Flow>
       </Flow>
     </Card>
   ) : !isReview ? (
@@ -596,6 +625,15 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
         </>
       )}
     </>
+  ) : ran ? (
+    <>
+      <Button variant="secondary" size={size} disabled={!!answering} onClick={() => decide(current, ran.no.call, ran.no.label)}>
+        {answering?.which === 'no' ? 'Working…' : phone ? ran.no.short : ran.no.label}
+      </Button>
+      <Button variant="primary" size={size} disabled={!!answering} onClick={() => decide(current, ran.yes.call, ran.yes.label)}>
+        {answering?.which === 'yes' ? 'Working…' : phone ? ran.yes.short : ran.yes.label}
+      </Button>
+    </>
   ) : isReview && shownCard ? (
     <>
       {shownCard.options.length ? (
@@ -610,7 +648,9 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       <Button variant="secondary" iconOnly icon="ThumbsDown" ariaLabel="Change it" ariaPressed={T[shownCard.id] === 'down'} onClick={() => toggle('T', shownCard.id, 'down')} />
     </>
   ) : null;
-  const helper = asked
+  const helper = ran
+    ? ran.helper
+    : asked
     ? fix.answer
       ? 'Marked, not sent yet'
       : 'Use the recommendation, or write your own.'
@@ -652,9 +692,9 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
             </Flow>
           </Flow>
         )}
-        <Flow direction="row" gap={8} align="center" justify="end" wrap={Boolean(asked)} style={{ flex: '0 0 auto', marginInlineStart: 'auto', maxInlineSize: '100%' }}>
+        <Flow direction="row" gap={8} align="center" justify="end" wrap={Boolean(asked || ran)} style={{ flex: '0 0 auto', marginInlineStart: 'auto', maxInlineSize: '100%' }}>
           {/* on a phone a look card's Change opens the comment itself, so the row keeps to Change, Accept and Send all */}
-          {asked || (phone && area && choice.kind === 'look' && !noteOpen) ? null : answerControls || comment ? commentButton : null}
+          {asked || ran || (phone && area && choice.kind === 'look' && !noteOpen) ? null : answerControls || comment ? commentButton : null}
           {answerControls}
           {sendAll}
         </Flow>
@@ -751,7 +791,7 @@ export default function NeedsYouView({ cards, answered = [], startId, onBack, ba
       id="needs-stage"
       top={top}
       title={area ? fixTitle(area) : asked ? 'A run asks' : shownCard?.title ?? current.title}
-      subtitle={area ? (question ? choice.why ?? undefined : area.bullets?.[0] ? area.bullets[0].replace(/\*\*/g, '') : area.line !== area.heading ? area.line : undefined) : asked ? undefined : [current.line, shownCard?.options.length ? `${shownCard.options.map((o) => optionButton({ label: o.label }).label).join(' or ')}?` : null].filter(Boolean).join(' · ')}
+      subtitle={area ? (question ? choice.why ?? undefined : area.bullets?.[0] ? area.bullets[0].replace(/\*\*/g, '') : area.line !== area.heading ? area.line : undefined) : asked || ran ? undefined : [current.line, shownCard?.options.length ? `${shownCard.options.map((o) => optionButton({ label: o.label }).label).join(' or ')}?` : null].filter(Boolean).join(' · ')}
       count={pins.length}
       notes={isReview || area ? panel : null}
       picture={picture}
