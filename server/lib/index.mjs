@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { docSources } from './docs.mjs';
 import { ROOT, BELLA_DIR, NOTION_DIR, INDEX_FILE, BELLA_JSON, CHIP_EMBED_MODEL, COWORK_DIR } from './config.mjs';
 import { embed } from './llm.js';
+import { privateTest } from './client-records.mjs';
 
 const CHUNK_WORDS = 150;
 const OVERLAP_WORDS = 25;
@@ -116,6 +117,8 @@ export function ndaTerms() {
     .map((t) => new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'));
 }
 export const ndaHit = (terms, c) => terms.some((re) => re.test(c.title) || re.test(c.text));
+// the same for a private client: by title, path, address or words
+const privateHit = (test, c) => [`${c.title}\n\n${c.text}`, c.path, c.url].some((t) => t && test(t));
 
 // ---- build ----------------------------------------------------------------
 export async function buildIndex({ log = () => {} } = {}) {
@@ -123,19 +126,20 @@ export async function buildIndex({ log = () => {} } = {}) {
   const cache = new Map((prev?.model === CHIP_EMBED_MODEL ? prev.chunks : []).map((c) => [c.hash, c.embedding]));
 
   const terms = ndaTerms();
+  const priv = privateTest();
   const pending = [];
   let held = 0;
   for (const src of collectSources()) {
     const pieces = src.single ? [src.text] : chunk(src.text);
     pieces.forEach((text, i) => {
-      if (ndaHit(terms, { title: src.title, text })) { held++; return; }
+      if (ndaHit(terms, { title: src.title, text }) || privateHit(priv, { ...src, text })) { held++; return; }
       const embedText = `${src.title}\n\n${text}`;
       pending.push({ id: `${src.path}#${src.part ?? i}`, title: src.title, url: src.url, path: src.path, hash: sha(embedText), text, embedText, ...(src.localOnly ? { localOnly: true } : {}) });
     });
   }
 
   const fresh = pending.filter((c) => !cache.has(c.hash));
-  log(`index: ${pending.length} chunks from ${new Set(pending.map((c) => c.path)).size} files · ${fresh.length} to embed · ${held} held back (NDA)`);
+  log(`index: ${pending.length} chunks from ${new Set(pending.map((c) => c.path)).size} files · ${fresh.length} to embed · ${held} held back (NDA or private client)`);
   if (fresh.length) {
     const vectors = await embed(fresh.map((c) => c.embedText), 'document');
     fresh.forEach((c, i) => cache.set(c.hash, vectors[i].map((v) => Math.round(v * 1e6) / 1e6)));
@@ -172,8 +176,9 @@ async function scored(query) {
   if (!index || !index.chunks.length) throw new Error('No index yet. Run `chip sync`.');
   const [q] = await embed([query], 'query');
   const terms = ndaTerms(); // also guards an index built before this filter existed
+  const priv = privateTest(); // and one built before a client was added
   return index.chunks
-    .filter((c) => !ndaHit(terms, c))
+    .filter((c) => !ndaHit(terms, c) && !privateHit(priv, c))
     .map((c) => ({ ...c, score: cosine(q, c.embedding) }))
     .sort((a, b) => b.score - a.score);
 }

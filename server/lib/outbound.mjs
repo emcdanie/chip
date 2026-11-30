@@ -2,6 +2,7 @@
 // to OpenRouter is read here first: the private-words list (whole words, any case), keys and tokens, and private paths.
 // A hit refuses, and what is said back names the kind only, never the word. No list readable: refused too.
 import { SECRETS, ndaTerms } from './github-actions.mjs';
+import { privateTest } from './client-records.mjs';
 
 // "On this Mac" means it: Ollama at a loopback address, and not one of its cloud models (they run on Ollama's servers)
 export const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/;
@@ -20,6 +21,7 @@ export function blocked(text, { terms = ndaTerms(), brief = false } = {}) {
   if (terms.some((w) => new RegExp(`(?<![A-Za-z0-9_])${esc(w)}(?![A-Za-z0-9_])`, 'i').test(t))) return 'it holds a word from your private-words list';
   const key = SECRETS.find(([, re]) => re.test(t));
   if (key) return `it holds what looks like ${key[0]}`;
+  if (privateTest()(t)) return 'it holds a private client’s name or folder (if the name is an everyday word, remove that client and add it under a more exact one)';
   if (HOME.test(t) || (brief && PRIVATE.test(t))) return 'it names a private folder or file on this Mac';
   return null;
 }

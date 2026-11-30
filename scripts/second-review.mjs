@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { privateRefusal, privateTest } from "../server/lib/client-records.mjs";
 
 const [target, repoArg] = process.argv.slice(2);
 if (!target) {
@@ -33,6 +34,12 @@ const escape = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const hits = terms.filter((t) => new RegExp(`\\b${escape(t)}\\b`, "i").test(content));
 if (hits.length) {
   console.error(`second-review: refused, nothing sent. NDA terms matched: ${hits.join(", ")}`);
+  process.exit(2);
+}
+
+const client = privateTest()(content);
+if (client) {
+  console.error(`second-review: refused, nothing sent. ${privateRefusal(client).error}`);
   process.exit(2);
 }
 

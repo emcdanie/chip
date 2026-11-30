@@ -15,6 +15,7 @@ import { projectList, workRepos } from './projects.mjs';
 import { DATA_DIR, PORT } from './config.mjs';
 import { folderPath } from './folders.mjs';
 import { QUESTION_REFUSED, questionBrief } from '../../app/src/runRules.js';
+import { privateTest } from './client-records.mjs';
 
 export const WINDOW_DAYS = 14;
 export const ACTIVE_MIN = 10;
@@ -423,8 +424,9 @@ export function sessionTasks(projects, now = Date.now(), { dir = SESSIONS_DIR, t
     }
   } catch {}
   const nda = terms ? terms.map((t) => new RegExp(`\\b${t}\\b`, 'i')) : ndaTerms();
+  const priv = privateTest(); // a private client's name or folder is treated the same way
   // a line that names a private term is left out, like a private title
-  const said = (t) => (t && !nda.some((re) => re.test(String(t))) ? String(t).slice(0, 300) : null);
+  const said = (t) => (t && !nda.some((re) => re.test(String(t))) && !priv(String(t)) ? String(t).slice(0, 300) : null);
   const out = [];
   const records = [];
   for (const a of readdirSync(dir)) {
@@ -447,7 +449,7 @@ export function sessionTasks(projects, now = Date.now(), { dir = SESSIONS_DIR, t
     const home = where(r.cwd);
     if (!home) continue;
     const title = String(r.title ?? '').slice(0, 120);
-    if (!title || nda.some((t) => t.test(title))) continue;
+    if (!title || nda.some((t) => t.test(title)) || priv(title)) continue;
     const path = files.get(r.lastAssistantCliSessionId) ?? files.get(r.cliSessionId);
     if (!path) continue;
     if (onlyPaths) {
@@ -464,7 +466,7 @@ export function sessionTasks(projects, now = Date.now(), { dir = SESSIONS_DIR, t
       id: r.sessionId,
       title,
       project: home.project,
-      steps: plan.steps,
+      steps: plan.steps.map((x) => (priv(x.text) ? { ...x, text: 'A step CHIP keeps private' } : x)),
       startedAt: r.createdAt ?? null,
       updatedAt: Math.round(plan.mtime),
       // working: its turn is open (the app writes a summary for the last message when a turn ends; 24 Nov, the light
@@ -473,7 +475,7 @@ export function sessionTasks(projects, now = Date.now(), { dir = SESSIONS_DIR, t
       // came back: the turn ended, so it has something to say (the bell's "Came back")
       turnDone: r.turnDone,
       asks: !!r.interruptedAwaitingPerson,
-      parent: r.spawnedFrom?.name ?? null,
+      parent: said(r.spawnedFrom?.name),
       // the session that started this one, for the Sessions panel's tree (the app's sidebar nests them the same way)
       parentId: r.spawnedFrom?.sessionId ?? null,
       // what the session last said, as the app's own records hold it (its wrap-up recap and one-line status); Ask reads these

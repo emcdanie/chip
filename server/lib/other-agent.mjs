@@ -8,6 +8,7 @@ import { TOOL_SPECS, runTool } from './limited-tools.mjs';
 import { LOOPBACK, blocked, isCloud } from './outbound.mjs';
 import { PRIVACY, baseUrl, keyOf } from './openrouter-settings.mjs';
 import { said } from './plain-error.mjs';
+import { mayLeave, privateTest } from './client-records.mjs';
 
 const SYSTEM = `You are an agent working in a copy of a design-system project. Nobody will answer questions: decide, using AGENTS.md if there is one.
 Work in small steps with the tools: list and read files first, then edit. Paths are relative to the project's top folder.
@@ -135,6 +136,7 @@ export async function runOther({ model: id, prompt, cwd, signal, onTool, maxTurn
   const turn = host === 'local' ? ollamaTurn : host === 'openrouter' ? openrouterTurn : null;
   if (!turn || !model) throw said(`CHIP has no model called ${id}.`);
   const away = host === 'openrouter';
+  mayLeave(prompt);
   const history = [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }];
   const usage = { prompt: 0, output: 0 };
   let cost = away ? null : 0;
@@ -148,8 +150,15 @@ export async function runOther({ model: id, prompt, cwd, signal, onTool, maxTurn
     if (!r.calls.length) return { summary: r.text.trim(), cost, usage };
     for (const c of r.calls) {
       if (signal?.aborted) throw new Error('Stopped');
-      onTool?.(c);
+      // a call or a file naming a private client reaches no model and no record of the run
+      const priv = privateTest();
+      const asked = priv(JSON.stringify(c.args));
+      onTool?.(asked ? { ...c, args: {} } : c);
       let out = (await runTool(cwd, c.name, c.args)).text;
+      if (asked || priv(out)) {
+        out = 'CHIP held that back: it names a private client.';
+        c.args = {};
+      }
       // a file that may not leave this Mac is held back, and the model is told only that
       if (away && blocked(`${out}\n${JSON.stringify(c.args)}`, turnOpts.terms === undefined ? {} : { terms: turnOpts.terms })) {
         out = 'CHIP held that back: it may not leave this Mac.';

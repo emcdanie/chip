@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import { BELLA_DIR, PORT, ROOT } from './config.mjs';
 import { madeDir, readStore } from './project-read.mjs';
 import { folderPath } from './folders.mjs';
+import { privateTest } from './client-records.mjs';
 
 const CONFIG = join(ROOT, 'chip.config.local.json');
 const home = (p) => (typeof p === 'string' ? p.replace(/^~(?=\/|$)/, homedir()) : p);
@@ -229,9 +230,11 @@ function claudeSessions(p) {
   const slug = p.repo.replace(/[^\w]/g, '-');
   const day = Date.now() - 24 * 3600e3;
   const out = [];
+  const priv = privateTest();
   for (const d of readdirSync(dir)) {
     if (d !== slug && !d.startsWith(`${slug}--claude-worktrees-`)) continue;
-    const where = d === slug ? '(main checkout)' : d.slice(`${slug}--claude-worktrees-`.length);
+    const named = d === slug ? '(main checkout)' : d.slice(`${slug}--claude-worktrees-`.length);
+    const where = priv(named) ? '(a worktree)' : named;
     let n = 0;
     let last = 0;
     try {

@@ -4,6 +4,7 @@
 // Notion is now synced into the index, so retrieval replaces tool calls.
 import { randomUUID } from 'node:crypto';
 import { search } from './index.mjs';
+import { privateTest } from './client-records.mjs';
 import { chat, warmModel } from './llm.js';
 import { resolve, providers, listAll } from '../providers/index.mjs';
 import { claudeLabel } from '../providers/claude.js';
@@ -19,9 +20,11 @@ import { defaultCtx, gather, dataPrompt, shapeData, numbersHeld, plainReply, DAT
 // The Cowork context pack opens every local-model prompt (background on
 // BELLA, CHIP and how Elleta works). Read fresh each time: it is small and
 // her reviewer edits it. Local only: never sent to the cloud this way.
+// A paragraph naming a private client stays out of every prompt.
 export function contextPack() {
   if (!existsSync(CONTEXT_PACK)) return '';
-  return readFileSync(CONTEXT_PACK, 'utf8').trim();
+  const priv = privateTest();
+  return readFileSync(CONTEXT_PACK, 'utf8').split(/\n{2,}/).filter((p) => !priv(p)).join('\n\n').trim();
 }
 // Does a local reply quote the pack? Any run of 8 words in common counts.
 const words = (t) => t.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
@@ -163,7 +166,8 @@ async function prepare(message, sessionId, page, { cloud = false, includePrivate
   // the answer says how many were left out. Pairs carry place and private.
   const stored = sessions.get(id) || [];
   const keep = (m) => !cloud || m.place !== 'local' || !m.private;
-  const history = stored.filter(keep).map(({ role, content }) => ({ role, content }));
+  const priv = privateTest(); // an earlier turn or a source naming a private client never goes to a model
+  const history = stored.filter((m) => keep(m) && !priv(m.content)).map(({ role, content }) => ({ role, content }));
   const keptLocal = cloud ? stored.filter((m) => m.role === 'assistant' && !keep(m)).length : 0;
   const withPage = pointsAt(message, page);
   // asked about one record (History): that record is the only source, so the answer comes from
@@ -191,6 +195,7 @@ async function prepare(message, sessionId, page, { cloud = false, includePrivate
       found = [checksChunk(), ...found].slice(0, TOP_K);
     } catch {}
   }
+  found = found.filter((c) => ![`${c.title}\n${c.text}`, c.path, c.url].some((t) => t && priv(t)));
   const top = found[0]?.score ?? 0;
   if (top < WEAK_SCORE) {
     return { id, weak: true, top, heldBack, keptLocal, closest: [...numbered(found.slice(0, 3)).values()] };

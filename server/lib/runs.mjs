@@ -27,6 +27,7 @@ import { blocked } from './outbound.mjs';
 import { capProblem, state as openrouterState } from './openrouter-settings.mjs';
 import { mayWrite } from './limited-tools.mjs';
 import { labelOf, placeOf, runModels } from './run-models.mjs';
+import { clientsRoot, privateInFiles, privateRefusal, privateTest } from './client-records.mjs';
 
 const RUNS_DIR = join(DATA_DIR, 'runs');
 const RUN_MS = 20 * 60 * 1000;
@@ -81,6 +82,20 @@ if (existsSync(RUNS_DIR)) {
 // the tools Claude may use in the worktree: read, edit, build, BELLA's scripts
 const ALLOW = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash(npm run build)', 'Bash(npm run build:*)', 'Bash(node scripts/*)', 'Bash(npx tsc:*)', 'Bash(npm run typecheck:*)', 'Bash(npm run lint:*)', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(ls:*)'];
 const DENY = ['Bash(git commit:*)', 'Bash(git push:*)', 'Bash(git merge:*)', 'Bash(git checkout:*)', 'Bash(git reset:*)', 'Bash(rm:*)', 'WebFetch', 'WebSearch'];
+
+// and never CHIP's client records, wherever they are kept
+export const denied = () => [...DENY, `Read(/${clientsRoot()}/**)`, 'Read(~/.chip/**)'];
+// what a run keeps of the agent's words, when they name a private client
+const HELD = 'CHIP held this back: it names a private client';
+
+/** Why a run may not start on this checkout (its agent could open a file naming a private client), or null. */
+export function privateFilesProblem(dir) {
+  const found = privateInFiles(dir);
+  if (!found) return null;
+  const { why, fix } = privateRefusal(found.hit);
+  return found.hit.kind === 'unreadable' ? { error: why, todo: fix, otherModel: false }
+    : { error: `${found.file ?? 'A file path in BELLA'} holds a private client’s ${found.hit.kind === 'folder' ? 'folder path' : 'name'}, so no model was called`, todo: 'Take it out of BELLA, or if it is an everyday word, remove that client and add it under a more exact name, then run again', otherModel: false };
+}
 
 /** Is Claude Code installed and signed in? { ok, why?, fix? } */
 export function claudeReady() {
@@ -390,6 +405,9 @@ export function modelProblem(model, brief, { local = [], ready = openrouterState
 export async function startRun({ brief, title, from, approved, dryRun = false, again = null, model = 'claude' }) {
   if (approved !== true) throw said('A run starts only from its approved plan. Open the plan, then Approve plan.');
   if (typeof brief !== 'string' || brief.trim().length < 10) throw said('There is no brief to run. Write what should change in the plan, then approve it.');
+  // the brief is kept with the run and sent to a model: neither may carry a private client
+  const priv = privateTest()([title, from, brief].filter(Boolean).join('\n'));
+  if (priv) throw said(privateRefusal(priv).error, { refusal: true });
   const no = refusal(brief, [...runs.values()], again);
   if (no) throw Object.assign(new Error(no.why), { refusal: true, settled: no.settled, open: no.open });
   if (model !== 'claude') {
@@ -436,7 +454,7 @@ export async function startRun({ brief, title, from, approved, dryRun = false, a
 /* How a run that stopped reads: her own Stop, or why it stopped and what to do. The raw words go to the server log. */
 function failed(run, e, at = run.step) {
   plainError(e, { where: 'run' });
-  const why = run.stopped ? { error: 'Stopped by a maintainer', todo: 'Run it again when you want it', otherModel: false } : runReason(e.message, { step: at, model: run.model, ...e.run });
+  const why = run.stopped ? { error: 'Stopped by a maintainer', todo: 'Run it again when you want it', otherModel: false } : e.why ?? runReason(e.message, { step: at, model: run.model, ...e.run });
   Object.assign(run, { status: 'failed', step: null, ...why });
 }
 /* Stop works at every step (click test 26 Nov): between two steps the run reads that she stopped it and goes no further. */
@@ -462,7 +480,10 @@ export function readEvent(run, m, at = new Date().toISOString()) {
   if (m?.type === 'system' && m.subtype === 'init') return doing(run, 'Reading the brief', at);
   if (m?.type !== 'assistant') return undefined;
   for (const c of m.message?.content ?? []) {
-    if (c.type === 'tool_use') {
+    if (c.type === 'tool_use' && privateTest()(JSON.stringify(c.input ?? {}))) {
+      run.steps.push({ step: HELD, words: HELD, endedAt: at, claude: true });
+      doing(run, HELD, at);
+    } else if (c.type === 'tool_use') {
       // the words come from the whole event; the saved step stays the short record
       const words = plainStep(stepOf(c, Infinity));
       run.steps.push({ step: stepOf(c), words, endedAt: at, claude: true });
@@ -505,6 +526,8 @@ async function go(run) {
     step(run, `Making ${run.branch} from ${BASE}`);
     prepare(dir, { branch: run.branch, withStaged: false });
     unlessStopped(run);
+    const priv = privateFilesProblem(dir);
+    if (priv) throw Object.assign(new Error(priv.error), { why: priv });
     // the gate's harness is checked before any model call: a run must not spend plan usage to find a broken harness
     step(run, 'Checking the gate is ready');
     const ready = await gateReady({ claude: (run.model ?? 'claude') === 'claude' });
@@ -522,10 +545,10 @@ async function go(run) {
     run.status = 'running';
     const prompt = `${run.brief}\n\n---\nYou are running headless for CHIP. Nobody will answer questions while you work: decide, using AGENTS.md, unless the brief says a point is hers. You are in a fresh worktree of BELLA on the local branch ${run.branch}, made from ${BASE}. Make the change here. Run npm run build if you change tokens, contracts or anything generated. Name any throwaway script scripts/_scratch-<what>.mjs: CHIP deletes those before it commits. Do not commit, push, merge or switch branches: CHIP commits your change through BELLA's gate afterwards. If nothing needs changing, change nothing and say why in your first sentence. End with a short summary for Elleta: one line per file changed and why, then anything you could not do. If something is hers to decide, end with a section headed "Questions", one line each: "- PartName (Check): the question. Recommended: your answer (the reference that settles it)."`;
     const r = (run.model ?? 'claude') === 'claude' ? await claude(run, prompt, dir) : await other(run, dir);
-    run.summary = r.summary;
+    run.summary = r.summary && privateTest()(r.summary) ? `${HELD}.` : r.summary;
     run.cost = r.cost;
     unlessStopped(run);
-    if (r.error) throw stopped(r.error, { claude: !!r.said });
+    if (r.error) throw stopped(privateTest()(r.error) ? HELD : r.error, { claude: !!r.said });
     const { changed, left } = changedFiles(dir);
     if (left.length) run.leftOut = left;
     if (!changed.length) {
@@ -619,7 +642,7 @@ async function other(run, cwd) {
 // claude -p, streaming JSON: each tool use becomes a step she can read
 function claude(run, prompt, cwd) {
   return new Promise((resolve) => {
-    const args = ['-p', prompt, '--model', CHIP_CLAUDE_MODEL, '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOW, '--disallowedTools', ...DENY];
+    const args = ['-p', prompt, '--model', CHIP_CLAUDE_MODEL, '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOW, '--disallowedTools', ...denied()];
     const child = spawn(CHIP_CLAUDE_BIN, args, { cwd, env: plainEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     run.child = child;
     let buf = '';

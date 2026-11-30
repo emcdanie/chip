@@ -69,11 +69,11 @@ app.use(onlyChip(APP_ORIGINS));
 app.use(cors({ origin: [...APP_ORIGINS], credentials: false }));
 // before every data route: a request for a client other than BELLA is answered here (lib/client-routes.mjs)
 app.use(clientGate({ origins: APP_ORIGINS }));
-// before the JSON reader: /answers has its own limit
+// before the JSON reader: /answers and /clients have their own limits
 app.use(review.own);
+app.use(clientRoutes({ origins: APP_ORIGINS }));
 app.use(express.json());
 app.use(quietBadBody);
-app.use(clientRoutes({ origins: APP_ORIGINS }));
 // nothing below keeps or sends a private client's name or folder
 app.use(keepOut());
 

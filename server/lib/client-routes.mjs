@@ -21,7 +21,7 @@ import { existsSync } from 'node:fs';
 import { onlyChip } from './origin.mjs';
 import { listFolders } from './project-read.mjs';
 import { Refusal, addClient, clientDetail, connectClientFolder, folderProblem, listClients, notMeasured, removeClient } from './clients.mjs';
-import { BELLA_ID, namedClient, privateMatcher, readClient, readRegistry } from './client-records.mjs';
+import { BELLA_ID, namedClient, privateMatcher, privateRefusal, readClient, readRegistry } from './client-records.mjs';
 
 const OWN = /^\/clients(\/|$)/i;
 const reads = (req) => req.method === 'GET' || req.method === 'HEAD';
@@ -67,16 +67,15 @@ const strings = (v, out = [], depth = 0) => {
   else if (v && typeof v === 'object' && depth < 12) for (const [k, x] of Object.entries(v)) (out.push(k), strings(x, out, depth + 1));
   return out;
 };
-const NAMED = 'This names a private client, so CHIP will not keep it or send it to a model. Take the name out and try again.';
-const UNREAD = 'CHIP can’t read the client records, so it can’t tell whether this names a private client. Nothing was done. Check ~/.chip can be opened.';
-/** Why a BELLA request may not go on with what it carries, or null. */
+/** Why a BELLA request may not go on with what it carries (a refusal naming the cause and the fix), or null. */
 export function keepOutReason(...carried) {
   const text = strings(carried).join('\n');
   if (!text) return null;
   try {
-    return privateMatcher()(text) ? NAMED : null;
+    const hit = privateMatcher()(text);
+    return hit ? privateRefusal(hit) : null;
   } catch {
-    return UNREAD;
+    return privateRefusal({ kind: 'unreadable' });
   }
 }
 /** Mounted after the body is read: a request for BELLA that carries a private client's name or folder, in its query or
@@ -91,13 +90,14 @@ export function keepOut() {
     }
     const why = keepOutReason([...new URLSearchParams(req.originalUrl.split('?')[1] ?? '').values()], body ?? null);
     if (!why) return next();
-    quiet(res).status(409).json({ error: why, refused: true });
+    quiet(res).status(409).json(why);
   };
 }
 
 /* ---------- the clients' own routes ---------- */
 /** Reading refuses another website and a foreign Host (a name rebound to this Mac); changing also needs CHIP's own
- *  Origin. Nothing is logged but an error's code: its message may hold a name or a path. */
+ *  Origin. Mounted before the app-wide JSON reader, so the 10 KB limit here is the one that holds. Nothing is logged but
+ *  an error's code: its message may hold a name or a path. */
 export function clientRoutes({ origins }) {
   const r = express.Router();
   r.use('/clients', onlyChip(origins), (req, res, next) => {
@@ -133,5 +133,10 @@ export function clientRoutes({ origins }) {
   r.delete('/clients/:id', route((req) => removeClient(id(req))));
   // nothing under /clients falls through to another route
   r.use('/clients', (_req, res) => res.status(404).json({ error: 'No such route' }));
+  // a body too big or not JSON: said plainly, never echoed or logged
+  r.use('/clients', (err, _req, res, _next) => {
+    const big = err.status === 413;
+    quiet(res).status(big ? 413 : 400).json({ error: big ? 'That is too much to send for a client. Send a name and a folder only.' : 'CHIP could not read that request.' });
+  });
   return r;
 }

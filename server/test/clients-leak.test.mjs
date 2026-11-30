@@ -150,6 +150,8 @@ test('every changing BELLA route refuses the client’s name or folder, and sear
   for (const path of ['/search', '/history', '/source', '/projects/folders']) {
     assert.equal((await go('GET', `${path}?q=${encodeURIComponent(name)}`)).status, 409, path);
   }
+  // the client routes' own 10 KB limit holds on the real server
+  assert.equal((await go('POST', '/clients', { name: 'Big client', filler: 'x'.repeat(11_000) })).status, 413);
   // text that is not JSON is neither kept nor printed
   const bad = await fetch(`${base}/clients`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: `{"name": "${name}", ${sentinel}` });
   assert.equal(bad.status, 400);

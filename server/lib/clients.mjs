@@ -4,9 +4,9 @@
 // client's notes may be headed private; text on the NDA term list is refused either way, and never named. Nothing here
 // logs, and no error carries a name or a path.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import { BELLA_DIR, ROOT } from './config.mjs';
+import { BELLA_DIR, BELLA_JSON, ROOT } from './config.mjs';
 import { folderStates } from './folders.mjs';
 import { MAX_TEXT, NOTES, privateHeading, touchesNda, underHome, understand } from './project-read.mjs';
 import { projectList } from './projects.mjs';
@@ -39,18 +39,66 @@ function safeRoot() {
   return root;
 }
 
+/* A private client's name is kept out of everything BELLA does, so a name BELLA itself uses would stop ordinary work.
+   Route words are CHIP's addresses, request words the keys and values its pages send; server/test/clients.test.mjs
+   reads both from the source, so a new one can't be missed. */
+const ROUTE_WORDS = 'accept answers app ask assets audit audit-reports audits avatars bar bella bella-baseline bella-doc bella-doc-discard bella-doc-job bella-gaps bella-history bella-spec board call cancel checks chip clients close cmd compare component-tests components confirm connectors contract contrast-pairs data decide deck dev doc docs drift emoji enable figma-baseline figma-key figma-lint figma-test figma-token fixes folder folders foundations gaps gate-ready github health history host ideas img keep key landed lanes map models needs needs-you not-again note notes notion-token obi-docs openrouter pages picture plan play playground present processes pr projects propose prs push read ready record recurring remove reopen repo report repos revert review review-img reviews run runs screens search sessions settings setup shot site source sources starts state step-facts step-file stories storybook stream system system-docs system-map team term test test-all tools undo update usage view visibility web work';
+const REQUEST_WORDS = 'action again agent answer answers approved args auto auto-chose baselines batch before body branch brief cards check chose claude client cloud cmd component contract data deep default enabled fields figma file folder from gap git github head include-private includes kind label lane link local local-only markups match message model name next not-doing notion now note number numbers off ollama override page path paused provider purpose question record replace route run scope server session session-id shipped sources status story stream tags text title token tool type url value';
+const key = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function partNames() {
+  const names = [];
+  try {
+    names.push(...readdirSync(join(BELLA_DIR, 'src', 'components')));
+  } catch {}
+  try {
+    names.push(...JSON.parse(readFileSync(BELLA_JSON, 'utf8')).components.map((c) => c.name));
+  } catch {}
+  return names;
+}
+/** True when the name is one CHIP or BELLA already uses, in the singular or the plural. */
+export function usedByChip(name) {
+  const n = key(name);
+  const forms = (w) => [w, `${w}s`, `${w}es`];
+  const words = [...`${ROUTE_WORDS} ${REQUEST_WORDS}`.split(' '), ...ROUTE_WORDS.split(/[\s-]+/), ...partNames()].map(key).filter(Boolean);
+  return words.some((w) => forms(w).includes(n) || forms(n).includes(w));
+}
+
 function cleanName(name, others) {
   const n = typeof name === 'string' ? name.normalize('NFC').replace(/\s+/g, ' ').trim() : '';
-  // two letters or numbers at least: anything shorter would match ordinary words and block BELLA's own pages
-  if ((n.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 2 || n.length > 60 || /\p{Cc}/u.test(n)) throw new Refusal('Give the client a name of 2 to 60 characters, with at least two letters or numbers.');
+  if ((n.match(/\p{L}/gu)?.length ?? 0) < 3 || n.length > 60 || /\p{Cc}/u.test(n)) {
+    throw new Refusal('Give the client a name of up to 60 characters with at least three letters: a shorter one would block ordinary work in BELLA. Use the client’s full name.');
+  }
   if (touchesNda(n)) throw new Refusal(NDA, 400, 'private');
   const taken = (s) => String(s ?? '').toLowerCase() === n.toLowerCase();
   if (taken(BELLA_ID) || projectList().some((p) => taken(p.id) || taken(p.name) || taken(p.short))) throw new Refusal('CHIP already uses that name. Pick another.', 409);
   if (others.some((c) => taken(c.name))) throw new Refusal('There is already a client with that name.', 409);
+  if (usedByChip(n)) throw new Refusal('CHIP or BELLA already uses that word for a page, a part or a request, so a client called it would block ordinary work. Use a longer, more exact name, such as the client’s full name.', 409);
   return n;
 }
 
-/** The folder's real path and what its notes say, or a refusal. Reads one notes file at most, writes nothing. */
+/** A notes file's text, or null when it is not there, not a plain file, or leads out of the folder. The file is opened
+ *  without following a link and checked as opened, so swapping it between the check and the read gets nothing. */
+export function readNote(folder, name) {
+  let fd;
+  try {
+    const file = realpathSync(join(folder, name));
+    if (!file.startsWith(folder + sep)) return null;
+    // NONBLOCK: a pipe in a notes file's place never holds the server
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const opened = fstatSync(fd);
+    const there = lstatSync(file);
+    if (!opened.isFile() || realpathSync(file) !== file || there.ino !== opened.ino || there.dev !== opened.dev) return null;
+    const buf = Buffer.alloc(Math.min(opened.size, MAX_TEXT));
+    return buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+  } catch (e) {
+    if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return null;
+    throw new Refusal('CHIP could not read the notes in that folder. Check you can open them, then try again.');
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** The folder's real path and what its notes say, or a refusal. Keeps one notes file's purpose, writes nothing. */
 function readClientFolder(dir, { isPrivate, id }) {
   let real;
   try {
@@ -66,18 +114,10 @@ function readClientFolder(dir, { isPrivate, id }) {
   if (readRegistry().clients.some((c) => c.id !== id && c.folder && overlaps(real, c.folder))) {
     throw new Refusal('Another client already uses that folder, or part of it. Pick this client’s own folder.', 409);
   }
-  // a notes file that is a link out of the folder is not this client's, so it is not read
-  const found = NOTES.filter((n) => {
-    const file = join(real, n);
-    return existsSync(file) && statSync(file).isFile() && realpathSync(file).startsWith(real + sep);
-  });
+  const notes = new Map(NOTES.map((n) => [n, readNote(real, n)]).filter(([, t]) => t !== null));
+  const found = [...notes.keys()];
   const first = found.find((n) => n !== 'AGENTS.md') ?? found[0];
-  let text = '';
-  try {
-    if (first) text = readFileSync(join(real, first), 'utf8').slice(0, MAX_TEXT);
-  } catch {
-    throw new Refusal('CHIP could not read the notes in that folder. Check you can open them, then try again.');
-  }
+  const text = notes.get(first) ?? '';
   if (touchesNda(`${real}\n${text}`)) throw new Refusal(NDA, 400, 'private');
   if (!isPrivate && privateHeading(text)) throw new Refusal('This looks like private work. Add the client as private to connect it.', 400, 'private');
   const purpose = text ? understand(text).purpose?.value ?? null : null;

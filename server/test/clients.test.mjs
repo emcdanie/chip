@@ -48,8 +48,8 @@ app.use(review.site);
 app.use(onlyChip(origins));
 app.use(clientGate({ origins }));
 app.use(review.own);
-app.use(express.json());
 app.use(clientRoutes({ origins }));
+app.use(express.json());
 app.use(keepOut());
 app.use(newRoutes({ origins, ids: () => ['chip', 'site', 'bella'] }));
 app.use((_req, res) => (reached++, res.json({ bella: 'BELLA data' })));
@@ -105,11 +105,61 @@ test('a client is private unless told otherwise, and its record is readable by h
   assert.equal(mode(join(root, id, 'client.json')), 0o600);
   assert.deepEqual(readdirSync(join(root, id)), ['client.json'], 'no half-written file is left');
   assert.ok(!root.startsWith(ROOT));
-  for (const bad of [{}, { name: 'x' }, { name: '--' }, { name: 'a -' }, { name: 'a'.repeat(61) }, { name: 7 }, { name: 'BELLA' }, { name: 'chip' }, { name: 'sample CLIENT' }]) {
+  for (const bad of [{}, { name: 'x' }, { name: '--' }, { name: 'UI' }, { name: 'a1b2' }, { name: 'a'.repeat(61) }, { name: 7 }, { name: 'BELLA' }, { name: 'chip' }, { name: 'sample CLIENT' }]) {
     assert.ok([400, 409].includes((await go('POST', '/clients', bad)).status), JSON.stringify(bad));
   }
   assert.equal((await go('POST', '/clients', { name: 'Second client', private: 'false' })).json.private, true, 'only a plain false makes a client public');
   removeClient(readRegistry().clients.find((c) => c.name === 'Second client').id);
+});
+
+test('a name that would lock BELLA out is refused, saying why and what to do', async () => {
+  const { usedByChip } = await import('../lib/clients.mjs');
+  for (const name of ['UI', 'AI', '3M', 'b2b']) assert.match((await go('POST', '/clients', { name })).json.error, /at least three letters.*full name/, name);
+  for (const name of ['Work', 'health', 'Runs', 'Ask', 'brief', 'Message', 'Session ID', 'Next', 'Sources', 'Question', 'Button', 'Buttons', 'StatusDot', 'status dot', 'Tag', 'data']) {
+    const r = await go('POST', '/clients', { name });
+    assert.equal(r.status, 409, `${name}: ${r.text}`);
+    assert.match(r.json.error, /already uses that word.*longer, more exact name/, name);
+  }
+  // every route word and request key in the server's own source is one of them, so a new one can't be missed
+  const files = ['server.js', ...readdirSync(join(ROOT, 'server/lib')).map((f) => `lib/${f}`)];
+  const words = new Set();
+  for (const f of files) {
+    const src = readFileSync(join(ROOT, 'server', f), 'utf8');
+    for (const [, , , path] of src.matchAll(/\b(app|r|router|site|own)\.(get|post|put|patch|delete|use|all)\(\s*['"`](\/[^'"`]*)['"`]/g)) for (const w of path.split('/')) if (w && !/[:$.]/.test(w)) words.add(w);
+    for (const [, w] of src.matchAll(/req\.body\??\.(\w+)/g)) words.add(w);
+    for (const [, list] of src.matchAll(/const \{([^}]*)\} = req\.body/g)) for (const w of list.split(',')) words.add(w.split(/[:=]/)[0].trim());
+  }
+  assert.ok(words.size > 60, `${words.size} words found`);
+  // shorter ones are refused by the three-letter rule; toString is a method, not a key
+  assert.deepEqual([...words].filter((w) => w.length >= 3 && w !== 'toString' && !usedByChip(w)), []);
+  for (const name of ['Sample client', 'Harbour Ferries', 'Acme Works']) assert.equal(usedByChip(name), false, name);
+  assert.equal(readRegistry().clients.length, 1, 'nothing was added');
+});
+
+test('the 10 KB limit on a client holds, and a body that is not JSON is neither echoed nor logged', async () => {
+  const big = await go('POST', '/clients', { name: 'Big client', filler: 'x'.repeat(11_000) });
+  assert.equal(big.status, 413);
+  assert.match(big.json.error, /too much to send/);
+  assert.equal((await go('POST', `/clients/${id}/folder`, { folder: 'x'.repeat(11_000) })).status, 413);
+  assert.equal(readRegistry().clients.length, 1);
+  const server = readFileSync(join(ROOT, 'server/server.js'), 'utf8');
+  assert.ok(server.indexOf('app.use(clientRoutes(') > 0 && server.indexOf('app.use(clientRoutes(') < server.indexOf('app.use(express.json())'), 'the real server reads a client’s body with that limit, before the app-wide reader');
+});
+
+test('a notes file is read only as the file it was checked as: no link out, and a pipe never holds the server', async () => {
+  const { readNote } = await import('../lib/clients.mjs');
+  const dir = join(home, 'Work', 'notes-kinds');
+  mkdirSync(join(dir, 'docs'), { recursive: true });
+  writeFileSync(join(dir, 'docs', 'inside.md'), 'inside the folder');
+  symlinkSync(join(dir, 'docs', 'inside.md'), join(dir, 'README.md'));
+  symlinkSync(join(tmp, 'outside', 'CLAUDE.md'), join(dir, 'AGENTS.md'));
+  execFileSync('mkfifo', [join(dir, 'CLAUDE.md')]);
+  assert.equal(readNote(dir, 'README.md'), 'inside the folder');
+  assert.equal(readNote(dir, 'AGENTS.md'), null);
+  assert.equal(readNote(dir, 'CLAUDE.md'), null);
+  assert.equal(readNote(dir, 'MISSING.md'), null);
+  writeFileSync(join(dir, 'long.md'), 'a'.repeat(300_000));
+  assert.equal(readNote(dir, 'long.md').length, 200_000);
 });
 
 test('connecting a folder reads its notes, private heading included, and changes nothing in it', async () => {
@@ -290,6 +340,42 @@ test('BELLA’s routes never keep or send a private client’s name or folder, h
   assert.equal(existsSync(join(env.CHIP_PROGRESS_DIR, 'answers.json')), false);
   assert.equal(reached, 0);
   assert.equal((await go('POST', '/ask', { message: 'a sample of clients' })).status, 200, 'ordinary words pass');
+  assert.equal((await go('POST', '/ask', { message: 'How is the UI doing?' })).status, 200);
+});
+
+// the same name, written the ways a search for the exact words would miss
+const DISGUISED = [
+  'the Sample clients are happy', 'Sample client’s plan', 'sample.client', 'sample/client', 'Sample... client', 'sample — client', 'Sample%20client', 'sample%2520client', 'S%61mple%20cli%65nt',
+  'Sam\u200Bple cli\u00ADent', 'Sample\u2060 client\uFEFF', 'Ｓａｍｐｌｅ　ｃｌｉｅｎｔ', 'Sámple cliént', 'SAMPLE_CLIENTS', 'Sample\\ client',
+];
+const DISGUISED_FOLDER = [() => encodeURIComponent(FOLDER), () => '~%2FWork%2Fsample-folder', () => 'Work／sample-folder', () => '~/Work/sam\u200Bple-folder'];
+const ORDINARY = ['a sample of clients', 'resample client', 'sample clientele', 'samples for the client', 'a client sample'];
+
+test('plurals, dots, slashes, percent-encoding, unseen and full-width characters are still the name', async () => {
+  const { privateMatcher } = await import('../lib/client-records.mjs');
+  const match = privateMatcher();
+  for (const text of DISGUISED) assert.equal(match(text)?.kind, 'name', JSON.stringify(text));
+  for (const path of DISGUISED_FOLDER) assert.equal(match(path())?.kind, 'folder', path());
+  for (const text of ORDINARY) assert.equal(match(text), null, text);
+  const company = privateMatcher([{ id: 'c-000000000001', name: 'Harbour Company', private: true }]);
+  for (const text of ['the Harbour Companies', 'harbour-company', 'HarbourCompanys']) assert.ok(company(text), text);
+  reached = 0;
+  for (const message of DISGUISED) assert.equal((await go('POST', '/ask', { message })).status, 409, JSON.stringify(message));
+  assert.equal((await go('GET', '/search?q=sample%2520client')).status, 409);
+  assert.equal(reached, 0);
+});
+
+test('a BELLA refusal caused by a client says so, and how to fix it, without repeating it', async () => {
+  const named = (await go('POST', '/ask', { message: 'about Sample client' })).json;
+  assert.equal(named.cause, 'private-client-name');
+  assert.deepEqual(named.client, { id });
+  assert.match(named.error, /private client’s name.*Take the name out.*add it again under a longer, more exact name/);
+  const path = (await go('POST', '/runs', { brief: `look in ${FOLDER}` })).json;
+  assert.equal(path.cause, 'private-client-folder');
+  assert.match(path.error, /private client’s folder path.*Take the path out/);
+  const answers = (await go('POST', '/answers', { card: { title: 'x', answers: [{ a: 'Sample client' }] } })).json;
+  assert.equal(answers.cause, 'private-client-name');
+  for (const r of [named, path, answers]) assert.doesNotMatch(JSON.stringify(r), /sample/i);
 });
 
 test('New > Project and the folder settings never take a private client’s folder, by any path', async () => {
@@ -352,7 +438,7 @@ test('the commit guard stops a private client’s name or folder, and never prin
   const quiet = (r) => assert.doesNotMatch(r.said, /sample[\s_-]*client|sample-folder/i);
   staged('notes.md', 'nothing to see\n');
   assert.equal(guard().code, 0);
-  for (const text of ['made for Sample Client\n', 'path: ~/Work/sample-folder\n', `${FOLDER}\n`, 'binary\0sample client\0\n']) {
+  for (const text of ['made for Sample Client\n', 'path: ~/Work/sample-folder\n', `${FOLDER}\n`, 'binary\0sample client\0\n', ...DISGUISED.map((t) => `${t}\n`), ...DISGUISED_FOLDER.map((f) => `${f()}\n`)]) {
     staged('notes.md', text);
     const r = guard();
     assert.equal(r.code, 1, JSON.stringify(text));
@@ -379,6 +465,58 @@ test('the commit guard stops a private client’s name or folder, and never prin
   assert.equal(said.code, 1);
   quiet(said);
   assert.equal(guard([put('message', 'A plain message\n# Sample client in a comment\n')]).code, 0);
+  // the installer: added to the hooks already there, nothing of theirs lost, and the same when run again
+  const hooked = join(tmp, 'hooked');
+  mkdirSync(hooked);
+  const at = (...a) => spawnSync('git', ['-C', hooked, ...a], { encoding: 'utf8', env: clean });
+  at('init', '-q');
+  at('config', 'user.email', 'test@example.invalid');
+  at('config', 'user.name', 'test');
+  const installer = fileURLToPath(new URL('../../scripts/install-private-client-guard.mjs', import.meta.url));
+  const install = () => spawnSync(process.execPath, [installer], { cwd: hooked, encoding: 'utf8', env: clean });
+  const hook = (n) => join(hooked, '.git', 'hooks', n);
+  const theirs = '#!/bin/sh\nset -e\necho ran >> ran.log\nexit 0\n';
+  writeFileSync(hook('pre-commit'), theirs, { mode: 0o755 });
+  const first = install();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /pre-commit: added to[\s\S]*commit-msg: made/);
+  const once = [readFileSync(hook('pre-commit'), 'utf8'), readFileSync(hook('commit-msg'), 'utf8')];
+  assert.match(install().stdout, /pre-commit: already there[\s\S]*commit-msg: already there/);
+  assert.deepEqual([readFileSync(hook('pre-commit'), 'utf8'), readFileSync(hook('commit-msg'), 'utf8')], once);
+  assert.ok(once[0].startsWith('#!/bin/sh\n# >>> private-client-guard'), 'it runs before a hook’s own exit');
+  assert.ok(once[0].endsWith(theirs.slice('#!/bin/sh\n'.length)), 'their lines are untouched');
+  assert.ok(statSync(hook('commit-msg')).mode & 0o111);
+  const commit = (file, text, message) => {
+    writeFileSync(join(hooked, file), text);
+    at('add', file);
+    return at('commit', '-qm', message);
+  };
+  assert.equal(commit('a.md', 'plain\n', 'A plain message').status, 0);
+  assert.equal(readFileSync(join(hooked, 'ran.log'), 'utf8'), 'ran\n', 'their hook still ran');
+  const inFile = commit('b.md', 'for Sample client\n', 'A plain message');
+  assert.notEqual(inFile.status, 0);
+  assert.match(inFile.stderr, /private-client-guard: blocked/);
+  quiet({ said: inFile.stderr });
+  at('rm', '-qf', 'b.md');
+  const inMessage = commit('c.md', 'plain\n', 'Fix for Sample clients');
+  assert.notEqual(inMessage.status, 0);
+  assert.match(inMessage.stderr, /the commit message/);
+  assert.equal(at('log', '--oneline').stdout.trim().split('\n').length, 1);
+  // a hook it can't safely add to: nothing is changed
+  for (const [text, mode, why] of [['#!/usr/bin/env node\n', 0o755, /not a shell script/], ['#!/bin/sh\necho off\n', 0o644, /turned off/]]) {
+    rmSync(hook('commit-msg'));
+    rmSync(hook('pre-commit'));
+    writeFileSync(hook('commit-msg'), text, { mode });
+    const r = install();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, why);
+    assert.equal(readFileSync(hook('commit-msg'), 'utf8'), text);
+    assert.equal(existsSync(hook('pre-commit')), false);
+    writeFileSync(hook('pre-commit'), '#!/bin/sh\n', { mode: 0o755 });
+  }
+  assert.match(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts['guard:install'], /install-private-client-guard/);
+  assert.match(readFileSync(join(ROOT, 'server/SETUP.md'), 'utf8'), /npm run guard:install/);
+
   // no records: clean. A damaged record: it will not say clean.
   assert.equal(guard([], { CHIP_CLIENTS_DIR: join(tmp, 'none') }).code, 0);
   put('damaged/c-0123456789ab/client.json', '{ not json');

@@ -1,8 +1,11 @@
 // Local model over the Ollama HTTP API. Chat (blocking or streamed) and
 // embeddings; nothing leaves the machine. Settings come from config.mjs.
 import { OLLAMA_URL, CHIP_MODEL, CHIP_EMBED_MODEL, CHIP_KEEP_ALIVE, CHIP_NUM_CTX } from './config.mjs';
+import { mayLeave } from './client-records.mjs';
 
 async function request(path, body, signal) {
+  // everything but CHIP's own instructions is read first: Ollama also runs models away from this Mac
+  mayLeave(...(body.messages ?? []).filter((m) => m.role !== 'system').map((m) => m.content), ...[body.input ?? []].flat());
   let res;
   try {
     res = await fetch(OLLAMA_URL + path, {

@@ -129,7 +129,7 @@ export function appendAnswers(file, answers, now = new Date()) {
 
 /** { site, own }: `site` goes first and answers everything asked of the review address; `own` goes after CHIP's origin
  *  guard and serves the same three routes to CHIP's own pages. `linked`: files outside the folders a link may lead to.
- *  `refuse(body)`: why answers may not be kept, or null. */
+ *  `refuse(body)`: the refusal to answer with when answers may not be kept, or null. */
 export function reviewRoutes({ origins, port, progress = PROGRESS_DIR, changed = () => {}, linked = [], refuse = () => null }) {
   const screens = dirname(progress);
   const folders = { '/screens': { root: screens, linked }, '/audit': { root: join(dirname(screens), 'audit'), pictures: true } };
@@ -148,7 +148,7 @@ export function reviewRoutes({ origins, port, progress = PROGRESS_DIR, changed =
       if (!isMessage(body)) return res.status(400).json({ error: 'The answers are not readable' });
       // what may not be kept (a private client's name or folder, lib/client-routes.mjs)
       const why = refuse(body);
-      if (why) return res.status(409).json({ error: why });
+      if (why) return res.status(409).json(why);
       try {
         appendAnswers(join(progress, 'answers.json'), body);
       } catch (e) {
