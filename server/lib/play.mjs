@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { BELLA_DIR, PORT } from './config.mjs';
 import { bellaOf, pagesOf, projectOf, runState } from './projects.mjs';
+import { namedClient } from './client-records.mjs';
 
 export const PLAY_PORT = Number(process.env.CHIP_PLAY_PORT || PORT + 1);
 export const PROXY = `http://127.0.0.1:${PLAY_PORT}`;
@@ -37,6 +38,11 @@ export async function playTarget(id) {
 export function startPlayProxy(appOrigins) {
   const probe = PROBE.replace('__CHIP_ORIGINS__', JSON.stringify(appOrigins));
   const server = http.createServer((req, res) => {
+    // the pages shown here are BELLA's and her own projects': none for another client
+    if (!namedClient(req.url).bella) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      return res.end('Nothing here for this client.');
+    }
     if (req.url === '/__chip/probe.js') {
       res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' });
       return res.end(probe);
@@ -79,7 +85,7 @@ export function startPlayProxy(appOrigins) {
   });
   // hot reload: pipe the dev server's websocket straight through
   server.on('upgrade', (req, socket, head) => {
-    if (!target) return socket.destroy();
+    if (!target || !namedClient(req.url).bella) return socket.destroy();
     const t = target;
     const up = net.connect(Number(t.port) || 80, t.hostname, () => {
       const lines = [`${req.method} ${req.url} HTTP/1.1`];

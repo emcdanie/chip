@@ -12,6 +12,7 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, renameSync, statSy
 import { dirname, join, relative, sep } from 'node:path';
 import { PROGRESS_DIR } from './lanes.mjs';
 import { reviewOrigin } from './origin.mjs';
+import { namedClient } from './client-records.mjs';
 
 /** The most one message of answers may weigh, in bytes. */
 export const ANSWERS_LIMIT = 100_000;
@@ -127,8 +128,9 @@ export function appendAnswers(file, answers, now = new Date()) {
 }
 
 /** { site, own }: `site` goes first and answers everything asked of the review address; `own` goes after CHIP's origin
- *  guard and serves the same three routes to CHIP's own pages. `linked`: files outside the folders a link may lead to. */
-export function reviewRoutes({ origins, port, progress = PROGRESS_DIR, changed = () => {}, linked = [] }) {
+ *  guard and serves the same three routes to CHIP's own pages. `linked`: files outside the folders a link may lead to.
+ *  `refuse(body)`: why answers may not be kept, or null. */
+export function reviewRoutes({ origins, port, progress = PROGRESS_DIR, changed = () => {}, linked = [], refuse = () => null }) {
   const screens = dirname(progress);
   const folders = { '/screens': { root: screens, linked }, '/audit': { root: join(dirname(screens), 'audit'), pictures: true } };
   const review = reviewOrigin(port);
@@ -144,6 +146,9 @@ export function reviewRoutes({ origins, port, progress = PROGRESS_DIR, changed =
         body = undefined;
       }
       if (!isMessage(body)) return res.status(400).json({ error: 'The answers are not readable' });
+      // what may not be kept (a private client's name or folder, lib/client-routes.mjs)
+      const why = refuse(body);
+      if (why) return res.status(409).json({ error: why });
       try {
         appendAnswers(join(progress, 'answers.json'), body);
       } catch (e) {
@@ -183,5 +188,6 @@ export function reviewRoutes({ origins, port, progress = PROGRESS_DIR, changed =
   });
 
   const host = new URL(review).host;
-  return { site: (req, res, next) => (req.get('host') === host ? site(req, res, next) : next()), own };
+  // these pages are BELLA's: a request naming another client goes past them, to CHIP's guard and the client gate
+  return { site: (req, res, next) => (req.get('host') === host && namedClient(req.originalUrl).bella ? site(req, res, next) : next()), own };
 }

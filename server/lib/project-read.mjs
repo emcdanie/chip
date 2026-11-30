@@ -12,7 +12,7 @@ export const MAX_TEXT = 200_000;
 const DATA = () => process.env.CHIP_PROJECTS_DIR || DATA_DIR;
 const STORE = () => join(DATA(), 'projects.json');
 const MADE = () => join(DATA(), 'projects');
-const NOTES = ['CLAUDE.md', 'AGENTS.md', 'README.md'];
+export const NOTES = ['CLAUDE.md', 'AGENTS.md', 'README.md'];
 const HOME = () => process.env.CHIP_HOME || homedir();
 
 /* ---------- the NDA scan ---------- */
@@ -27,7 +27,7 @@ function terms() {
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** True when the text names a forbidden term (word boundary, any case). Never says which. */
 export const touchesNda = (text, list = terms()) => list.some((t) => new RegExp(`\\b${esc(t)}\\b`, 'i').test(text));
-const privateHeading = (text) => /^#{1,3}\s.*\b(NDA|private|confidential)\b/im.test(text) || /Public \/ Private:\s*private/i.test(text);
+export const privateHeading = (text) => /^#{1,3}\s.*\b(NDA|private|confidential)\b/im.test(text) || /Public \/ Private:\s*private/i.test(text);
 
 /* ---------- reading the text ---------- */
 const guess = (value, source, sure = false) => (value ? { value, source, sure } : null);
@@ -89,7 +89,7 @@ export function readDropped(text, fileName = '') {
 }
 
 /* ---------- Connect a folder: list and read under the home folder only ---------- */
-function underHome(p) {
+export function underHome(p) {
   if (typeof p !== 'string' || p.includes('\0')) throw new Error('Not a folder');
   const want = p.replace(/^~(?=\/|$)/, HOME());
   if (!want.startsWith(sep)) throw new Error('Not a folder');

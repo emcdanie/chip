@@ -46,6 +46,7 @@ import { projectDetail, projectList, projectsSummary, saveNote, startDev, stopDe
 import { newRoutes } from './lib/new-routes.mjs';
 import { startJobs } from './lib/starts.mjs';
 import { appOrigins, noFraming, onlyChip } from './lib/origin.mjs';
+import { clientGate, clientRoutes, keepOut, keepOutReason } from './lib/client-routes.mjs';
 import { openrouterRoutes, quietBadBody } from './lib/openrouter-settings.mjs';
 import { runModels } from './lib/run-models.mjs';
 import { plainError } from './lib/plain-error.mjs';
@@ -61,15 +62,20 @@ const app = express();
 const APP_ORIGINS = appOrigins(PORT);
 // The review pictures and pages, and POST /answers, from CHIP itself. Their scripts run on an address of their own
 // (review.localhost), which `site` answers whole, so it comes before everything of CHIP's.
-const review = reviewRoutes({ origins: APP_ORIGINS, port: PORT, changed: () => dropBoardCache(), linked: [join(folderPath('theme'), 'tokens', 'bella.css')] });
+const review = reviewRoutes({ origins: APP_ORIGINS, port: PORT, changed: () => dropBoardCache(), linked: [join(folderPath('theme'), 'tokens', 'bella.css')], refuse: keepOutReason });
 app.use(review.site);
 app.use(noFraming);
 app.use(onlyChip(APP_ORIGINS));
 app.use(cors({ origin: [...APP_ORIGINS], credentials: false }));
+// before every data route: a request for a client other than BELLA is answered here (lib/client-routes.mjs)
+app.use(clientGate({ origins: APP_ORIGINS }));
 // before the JSON reader: /answers has its own limit
 app.use(review.own);
 app.use(express.json());
 app.use(quietBadBody);
+app.use(clientRoutes({ origins: APP_ORIGINS }));
+// nothing below keeps or sends a private client's name or folder
+app.use(keepOut());
 
 // The built app (npm run app:build) at /, real BELLA data at /data. The old
 // static bridge is archived in docs/archive/chip-bridge-v0.
@@ -1025,7 +1031,10 @@ app.get('/play/map', async (req, res) => {
 });
 
 // Bound to localhost: nothing on the network can reach /ask, /cmd or /term.
+// CHIP_QUIET_START: a test server answers requests and starts nothing of its own (no model, connector, GitHub or check)
+const QUIET = process.env.CHIP_QUIET_START === '1';
 const server = app.listen(PORT, '127.0.0.1', () => {
+  if (QUIET) return console.log(`[CHIP] http://localhost:${PORT} · quiet start`);
   // the first #/work after a start answers from warm caches (session transcripts are read in full only once)
   setTimeout(warmBoard, 2000);
   console.log(`[CHIP] http://localhost:${PORT} · model ${CHIP_MODEL} · embeddings ${CHIP_EMBED_MODEL} · ${OLLAMA_URL}`);
@@ -1041,12 +1050,14 @@ const server = app.listen(PORT, '127.0.0.1', () => {
     .catch((err) => console.error('[CHIP] warm-up failed:', err.message));
 });
 attachTerminal(server, { port: PORT, origins: APP_ORIGINS });
-// every connector gets a real test at start, so none sits at "not tested"
-host.testAll().then((list) => console.log(`[CHIP] connectors: ${list.map((s) => `${s.name} ${s.status}`).join(', ')}`));
-startPlayProxy([...APP_ORIGINS]);
+if (!QUIET) {
+  // every connector gets a real test at start, so none sits at "not tested"
+  host.testAll().then((list) => console.log(`[CHIP] connectors: ${list.map((s) => `${s.name} ${s.status}`).join(', ')}`));
+  startPlayProxy([...APP_ORIGINS]);
 
-// Overview should never open on "Not run yet": run the fast checks once at
-// start when they have no result (the stories audit takes minutes; it waits
-// for Run now)
-refreshIfStale();
-for (const [key, fn] of Object.entries(READS)) keptRead(key, fn).catch((e) => console.error(`[CHIP] ${key} at start:`, e.message));
+  // Overview should never open on "Not run yet": run the fast checks once at
+  // start when they have no result (the stories audit takes minutes; it waits
+  // for Run now)
+  refreshIfStale();
+  for (const [key, fn] of Object.entries(READS)) keptRead(key, fn).catch((e) => console.error(`[CHIP] ${key} at start:`, e.message));
+}

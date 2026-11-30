@@ -6,6 +6,12 @@ import { stepRoutes } from './step-facts.mjs';
 import { createProject, listFolders, readDropped, readFolder, removeProject, setupPlan } from './project-read.mjs';
 import { toolsCheck } from './tools.mjs';
 import { folderStates, saveFolder } from './folders.mjs';
+import { inPrivateFolder } from './client-records.mjs';
+
+// a private client's folder is never read into a project or kept in CHIP's settings, however the path is written
+const notAClients = (path) => {
+  if (inPrivateFolder(path)) throw new Error('That folder belongs to a private client, so CHIP keeps it out of projects and settings. Pick another folder.');
+};
 
 export function newRoutes({ origins, ids = () => [], changed = () => {}, tools = toolsCheck }) {
   const r = express.Router();
@@ -29,13 +35,16 @@ export function newRoutes({ origins, ids = () => [], changed = () => {}, tools =
   };
   r.post('/projects/read', express.json({ limit: '300kb' }), guarded(true, (req) => {
     const { text, name, folder } = req.body ?? {};
-    return typeof folder === 'string' ? readFolder(folder) : readDropped(text, typeof name === 'string' ? name.slice(0, 120) : '');
+    if (typeof folder !== 'string') return readDropped(text, typeof name === 'string' ? name.slice(0, 120) : '');
+    notAClients(folder);
+    return readFolder(folder);
   }));
   r.get('/projects/folders', guarded(false, (req) => listFolders(typeof req.query.dir === 'string' ? req.query.dir : '')));
   r.post('/projects/plan', express.json(), guarded(true, (req) => setupPlan(req.body?.fields)));
   r.post('/projects', express.json(), (req, res) => {
     if (!ok(req, res, true)) return;
     try {
+      notAClients(req.body?.fields?.repo);
       const rec = createProject(req.body?.fields ?? {}, ids());
       changed();
       res.status(201).json(rec);
@@ -55,7 +64,10 @@ export function newRoutes({ origins, ids = () => [], changed = () => {}, tools =
   });
   // Settings › Folders: every folder CHIP reads, connected or not; Connect keeps one in chip.config.local.json
   r.get('/setup/folders', guarded(false, () => ({ folders: folderStates() })));
-  r.post('/setup/folders', express.json(), guarded(true, (req) => saveFolder(req.body?.id, req.body?.path)));
+  r.post('/setup/folders', express.json(), guarded(true, (req) => {
+    notAClients(req.body?.path);
+    return saveFolder(req.body?.id, req.body?.path);
+  }));
   // Settings › Tools: which of the programs CHIP needs are on this Mac (read only; CHIP never installs one)
   r.get('/setup/tools', async (req, res) => {
     if (!ok(req, res, false)) return;
