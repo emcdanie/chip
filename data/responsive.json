@@ -1,11 +1,11 @@
 {
- "at": "2026-12-01T12:29:51.135Z",
+ "at": "2026-12-01T17:20:53.962Z",
  "files": {
   "app/src/templates/Flow.jsx": "e722757349c232771c08b9d942c35175df3ab26c",
   "app/src/templates/Screen.jsx": "2c91b312e23b2429bf423a694ca6057da1c9b56b",
   "app/src/templates/Screen.css": "bffd37a83e43b078b1ee6f22353796782eb07267",
   "app/src/pages/AuditReportsContent.jsx": "b06ab0ac8f209386f87e405a24c91683b497cfa4",
-  "app/src/pages/ComponentsContent.jsx": "117baa30d948a247e4f6bed33173c42edc1d1553",
+  "app/src/pages/ComponentsContent.jsx": "05a67de5ab8110fa892a0c17e8c470456974f294",
   "app/src/pages/ConnectorsContent.jsx": "5dda91ef422487037753ee5bcd3e2c7c3146c804",
   "app/src/pages/DocsContent.jsx": "c0269d663c3714d424b457e391be4bcf94b39d61",
   "app/src/pages/FoundationsContent.jsx": "d6a7ef8824315651c2b0c9b6a6a643045d835554",
@@ -50,5 +50,5 @@
  "ok": true,
  "clean": 210,
  "total": 210,
- "texts": 28522
+ "texts": 28758
 }

@@ -24,6 +24,7 @@ import Select from '@bella/components/Select/Select';
 import SegmentedControl from '@bella/components/SegmentedControl/SegmentedControl';
 import Heading from '@bella/components/Heading/Heading';
 import Button from '@bella/components/Button/Button';
+import Tooltip from '@bella/components/Tooltip/Tooltip';
 import Input from '@bella/components/Input/Input';
 import Stage from '@bella/components/Stage/Stage';
 import Stat from '@bella/components/Stat/Stat';
@@ -270,18 +271,50 @@ function pinsOnly(anatomy, box, scale, picked, pieces) {
 }
 const perms = (n) => (n <= 1 ? [[0]] : perms(n - 1).flatMap((p) => Array.from({ length: n }, (_, i) => [...p.slice(0, i), n - 1, ...p.slice(i)])));
 const PERMS = [0, 1, 2, 3, 4].map((n) => (n ? perms(n) : [[]]));
+// a phone's pins are small, so two can share a row when they stand apart: every pin on one of the first two rows, then
+// one row each (her pick A: one row above the part, two below)
+const twoRows = (n) => Array.from({ length: 1 << n }, (_, m) => Array.from({ length: n }, (_, j) => (m >> j) & 1));
+const PIN_LEVELS = [0, 1, 2, 3, 4].map((n) => (n ? [...twoRows(n), ...perms(n)] : [[]]));
 // do two axis-aligned boxes (or a segment, as a thin box) touch, with a little air
 const touch = (a, b, air = 2) => a.x0 - air < b.x1 && b.x0 - air < a.x1 && a.y0 - air < b.y1 && b.y0 - air < a.y1;
 // topKeys: the pins that sit above the part; missing = by what each is, kept within two of even and four a side
-// avoid: a box no label may cover (the picked piece's outline tag, Stage outline)
-function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces, avoid = null) {
+// avoid: boxes no label and no line may touch (the picked piece's outline tag, Stage outline: 1 Dec, a leader ran through it)
+// sides: pins labelled beside the part instead, level with their dot (key -> 'left' | 'right'; the approved mock's Label);
+// reach: how far the drawn part reaches past its box on each side (the focus ring); pinOnly: each label is the numbered
+// pin alone (a phone, her pick A: the names in a legend under the stage)
+function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces, avoid = [], sides = null, reach = 0, pinOnly = false) {
+  const H = pinOnly ? PIN : LABEL_H;
   const top = [];
   const bottom = [];
-  anatomy.forEach((x, i) => ((topKeys ? topKeys.has(x.key) && movable({ x }) : !BELOW.has(x.kind)) ? top : bottom).push({ x, i }));
+  const beside = [];
+  anatomy.forEach((x, i) => (sides?.has(x.key) ? beside : (topKeys ? topKeys.has(x.key) && movable({ x }) : !BELOW.has(x.kind)) ? top : bottom).push({ x, i }));
   if (!topKeys) balance(top, bottom, 4);
   const half = box.sw / 2 - 6; // a label keeps 6 clear of the stage's edge
   const out = [];
   let over = 0;
+  const wOf = (pin) => (pinOnly ? PIN : widths[pin.x.key] ?? 150);
+  // the labels beside the part first: level with their dot, 16 past the part's side (and its ring), a straight leader in
+  const blockR = [...avoid];
+  const blockL = [];
+  const dots = [];
+  for (const { x, i } of beside) {
+    const right = sides.get(x.key) === 'right';
+    const pc = pieces?.[x.key];
+    const an = anchorOf(x, pc, scale, 'top', box.cy - box.h / 2);
+    const cy = pc ? pc.cy : box.cy;
+    const py = Math.round(Math.min(an.yhi ?? cy, Math.max(an.ylo ?? cy, cy)));
+    const px = Math.round(right ? an.hi : an.lo);
+    const edgeX = right ? box.cx + box.w / 2 + reach + 16 : box.cx - box.w / 2 - reach - 16;
+    const x0 = right ? edgeX : edgeX - wOf({ x });
+    const rect = { x0, x1: x0 + wOf({ x }), y0: py - H / 2, y1: py + H / 2 };
+    const line = { x0: Math.min(px, edgeX), x1: Math.max(px, edgeX), y0: py, y1: py };
+    over += Math.max(0, -half - rect.x0) + Math.max(0, rect.x1 - half);
+    over += (blockR.filter((r) => touch(r, rect)).length + blockR.filter((r) => touch(line, r, 1)).length + blockL.filter((l) => touch(l, line, 2) || touch(l, rect, 1)).length) * 1000;
+    blockR.push(rect);
+    blockL.push(line);
+    dots.push([px, py]);
+    out.push({ id: x.key, x: Math.round(px / scale), y: Math.round(py / scale), label: x.n ?? i + 1, part: x.title, chipX: edgeX, chipY: py, selected: x.key === picked, pinOnly });
+  }
   for (const [zone, pins] of [['top', top], ['bottom', bottom]]) {
     const m = pins.length;
     if (!m) continue;
@@ -292,8 +325,7 @@ function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces, av
     const dir = zone === 'top' ? -1 : 1;
     const edge = zone === 'top' ? box.cy - box.h / 2 : box.cy + box.h / 2;
     // with a tag on the picked piece's top edge, the labels above start one row higher, leaving its row to the tag
-    const lift = avoid && zone === 'top' ? 1 : 0;
-    const wOf = (pin) => widths[pin.x.key] ?? 150;
+    const lift = avoid.some((r) => (zone === 'top' ? r.y1 <= edge + 1 : r.y0 >= edge - 1)) ? 1 : 0;
     const spreads = [Math.max(0.5 * box.w, Math.min(0.8 * box.w, 60)), 0.8 * box.w];
     const orders = [pins, [...pins].sort((p, q) => wOf(p) - wOf(q)), [...pins].sort((p, q) => wOf(q) - wOf(p))];
     let best = null;
@@ -308,15 +340,21 @@ function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces, av
           // chips: left of the pin when its bit is set
           const chipsX = order.map((pin, j) => (mask >> j) & 1 ? [px[j] - g - wOf(pin), px[j] - g] : [px[j] + g, px[j] + g + wOf(pin)]);
           const cut = chipsX.reduce((t, [x0, x1]) => t + Math.max(0, -half - x0) + Math.max(0, x1 - half), 0);
-          for (const lv of PERMS[m]) {
+          for (const lv of (pinOnly ? PIN_LEVELS : PERMS)[m]) {
             const y = lv.map((k) => edge + dir * (28 + LEVEL * (k + lift)));
-            const rects = chipsX.map(([x0, x1], j) => ({ x0, x1, y0: y[j] - LABEL_H / 2, y1: y[j] + LABEL_H / 2 }));
+            const rects = chipsX.map(([x0, x1], j) => ({ x0, x1, y0: y[j] - H / 2, y1: y[j] + H / 2 }));
             // each leader: level run from its label to the pin's column, then straight to the pin
             const lines = order.map((_, j) => {
               const edgeX = (mask >> j) & 1 ? chipsX[j][1] : chipsX[j][0];
               return [{ x0: Math.min(edgeX, px[j]), x1: Math.max(edgeX, px[j]), y0: y[j], y1: y[j] }, { x0: px[j], x1: px[j], y0: Math.min(y[j], py[j]), y1: Math.max(y[j], py[j]) }];
             });
-            let bad = avoid ? rects.filter((r) => touch(r, avoid)).length : 0;
+            // the tag and the labels beside the part: no label on them, no line through them, no line across theirs
+            let bad = 0;
+            for (let j = 0; j < m && bad < 3; j += 1) {
+              bad += blockR.filter((r) => touch(rects[j], r) || lines[j].some((seg) => touch(seg, r, 1))).length;
+              bad += blockL.filter((l) => touch(l, rects[j], 1) || lines[j].some((seg) => touch(seg, l, 2))).length;
+              bad += dots.filter(([dx, dy]) => Math.abs(px[j] - dx) < 12 && Math.abs(py[j] - dy) < 12).length;
+            }
             for (let i = 0; i < m && bad < 3; i += 1)
               for (let j = 0; j < m; j += 1) {
                 if (i === j) continue;
@@ -325,8 +363,9 @@ function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces, av
                 if (j > i && lines[i].some((a) => lines[j].some((b) => touch(a, b, 2)))) bad += 1; // two lines meet
                 if (j > i && Math.abs(px[i] - px[j]) < 12 && Math.abs(py[i] - py[j]) < 12) bad += 1; // two dots on top of each other
               }
-            const score = [cut + bad * 1000, oi ? 1 : 0, si, -g, mask];
-            if (!best || score.some((v, q) => v < best.score[q] && score.slice(0, q).every((w, r) => w === best.score[r]))) best = { g, order, px, py, mask, lv, score };
+            // a phone keeps its stage short: the fewest rows first
+            const score = [cut + bad * 1000, pinOnly ? Math.max(...lv) : 0, oi ? 1 : 0, si, -g, mask];
+            if (!best || score.some((v, q) => v < best.score[q] && score.slice(0, q).every((w, r) => w === best.score[r]))) best = { g, order, px, py, mask, lv, score, lift };
           }
         }
       }
@@ -334,10 +373,19 @@ function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces, av
     over += best.score[0];
     best.order.forEach(({ x, i }, j) => {
       const left = (best.mask >> j) & 1;
-      out.push({ id: x.key, x: Math.round(best.px[j] / scale), y: Math.round(best.py[j] / scale), label: x.n ?? i + 1, part: x.title, chipX: left ? best.px[j] - best.g : best.px[j] + best.g, chipY: Math.round(edge + dir * (28 + LEVEL * (best.lv[j] + lift))), selected: x.key === picked });
+      out.push({ id: x.key, x: Math.round(best.px[j] / scale), y: Math.round(best.py[j] / scale), label: x.n ?? i + 1, part: x.title, chipX: left ? best.px[j] - best.g : best.px[j] + best.g, chipY: Math.round(edge + dir * (28 + LEVEL * (best.lv[j] + best.lift))), selected: x.key === picked, pinOnly });
     });
   }
   return { markers: out.sort((p, q) => p.label - q.label), over };
+}
+// the ways to put one or two pins beside the part, one a side, for a stage where the tag leaves them no room above or
+// below: the pieces drawn inside the part only (the ring and the shadow are drawn under it)
+function sideChoices(anatomy) {
+  const keys = anatomy.filter((x) => movable({ x })).map((x) => x.key);
+  const out = [];
+  for (const k of keys) out.push(new Map([[k, 'right']]), new Map([[k, 'left']]));
+  for (const a of keys) for (const b of keys) if (a !== b) out.push(new Map([[a, 'left'], [b, 'right']]));
+  return out;
 }
 
 /* An element's width, kept current. */
@@ -356,21 +404,9 @@ function useWidth(id) {
 /* The live part's box against the stage's centre, measured after layout and
    again when the stage resizes. */
 /* The picked piece's outline on the stage, in the part's own pixels from the centre (Stage outline), with its tag on the
-   edge no label chip stands on: the top unless a chip sits where the tag would (about 10 a character, 32 tall). */
-function outlineBox(piece, tag, pad, label, markers, widths, scale) {
-  const o = { x: piece.cx / tag, y: piece.cy / tag, width: piece.w / tag + pad * 2, height: piece.h / tag + pad * 2, label };
-  const left = (o.x - o.width / 2) * scale;
-  const span = [left, left + String(label).length * 10 + 24];
-  const hits = (top, bottom) =>
-    markers.some((m) => {
-      if (m.chipX == null || m.chipY == null) return false;
-      const w = widths[m.id] ?? 120;
-      const x = m.chipX < m.x * scale ? [m.chipX - w, m.chipX] : [m.chipX, m.chipX + w];
-      return x[0] < span[1] && x[1] > span[0] && m.chipY - 22 < bottom && m.chipY + 22 > top;
-    });
-  const top = (o.y - o.height / 2) * scale;
-  const bottom = (o.y + o.height / 2) * scale;
-  return { ...o, tag: hits(top - 34, top) && !hits(bottom, bottom + 34) ? 'bottom' : 'top' };
+   edge the label layout left it (side: 'top' or 'bottom', chosen with the labels so no label or leader touches it). */
+function outlineBox(piece, tag, pad, label, side) {
+  return { x: piece.cx / tag, y: piece.cy / tag, width: piece.w / tag + pad * 2, height: piece.h / tag + pad * 2, label, tag: side ?? 'top' };
 }
 
 /* How far the focus ring reaches out of its part: BELLA's ring width plus its offset, in the part's own pixels. */
@@ -383,7 +419,8 @@ function useBox(stageWrapId, partId, deps, tag, anatomy = [], shownId = null) {
   const [box, setBox] = useState(null);
   useLayoutEffect(() => {
     const wrap = document.getElementById(stageWrapId);
-    const content = wrap?.querySelector('[data-bella-component="stage"] > div');
+    // the stage's content box: the child that holds the part (a phone stage also has its tools in a corner)
+    const content = [...(wrap?.querySelector('[data-bella-component="stage"]')?.children ?? [])].find((c) => c.querySelector('[data-stage-part]'));
     const measure = () => {
       const live = document.getElementById(partId)?.firstElementChild;
       if (!content || !live) return;
@@ -394,7 +431,12 @@ function useBox(stageWrapId, partId, deps, tag, anatomy = [], shownId = null) {
       const pieces = {};
       if (root)
         for (const x of anatomy) {
-          const el = !x.target || x.target === ':scope' ? root : root.querySelector(x.target) ?? root;
+          let el = !x.target || x.target === ':scope' ? root : root.querySelector(x.target) ?? root;
+          // a piece moved out of the part's own box (Button's label rolls its copy out of view on focus): the visible box
+          // that holds it, its nearest ancestor inside the part
+          const rb = root.getBoundingClientRect();
+          const within = (b) => b.top >= rb.top - 1 && b.bottom <= rb.bottom + 1 && b.left >= rb.left - 1 && b.right <= rb.right + 1;
+          while (el !== root && !within(el.getBoundingClientRect())) el = el.parentElement;
           const q = el.getBoundingClientRect();
           pieces[x.key] = { cx: Math.round(q.left + q.width / 2 - (c.left + c.width / 2)), cy: Math.round(q.top + q.height / 2 - (c.top + c.height / 2)), w: Math.round(q.width), h: Math.round(q.height) };
         }
@@ -408,7 +450,9 @@ function useBox(stageWrapId, partId, deps, tag, anatomy = [], shownId = null) {
     if (content) ro.observe(content);
     const inner = shownId ? document.getElementById(shownId)?.firstElementChild : null;
     if (inner) ro.observe(inner);
-    return () => (ro.disconnect(), later.forEach(clearTimeout));
+    // a part that moves without resizing (Card lifts 2 on focus, when its ring is picked): read it again once it settles
+    inner?.addEventListener('transitionend', measure);
+    return () => (ro.disconnect(), later.forEach(clearTimeout), inner?.removeEventListener('transitionend', measure));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return box;
@@ -581,7 +625,7 @@ function checksWithTouch(part, touch) {
 /* The stage: the live part, big, with its numbered pins and name chips (the approved Anatomy look). It
    measures each anatomy part on the live part in the theme on show and hands the values up, so the
    Tokens rows and the pins say the same thing and follow the variant. */
-function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMeasured, onTouch, zoom = null, onScale = noop, outline = null, caption, compact = false }) {
+function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMeasured, onTouch, zoom = null, onScale = noop, outline: given = null, caption, compact = false, tools = null, onZoomBy }) {
   const [lit, setLit] = useState(null);
   const stageId = useId();
   const liveId = useId();
@@ -595,10 +639,13 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
   const a = anatomy.find((x) => x.key === picked) ?? anatomy[0] ?? null;
   // the part is drawn at the size where every label fits the stage: its own size first, then smaller, then larger
   // (a wide label reaches across the middle to a pin on the far side, so a bigger part can hold it where a
-  // small one cannot). The unscaled box is read from the part as drawn, so no size is tried on screen.
-  const SCALES = PLAY[part.name] ? [2, 1, 0.5, 0.35, 0.25, 1.5] : [1, 0.5, 0.35, 0.25, 1.5, 2];
+  // small one cannot). The unscaled box is read from the part as drawn, so no size is tried on screen. On a phone the
+  // part stays at 1.5 at most, so the stage, its legend and the sheet's first rows share the screen
+  const SCALES = compact ? [1.5, 1.25, 1, 0.75, 0.5, 0.35] : PLAY[part.name] ? [2, 1, 0.5, 0.35, 0.25, 1.5] : [1, 0.5, 0.35, 0.25, 1.5, 2];
   const [scale, setScale] = useState(SCALES[0]);
   const [widths, setWidths] = useState({});
+  const pinsShown = useRef(false); // the labels drawn are pins alone: their widths are not the names'
+  const deadline = useRef(0); // when the label search as a whole stops (0: no limit beyond each size's own)
   // the leaders draw in on a stage's first show (all of them), then only the picked part's, each time another part
   // is picked (BELLA Stage leaderDraw: map, then pick); the first pick a part opens with is not a pick
   const [pickedByYou, setPickedByYou] = useState(false);
@@ -615,49 +662,112 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
   const legendChanges = useRef(0);
   // numbered pins and a legend, when no arrangement of labels fits uncut, and always on a phone (compact: her pick A, 25
   // Nov, the phone mock: the part with numbered pins, the names in a row of chips under the stage)
-  const [legend, setLegend] = useState(compact);
+  // set only when a label stays cut by the stage's edge as drawn; otherwise legend mode follows the layout itself (below), so a
+  // passing moment where nothing fits never sticks (1 Dec sweep, 1100: pins stayed on the part after the labels fitted)
+  const [cutLegend, setCutLegend] = useState(false);
   // the tool column's zoom: a step she picks holds the part at that size; Fit (null) hands the size back to the labels
   const drawn = zoom != null ? zoom / 100 : scale;
   useEffect(() => onScale(drawn), [drawn, onScale]);
   const box = useBox(stageId, liveId, [part.id, variant, label, drawn, anatomy.length, a?.key], drawn, anatomy, shownId);
-  // the best arrangement at one size: the usual split of pins above and below, then other splits only if it does not fit
+  // the picked piece's tag: its short form (name and value) where the whole one would not fit the stage (1 Dec: Card's ran
+  // past the stage's edge at 1024)
+  // its short form (name and value), or the name alone, where the whole one would run past the stage's right edge from the
+  // outline's left edge (1 Dec, fix 5: at 320 it was cut after "border/")
+  const fits = (text) => {
+    if (!given || !box?.sw) return true;
+    const pc = box.pieces?.[given.key];
+    const left = pc ? pc.cx - pc.w / 2 - (given.ring ? ringReach() * (box.tag ?? 1) : 0) : -box.sw / 2;
+    const w = String(text).length * 10 + 24;
+    return left + w <= box.sw / 2 - 8 && w <= box.sw - 48;
+  };
+  const tagText = !given ? null : [given.label, given.short, given.name].filter(Boolean).find(fits) ?? given.name ?? given.label;
+  const outline = given ? { ...given, label: tagText } : given;
+  // the outline tag's own width, read once drawn (the layout keeps its labels and leaders off it)
+  const [tagW, setTagW] = useState(null);
+  // the best arrangement at one size: the usual split of pins above and below, then other splits only if it does not fit;
+  // with a picked piece, its tag on the top edge or under the bottom one, and if no line can clear it there, one or two
+  // pins labelled beside the part (the approved mock's Label), so no leader crosses the tag (1 Dec: Fill and Label ran
+  // through "Focus ring · 4px")
   const named = anatomy;
-  const solveAt = (s, b) => {
+  // pins: each label the numbered pin alone, standing off the part with its leader, the names in a legend under the stage
+  // (a phone always; a wider stage when no arrangement of named labels fits, before pins on the part itself)
+  const solveAt = (s, b, pins = compact) => {
     const k = s / b.tag;
     const scaled = { cx: b.cx * k, cy: b.cy * k, w: b.w * k, h: b.h * k, sw: b.sw };
     const pieces = scalePieces(b.pieces, k);
     const keys = anatomy.map((x) => x.key);
-    // the picked piece's tag on its outline's top edge: no label goes over it
+    const reach = anatomy.some((x) => x.kind === 'ring') ? ringReach() * s : 0;
     const op = outline ? pieces?.[outline.key] : null;
     const pad = outline?.ring ? ringReach() * s : 0;
-    const avoid = op ? { x0: op.cx - op.w / 2 - pad, x1: op.cx - op.w / 2 - pad + String(outline.label).length * 10 + 24, y0: op.cy - op.h / 2 - pad - 34, y1: op.cy - op.h / 2 - pad } : null;
-    let best = anatomyMarkers(named, scaled, s, a?.key, widths, undefined, pieces, avoid);
-    if (!best.over) return best;
-    // a pin whose piece is drawn below the part (shadow, ring) stays below, so it counts on the bottom whatever the set says
-    const fixed = new Set(anatomy.filter((x) => !movable({ x })).map((x) => x.key));
-    const sized = (set) => {
-      const up = [...set].filter((key) => !fixed.has(key)).length;
-      return up <= 4 && keys.length - up <= 4 && Math.abs(up - (keys.length - up)) <= 2;
+    const tw = tagW ?? String(outline?.label ?? '').length * 10 + 24;
+    const tagBox = (side) => {
+      if (!op) return [];
+      const x0 = op.cx - op.w / 2 - pad;
+      const y = side === 'top' ? op.cy - op.h / 2 - pad - 34 : op.cy + op.h / 2 + pad;
+      return [{ x0, x1: x0 + tw, y0: y, y1: y + 34 }];
     };
-    for (let m = 0; m < 1 << keys.length; m += 1) {
-      const set = new Set(keys.filter((_, i) => (m >> i) & 1));
-      if (!sized(set)) continue;
-      const r = anatomyMarkers(named, scaled, s, a?.key, widths, set, pieces, avoid);
-      if (r.over < best.over) best = r;
-      if (!best.over) break;
-    }
+    const fixed = new Set(anatomy.filter((x) => !movable({ x })).map((x) => x.key));
+    const sized = (set, besideN) => {
+      const up = [...set].filter((key) => !fixed.has(key)).length;
+      const down = keys.length - besideN - up;
+      return up <= 4 && down <= 4 && Math.abs(up - down) <= 2 + besideN;
+    };
+    // the tag itself inside the stage: a part drawn so big that its picked piece starts past the stage's edge does not fit
+    const tagCut = (avoid) => avoid.reduce((t, r) => t + Math.max(0, -(b.sw / 2 - 6) - r.x0) + Math.max(0, r.x1 - (b.sw / 2 - 6)), 0);
+    const run = (avoid, sides, set) => {
+      const r = anatomyMarkers(named, scaled, s, a?.key, widths, set, pieces, avoid, sides, reach, pins);
+      return { ...r, over: r.over + tagCut(avoid) };
+    };
+    let best = null;
+    // a time budget per size, so a part with many pieces never holds the page: past it, the best found so far
+    const until = Math.min(performance.now() + (pins ? 200 : 100), deadline.current || Infinity);
+    // the first ways are always tried in full (they are few, and what the accepted pictures draw); the long searches of
+    // every split stop at the time budget
+    const keep = (r, tag, timed = false) => {
+      if (!best || r.over < best.over) best = { ...r, tag };
+      return !best.over || (timed && performance.now() > until);
+    };
+    const tags = op ? ['top', 'bottom'] : [null];
+    for (const tag of tags) if (keep(run(tagBox(tag), null), tag)) return best;
+    // labels beside the part, the usual split for the rest: with a tag on it, or a stage too narrow for every label above
+    // and below (tried before the other splits: it is what the accepted pictures draw)
+    for (const tag of tags) for (const sides of sideChoices(anatomy)) if (keep(run(tagBox(tag), sides), tag)) return best;
+    // the tag's edge left free: every other pin on the far edge (a wide tag covers the whole edge it stands on)
+    if (op)
+      for (const tag of tags)
+        for (const sides of [null, ...sideChoices(anatomy)]) {
+          const set = new Set(tag === 'bottom' ? keys.filter((key) => !fixed.has(key) && !sides?.has(key)) : []);
+          if (keep(run(tagBox(tag), sides, set), tag)) return best;
+        }
+    for (const tag of tags)
+      for (let m = 0; m < 1 << keys.length; m += 1) {
+        const set = new Set(keys.filter((_, i) => (m >> i) & 1));
+        if (sized(set, 0) && keep(run(tagBox(tag), null, set), tag, true)) return best;
+      }
+    for (const tag of tags)
+      for (const sides of sideChoices(anatomy)) {
+        for (let m = 0; m < 1 << keys.length; m += 1) {
+          const set = new Set(keys.filter((key, i) => (m >> i) & 1 && !sides.has(key)));
+          if (set.size !== [...keys].filter((key, i) => (m >> i) & 1).length) continue;
+          if (sized(set, sides.size) && keep(run(tagBox(tag), sides, set), tag, true)) return best;
+        }
+      }
     return best;
   };
   const layout = useMemo(() => {
     if (!box?.tag || !anatomy.length) return null;
     let best = null;
-    for (const s of SCALES) {
-      const r = solveAt(s, box);
-      if (!best || r.over < best.over) best = { ...r, s };
-      if (!r.over) return best;
-    }
+    deadline.current = performance.now() + 400; // the whole search, every size and both kinds of label, never holds the page longer
+    for (const pins of compact ? [true] : [false, true])
+      for (const s of SCALES) {
+        const r = solveAt(s, box, pins);
+        if (!best || r.over < best.over) best = { ...r, s, pins };
+        if (!r.over) return (deadline.current = 0), best;
+      }
+    deadline.current = 0;
     return best;
-  }, [box, anatomy, a?.key, widths, outline?.key, outline?.label]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [box, anatomy, a?.key, widths, outline?.key, outline?.label, tagW]); // eslint-disable-line react-hooks/exhaustive-deps
+  const legend = cutLegend || Boolean(layout?.over);
   // a part that does not scale evenly (CodeBlock fills the stage) could swing between two sizes: after a few
   // changes the size stays where it is
   const changes = useRef(0);
@@ -666,14 +776,17 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
     changes.current = 0;
     legendChanges.current = 0;
     seen.current = new Map();
-    setLegend(compact);
+    setCutLegend(false);
     setScale(SCALES[0]);
-  }, [part.id, box?.sw, compact]); // eslint-disable-line react-hooks/exhaustive-deps
+    // a new pick lays the labels out afresh: pins and a legend chosen for one tag never stick to the next (1 Dec sweep)
+  }, [part.id, box?.sw, compact, given?.key, given?.label]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (legend || !layout || box?.tag !== scale) return; // in legend mode the pins choose the size
-    seen.current.set(scale, solveAt(scale, box).over);
-    if (layout.s === scale) return;
-    if (changes.current < 6) {
+    const here = solveAt(scale, box, layout.pins).over;
+    seen.current.set(scale, here);
+    // the size drawn already fits every label: stay (the search, timed, can name another size each time it runs)
+    if (layout.s === scale || (!here && !layout.over)) return;
+    if (changes.current < 12) {
       changes.current += 1;
       setScale(layout.s);
     } else {
@@ -691,7 +804,7 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
       const q = c.getBoundingClientRect();
       return q.left < r.left - 0.5 || q.right > r.right + 0.5;
     });
-    if ((layout.over && layout.s === scale) || (cut && changes.current >= 6)) setLegend(true);
+    if (cut && changes.current >= 12) setCutLegend(true);
   });
   // the live part's touch target, unscaled: its own box or its hit area, whichever is larger. A part drawn from its story
   // is measured inside the story's frame, never the frame's own width switch; a part with no control has none (null).
@@ -767,7 +880,7 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
   // each label's own width, read once drawn, so the layout can tell which side of a pin it fits on
   useLayoutEffect(() => {
     const st = document.getElementById(stageId)?.querySelector('[data-bella-component="stage"]');
-    if (!st) return;
+    if (!st || pinsShown.current) return;
     const next = {};
     st.querySelectorAll('[data-stage-chip]').forEach((c) => (next[c.getAttribute('data-stage-chip')] = Math.ceil(c.getBoundingClientRect().width)));
     if (Object.keys(next).length && JSON.stringify(next) !== JSON.stringify(widths)) setWidths(next);
@@ -793,13 +906,22 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
       setScale(pinsAt.s);
     }
   }, [pinsAt, scale, box]);
-  const markers = useMemo(() => {
-    if (zoom != null) return box?.tag ? solveAt(drawn, box).markers : [];
-    if (legend) return pinsAt && pinsAt.s === scale ? pinsAt.markers : box?.tag ? pinsOnly(anatomy, box, scale, a?.key, box.pieces).markers : [];
-    if (!layout) return [];
-    if (layout.s === scale || !box?.tag) return layout.markers;
-    return solveAt(scale, box).markers; // the size could not move to the layout's: label the part as drawn
-  }, [zoom, drawn, legend, pinsAt, layout, scale, box, anatomy, a?.key, widths, outline?.key, outline?.label]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the labels as placed, and the edge the picked piece's tag takes (the side the layout kept clear for it)
+  const placed = useMemo(() => {
+    if (zoom != null) return box?.tag ? { ...solveAt(drawn, box, layout?.pins ?? compact), pins: layout?.pins ?? compact } : { markers: [] };
+    if (legend) return { markers: pinsAt && pinsAt.s === scale ? pinsAt.markers : box?.tag ? pinsOnly(anatomy, box, scale, a?.key, box.pieces).markers : [] };
+    if (!layout) return { markers: [] };
+    if (layout.s === scale || !box?.tag) return layout;
+    return { ...solveAt(scale, box, layout.pins), pins: layout.pins }; // the size could not move to the layout's: label the part as drawn
+  }, [zoom, drawn, legend, pinsAt, layout, scale, box, anatomy, a?.key, widths, outline?.key, outline?.label, tagW]); // eslint-disable-line react-hooks/exhaustive-deps
+  const markers = placed.markers;
+  pinsShown.current = Boolean(placed.pins);
+  // the tag's width as drawn, for the next layout
+  useLayoutEffect(() => {
+    const t = document.getElementById(stageId)?.querySelector('[data-bella-component="anatomy-tag"]');
+    const w = t ? Math.ceil(t.getBoundingClientRect().width) : null;
+    if (w && w !== tagW) setTagW(w);
+  });
   /* Dev Mode's selection (her yes, 26 Nov; the mock's blue box): the piece picked in the panel is the selected marker (its
      2px edge and leader) and the Stage outlines it in the selection blue with a tag giving its name, value and token. Its
      box is the piece as measured on the part (useBox), in the part's own pixels; the focus ring's box reaches out by the
@@ -807,13 +929,15 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
   const shownMarkers = outline ? markers.map((m) => (m.id === outline.key ? { ...m, selected: true } : m)) : markers;
   const piece = outline && box?.tag ? box.pieces?.[outline.key] : null;
   const ringPad = outline?.ring ? ringReach() : 0;
-  const stageOutline = piece ? outlineBox(piece, box.tag, ringPad, outline.label, shownMarkers, widths, drawn) : null;
+  const stageOutline = piece ? outlineBox(piece, box.tag, ringPad, outline.label, placed.tag) : null;
   return (
     <Flow gap={8} id={stageId} grow="first">
       {/* the stage is the picture: the part itself (its own buttons) and its numbered labels sit on the leader drawing by
           design, so the screen-size check's "covers a picture" rule (e) leaves them be (25 Nov); layout unchanged */}
       <Flow fill data-on-picture>
-      <Stage label={`${part.name} on the stage`} caption={caption} outline={stageOutline} readout={`${Math.round(drawn * 100)}%`} leaderVariant="red" leaderDraw={pickedByYou ? 'pick' : 'map'} markers={shownMarkers} scale={drawn} onSelect={onPick} activeId={lit} onActiveChange={setLit}>
+      {/* the part on a white card (the right-panel mock), what it shows in its top-left corner, on a phone its light or dark
+          and Fit in the top-right one (her pick A); a pinch or a trackpad pinch zooms it */}
+      <Stage label={`${part.name} on the stage`} surface="card" caption={caption} tools={tools} onZoomBy={onZoomBy} outline={stageOutline} readout={`${Math.round(drawn * 100)}%`} leaderVariant="red" leaderDraw={pickedByYou ? 'pick' : 'map'} markers={shownMarkers} scale={drawn} onSelect={onPick} activeId={lit} onActiveChange={setLit}>
         <Flow id={liveId} align="center" data-stage-part="">
           <Flow id={shownId} align="center">
             <LivePart part={part} variant={variant} label={label} state={shown} />
@@ -822,7 +946,7 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
       </Stage>
       </Flow>
       {/* the legend: one row a part, the same number and name as the pin, a click picks it */}
-      {legend && compact ? (
+      {compact || (placed.pins && !legend) ? (
         // a phone: the names as a row of chips under the stage, the same number and name as the pin, a click picks it
         <Flow as="ul" direction="row" gap={8} wrap aria-label={`${part.name}'s parts on the stage`} data-stage-legend="">
           {anatomy.map((x, i) => (
@@ -895,8 +1019,9 @@ function Strip({ title, label, items, current, onPick, render }) {
    not parts). The list sits on the page, not in a Card: inside a Card's 24 padding, TreeItem's icon and
    dot leave about 90 for the name and long names broke mid-word; on the page 14 characters fit. */
 // rows the side menu's part list shows before Show more, the part she is on among them (option-a-sketch, 25 Nov: about
-// seven under System; six is what leaves Playground, Needs you and Not again in view at 1440 by 900)
-const MENU_ROWS = 6;
+// seven under System; five, the floor for this list (1 Dec), is what leaves Playground, Needs you and Not again in view at
+// 1440 by 900 above Team and Connectors)
+const MENU_ROWS = 5;
 
 function PartList({ model, query, setQuery, filter, current, onPick, onFilter, inMenu = false, onAllFixes }) {
   const q = query.trim().toLowerCase();
@@ -932,10 +1057,13 @@ function PartList({ model, query, setQuery, filter, current, onPick, onFilter, i
   // (TreeItem takes no accessible name or tooltip of its own: a BELLA gap, so a screen reader hears the cut name)
   // in the menu the row is narrower (about 11 characters). The group's name says the state, so its rows carry no mark
   // (a row of a kind carries the same mark as its neighbours: none)
-  const fit = inMenu ? 7 : 14; // in the menu the needs-work dot takes a little of the row
+  const fit = 14;
   // in the menu the list is one short run with no group headings (the room they take is rows), what needs work first,
   // each such row with the needs-work status dot; the drawer's list keeps its groups
-  const row = (p) => <TreeItem key={p.id} kind="item" label={p.name.length > fit ? <span title={p.name}>{`${p.name.slice(0, fit - 1)}…`}</span> : p.name} current={p.id === current} needsWork={inMenu && !p.ready} onClick={() => onPick(p.id)} />;
+  // in the menu every name is whole, on one line (1 Dec: "BrandWo…" broke over two lines): the row has no icon (the same
+  // grid on every row said nothing) and no needs-work dot (a plain list carries no status mark; the parts that need work
+  // come first, under All fixes, which counts them), so the longest name, SegmentedControl, has the room
+  const row = (p) => <TreeItem key={p.id} kind="item" showIcon={!inMenu} label={inMenu || p.name.length <= fit ? p.name : <span title={p.name}>{`${p.name.slice(0, fit - 1)}…`}</span>} current={p.id === current} onClick={() => onPick(p.id)} />;
   // the groups in her task order: what needs work, then the ready ones (second pass M22)
   const needs = shown.filter((p) => !p.ready);
   const ready = shown.filter((p) => p.ready);
@@ -953,6 +1081,7 @@ function PartList({ model, query, setQuery, filter, current, onPick, onFilter, i
     return [name, list, rows];
   });
   const left = shown.length - kept.reduce((n, [, , rows]) => n + rows.length, 0);
+  const needCount = model.parts.filter((p) => !p.ready).length;
   return (
     <Flow gap={inMenu ? 8 : 16}>
       {/* search first and always in view (15 Nov); the groups below are the filter (Needs work, Ready), so there are no
@@ -964,7 +1093,26 @@ function PartList({ model, query, setQuery, filter, current, onPick, onFilter, i
         {/* in the side menu the menu's own Find is the one search (her pick A, 25 Nov: one menu, one search); the list's
             drawer below 1024 keeps its own */}
         {inMenu ? null : <SearchField label="Find a part" placeholder="Find a part" showShortcut={false} value={query} onChange={setQuery} />}
-        {onAllFixes && model.parts.some((p) => !p.ready) ? <Button variant="tertiary" size="sm" onClick={onAllFixes}>{`All fixes · ${model.parts.filter((p) => !p.ready).length} parts`}</Button> : null}
+        {inMenu ? (
+          // in the menu one line holds All fixes and the list's Show 10 more and Show fewer (as icons, each named by its
+          // tooltip and for screen readers), so at 1440 by 900 the menu keeps five parts, Playground, Needs you and Not
+          // again in view above Team and Connectors (1 Dec: no room for a line of its own)
+          <Flow direction="row" gap={4} align="center" wrap>
+            {onAllFixes && needCount ? <Button variant="tertiary" size="sm" ariaLabel={`All fixes, ${needCount} parts`} onClick={onAllFixes}>{`All fixes · ${needCount}`}</Button> : null}
+            {left > 0 ? (
+              <Tooltip label={`Show ${Math.min(10, left)} more`}>
+                <Button variant="tertiary" size="sm" iconOnly icon="NavArrowDown" ariaLabel={`Show ${Math.min(10, left)} more parts`} onClick={() => setMore((m) => m + 10)} />
+              </Tooltip>
+            ) : null}
+            {more > 0 ? (
+              <Tooltip label="Show fewer">
+                <Button variant="tertiary" size="sm" iconOnly icon="NavArrowUp" ariaLabel="Show fewer parts" onClick={() => setMore(0)} />
+              </Tooltip>
+            ) : null}
+          </Flow>
+        ) : onAllFixes && needCount ? (
+          <Button variant="tertiary" size="sm" onClick={onAllFixes}>{`All fixes · ${needCount} parts`}</Button>
+        ) : null}
         {/* what is on, how many it leaves, a way off (second pass S7) */}
         <ResultsBar
           applied={[
@@ -1000,12 +1148,6 @@ function PartList({ model, query, setQuery, filter, current, onPick, onFilter, i
           ),
         )}
       </Flow>
-      {inMenu && (left > 0 || more > 0) ? (
-        <Flow direction="row" gap={8} wrap>
-          {left > 0 ? <Button variant="tertiary" size="sm" onClick={() => setMore((m) => m + 10)}>{`Show ${Math.min(10, left)} more`}</Button> : null}
-          {more > 0 ? <Button variant="tertiary" size="sm" onClick={() => setMore(0)}>Show fewer</Button> : null}
-        </Flow>
-      ) : null}
     </Flow>
   );
 }
@@ -1487,6 +1629,8 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   const [target, setTarget] = useState('both');
   const [zoom, setZoom] = useState(null);
   const [scaleNow, setScaleNow] = useState(1);
+  const scaleRef = useRef(1);
+  scaleRef.current = scaleNow;
   // the stage's own light or dark (the tool column's toggle): null follows the app's theme
   const [stageDark, setStageDark] = useState(null);
   // the tool column's Mark up opens the one Mark up toolbar (templates/MarkUp.jsx) and shows whether it is open
@@ -1675,7 +1819,11 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   const outlineOf = (x, f) => ({
     key: x.key,
     ring: x.kind === 'ring',
-    label: [f?.name ?? x.title, shortValue(x), tokenShort(x.token), f?.targetUnit === ':1' && f.value != null ? ratio(f.value) : x.contrast ? ratio(x.contrast.ratio) : null].filter(Boolean).join(' · '),
+    // on a phone, and on a stage too narrow for the whole tag, its short form: name and value ("Focus ring · 4px", her pick
+    // A); the rest is in the panel's row
+    label: (phone ? [f?.name ?? x.title, shortValue(x)] : [f?.name ?? x.title, shortValue(x), tokenShort(x.token), f?.targetUnit === ':1' && f.value != null ? ratio(f.value) : x.contrast ? ratio(x.contrast.ratio) : null]).filter(Boolean).join(' · '),
+    short: [f?.name ?? x.title, shortValue(x)].filter(Boolean).join(' · '),
+    name: f?.name ?? x.title,
   });
   const checkPass = rows.filter((r) => r.tone === 'success').length;
   const checkTone = !rows.length ? null : failing.length ? 'danger' : rows.some((r) => r.tone === 'attention') ? 'attention' : rows.every((r) => r.tone === 'success') ? 'success' : 'neutral';
@@ -1804,8 +1952,35 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   const panelBody = !detail || !studio.ready ? <EmptyState size="lane" {...markOf('⏳')} title={`Reading ${part.name}`} line="Fetching its checks, history and contrast pairs." /> : sections;
 
   // what the stage shows, in its top-left corner (the mock's "Primary · md · rest"): variant, size, state
-  const sizeNow = props.find((x) => x.name === 'size')?.value;
-  const caption = [variant ? cap(variant) : null, sizeNow && sizeNow !== 'default' ? sizeNow : null, shown === 'default' ? 'rest' : (states.find((x) => x.id === shown)?.label ?? shown).toLowerCase()].filter(Boolean).join(' · ');
+  // the size by its name: a part whose default size is its md says md (Button: default and md are the one 44 size); a
+  // part with no size prop says none
+  const sizeProp = props.find((x) => x.name === 'size');
+  const sizeValues = String(sizeProp?.values ?? '').match(/'([^']+)'/g)?.map((v) => v.slice(1, -1)) ?? [];
+  const sizeNow = !sizeProp ? null : sizeProp.value && sizeProp.value !== 'default' ? sizeProp.value : sizeValues.includes('md') ? 'md' : null;
+  const captionBits = [variant ? cap(variant) : null, sizeNow, shown === 'default' ? 'rest' : (states.find((x) => x.id === shown)?.label ?? shown).toLowerCase()].filter(Boolean);
+  // the first word (what is shown, "Primary") in ink, the rest subtle, as the mock
+  const caption = captionBits.length ? (
+    <>
+      <strong>{captionBits[0]}</strong>
+      {captionBits.slice(1).map((b) => ` · ${b}`).join('')}
+    </>
+  ) : null;
+  const appDark = document.documentElement.getAttribute('data-theme') === 'chip-dark';
+  const dark = stageDark ?? appDark;
+  // a pinch or a trackpad pinch on the stage zooms it, from the size drawn, following the fingers (no steps)
+  const zoomBy = (f) => setZoom((z) => Math.max(25, Math.min(400, (z ?? scaleRef.current * 100) * f)));
+  // a phone: light or dark and Fit on the stage itself, top right (her pick A, 25 Nov); zoom in and out by pinch and
+  // trackpad, Mark up from the page row's pencil, so the sheet carries no tool row
+  const stageTools = (
+    <>
+      <Tooltip label="Light or dark">
+        <Button variant="secondary" iconOnly icon={dark ? 'HalfMoon' : 'SunLight'} ariaLabel="Light or dark" ariaPressed={dark} onClick={() => setStageDark(!dark === appDark ? null : !dark)} />
+      </Tooltip>
+      <Tooltip label="Fit">
+        <Button variant="secondary" iconOnly icon="Expand" ariaLabel="Fit" onClick={() => setZoom(null)} />
+      </Tooltip>
+    </>
+  );
   // the stage: the part's anatomy with its labels, or (an accessibility row picked) the part in that fact's view
   const stage = a11yMode && q ? (
     <A11yStage part={part} mode={a11yMode} facts={q.facts} variant={variant} label={label} renderPart={() => <LivePart part={part} variant={variant} label={label} state="default" bare />} sampled={isSampled(part.name)} onTouch={setTouch} />
@@ -1816,7 +1991,8 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
       variant={variant}
       label={label}
       shown={shown}
-      picked={factPiece ? factPiece.key : picked}
+      // one pick, shown the same in the legend chip, the pin and the tag (1 Dec: the chip said Shadow while the tag said Fill)
+      picked={pickedPiece?.key ?? picked}
       compact={phone}
       onPick={(k) => {
         setPicked(k);
@@ -1829,11 +2005,11 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
       onScale={setScaleNow}
       outline={pickedPiece ? outlineOf(pickedPiece, factPiece ? pickedFact : null) : null}
       caption={caption}
+      tools={phone ? stageTools : null}
+      onZoomBy={zoomBy}
     />
   );
-  const appDark = document.documentElement.getAttribute('data-theme') === 'chip-dark';
-  const dark = stageDark ?? appDark;
-  const tools = a11yMode ? null : (
+  const tools = a11yMode || phone ? null : (
     <ToolColumn
       label={`${part.name}: view`}
       tools="stage"
@@ -1886,11 +2062,9 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   // stage comes first, all of it, with its legend, then the strip (also the Properties section's State)
   const centre = phone ? (
     <Flow gap={16}>
+      {/* the stage's own tools sit on it, top right (her pick A), so the sheet's rows start right under its state line */}
       <Flow gap={8} id="phone-stage">
         {themed(stage)}
-        {/* the tools go to the sheet's foot of the screen, pinned under its head, in thumb reach (phone views, 25 Nov: tools
-            in a bottom bar within thumb reach), so the stage and its legend keep the room above the sheet; closed, under it */}
-        {!sheet && tools ? <Flow direction="row">{tools}</Flow> : null}
       </Flow>
       {strip}
     </Flow>
@@ -1998,7 +2172,6 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
             side="bottom"
             size="md"
             sheetTop={sheetTop ?? undefined}
-            top={tools ? <Flow direction="row">{tools}</Flow> : undefined}
             // as the approved picture: grabber, state line, sections (BELLA Drawer compactHead). The grabber closes the sheet
             // and the part's row at the foot opens it again; no Full, since the sheet's body scrolls to every section
             compactHead

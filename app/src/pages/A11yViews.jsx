@@ -1,6 +1,6 @@
 // The accessibility views on the Quality tab's stage (Elleta, 22 Nov: "i want to see the touch target visually", "i think
 // that the accessibility is too hidden"). Each view draws what the fact is about on the live part, measured as drawn:
-//   Target    the part's real box with its width and height, and the 44 px minimum as a dashed square
+//   Target    the part's real box as a see-through pink highlight, its size on the tag, the 44 px minimum dashed inside
 //   Focus     the real focus ring (the part wears BELLA's own focus rules), with its width, offset and ratio
 //   Contrast  the two colours the label sits on, as swatches, with the ratio
 //   Reader    the role, name and state as a screen reader says them
@@ -8,22 +8,23 @@
 // read; every label is BELLA's Tag at reading size and sits outside the zoom. Nothing is typed: sizes, colours and the
 // ring come from the part as drawn, the numbers from qualityModel's facts.
 //
-// BELLA gaps, named: no dimension or measure part (lines with end ticks and a label), so the lines are 1 wide borders;
-// no "target square" mark, so it is a dashed border in border/brand (the target colour of Progress).
+// Target is BELLA's AnatomyHighlight in its pink tone, with the 44 minimum dashed inside (1 Dec 2026).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import Stage from '@bella/components/Stage/Stage';
 import Tag from '@bella/components/Tag/Tag';
+import TextStack from '@bella/components/TextStack/TextStack';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import Swatch from '@bella/components/Swatch/Swatch';
 import ListRow, { ListRowGroup } from '@bella/components/ListRow/ListRow';
 import Flow from '../templates/Flow.jsx';
 import { forceAttr, installForcedStates } from '../forcedStates.js';
 
-const PAD = 88; // room each side of the part for the dimension lines and their labels (a label is about 56 wide)
-const PADY = 64;
+const PAD = 24; // room each side of the part
+const PADY = 48; // room above the part for the touch target's tag on its edge (32 tall; 64 on two lines, PADY2)
+const PADY2 = 80;
 const MIN = 44;
-const TICK = 12; // an end tick's length
-const SPAD = 32; // a story part's frame: room for the end ticks only (its size is said under the stage, not beside it)
+const TAG = 300; // the touch target's tag, about 300 wide: the drawing is at least that wide, so the tag stays inside it
+const SPAD = 48; // a story part's frame: room for the tag above it
 
 /** The wcag ratio of two #rrggbb colours. */
 const lum = (hex) => {
@@ -136,44 +137,15 @@ function usePartMeasure(id, k, deps, sampled, onTouch) {
 
 const at = (x, y, extra = {}) => ({ position: 'absolute', insetInlineStart: x, insetBlockStart: y, ...extra });
 
-/** The width and height of the part's own box, the 44 minimum beside it. */
-// labels: off for a part inside its story, where the story's own words sit beside the part and a floating label would
-// cover them; its size is then said in the row under the stage
-function TargetDrawing({ w, h, k, x: PAD0 = PAD, y: PADY0 = PADY, labels = true }) {
-  const PAD = PAD0;
-  const PADY = PADY0;
+/** The touch target as BELLA's highlight in its pink accent (1 Dec 2026: "the touch target in pink and the overlay style"):
+ *  a see-through pink over the part's real box, its tag on the edge saying the measured size, and the 44 by 44 minimum
+ *  dashed inside. No measuring lines or size tags: the size and whether it clears 44 are said in words under the stage. */
+// It is drawn by the Stage itself (Stage outline, tone pink), placed from the stage's centre: the part's box (x, y its
+// top-left in the holder) against the holder's centre, the holder being the stage's one centred child.
+function targetOutline({ w, h, k, x, y, holderW, holderH, fit = false }) {
   const W = w * k;
   const H = h * k;
-  const M = MIN * k;
-  const small = w < MIN || h < MIN;
-  const line = 'var(--border-width-1) solid var(--color-content-default)';
-  const tone = small ? 'danger' : 'default';
-  return (
-    <>
-      {/* the part's own box, as measured */}
-      <span aria-hidden="true" style={at(PAD, PADY, { inlineSize: W, blockSize: H, border: line, borderColor: small ? 'var(--color-content-danger)' : 'var(--color-content-default)', pointerEvents: 'none' })} />
-      {/* the 44 by 44 minimum, dashed, centred on the part */}
-      <span aria-hidden="true" style={at(PAD + (W - M) / 2, PADY + (H - M) / 2, { inlineSize: M, blockSize: M, border: 'var(--border-width-2) dashed var(--color-border-brand)', pointerEvents: 'none' })} />
-      {/* width: a line over the box with an end tick at each side, and its label */}
-      <span aria-hidden="true" style={at(PAD, PADY - 20, { inlineSize: W, borderBlockStart: line })} />
-      <span aria-hidden="true" style={at(PAD, PADY - 26, { blockSize: TICK, borderInlineStart: line })} />
-      <span aria-hidden="true" style={at(PAD + W, PADY - 26, { blockSize: TICK, borderInlineStart: line })} />
-      {labels ? (
-        <span style={at(PAD + W / 2, PADY - 44, { transform: 'translateX(-50%)', whiteSpace: 'nowrap' })}>
-          <Tag variant="outline" tone={tone}>{`${Math.round(w)} px`}</Tag>
-        </span>
-      ) : null}
-      {/* height: a line left of the box, end ticks, its label */}
-      <span aria-hidden="true" style={at(PAD - 20, PADY, { blockSize: H, borderInlineStart: line })} />
-      <span aria-hidden="true" style={at(PAD - 26, PADY, { inlineSize: TICK, borderBlockStart: line })} />
-      <span aria-hidden="true" style={at(PAD - 26, PADY + H, { inlineSize: TICK, borderBlockStart: line })} />
-      {labels ? (
-        <span style={at(PAD - 32, PADY + H / 2, { transform: 'translate(-100%, -50%)', whiteSpace: 'nowrap' })}>
-          <Tag variant="outline" tone={tone}>{`${Math.round(h)} px`}</Tag>
-        </span>
-      ) : null}
-    </>
-  );
+  return { tone: 'pink', label: `Touch target · ${Math.round(w)} × ${Math.round(h)} px`, x: x + W / 2 - holderW / 2, y: y + H / 2 - holderH / 2, width: W, height: H, minimum: { width: MIN * k, height: MIN * k }, fitTag: fit };
 }
 
 /** One view of the part on its stage: the live part at one factor with the view's own drawing and words. */
@@ -224,35 +196,35 @@ export default function A11yStage({ part, mode, facts, variant, label, renderPar
   const W = (m?.w ?? MIN) * kk;
   const H = (m?.h ?? MIN) * kk;
   // a story part is drawn by its frame at the stage's width (no zoom), so the holder takes the room and the frame's height
-  const wide = sampled ? Math.max(0, (room ?? 0) - 16) : Math.max(W, MIN * k) + PAD * 2;
-  const tall = sampled ? undefined : Math.max(H, MIN * k) + PADY * 2;
+  const wide = sampled ? Math.max(0, (room ?? 0) - 16) : Math.max(W, MIN * k, mode === 'target' ? Math.min(TAG, Math.max(0, (room ?? TAG) - 2 * PAD - 16)) : 0) + PAD * 2;
+  // a stage too narrow for the whole tag beside the part: the tag wraps to the part's width, with room for two lines
+  const fit = mode === 'target' && (room ?? TAG) - 2 * PAD - 16 < TAG;
+  const top = fit ? PADY2 : PADY;
+  const tall = sampled ? undefined : Math.max(H, MIN * k) + top + PADY;
+  const target = mode !== 'target' || !m ? null : sampled ? (m.x != null && holder.current ? targetOutline({ w: m.w, h: m.h, k: 1, x: SPAD + m.x, y: SPAD + m.y, holderW: holder.current.offsetWidth, holderH: holder.current.offsetHeight, fit }) : null) : targetOutline({ w: m.w, h: m.h, k, x: PAD + (wide - 2 * PAD - W) / 2, y: top, holderW: wide, holderH: tall, fit });
   const ratio = m?.fg && m?.bg ? ratioOf(m.fg, m.bg) : null;
   const need = fact('contrast')?.target ?? 7;
   const f = fact('focus');
   return (
     <Flow gap={8} grow="first">
-      <Stage label={`${part.name}: ${mode} view`} markers={[]} scale={1}>
+      <Stage label={`${part.name}: ${mode} view`} surface="card" markers={[]} scale={1} outline={target}>
         {sampled ? (
           <div ref={holder} style={{ position: 'relative', boxSizing: 'border-box', inlineSize: wide, padding: SPAD }}>
             <div id={id} style={{ position: 'relative' }}>{renderPart()}</div>
-            {mode === 'target' && m?.x != null ? <TargetDrawing w={m.w} h={m.h} k={1} x={SPAD + m.x} y={SPAD + m.y} labels={false} /> : null}
           </div>
         ) : (
           <div ref={holder} style={{ position: 'relative', inlineSize: wide, blockSize: tall }}>
-            <div id={id} style={at(PAD, PADY, { inlineSize: W, blockSize: H, display: 'grid', placeItems: 'center' })}>
+            <div id={id} style={at(PAD + (wide - 2 * PAD - W) / 2, top, { inlineSize: W, blockSize: H, display: 'grid', placeItems: 'center' })}>
               <div style={{ zoom: k }}>{renderPart()}</div>
             </div>
-            {mode === 'target' && m ? <TargetDrawing w={m.w} h={m.h} k={k} /> : null}
           </div>
         )}
       </Stage>
       {sampled && !m ? <Tag variant="outline">Measuring the part in its story</Tag> : null}
       {mode === 'target' && m ? (
-        <Flow direction="row" gap={8} wrap align="center">
-          <Tag variant="outline">{`${Math.round(m.w)} × ${Math.round(m.h)} px`}</Tag>
+        <Flow direction="row" gap={8} align="center" wrap>
           <StatusDot tone={m.w < MIN || m.h < MIN ? 'danger' : 'success'} label={m.w < MIN || m.h < MIN ? 'Under' : 'Clears'} />
-          <Tag tone="count">{`${MIN} × ${MIN}`}</Tag>
-          <Tag variant="outline">Dashed: the minimum</Tag>
+          <TextStack body={`${Math.round(m.w)} × ${Math.round(m.h)} px; the ${MIN} × ${MIN} minimum is dashed`} />
         </Flow>
       ) : null}
       {mode === 'focus' && m ? (
