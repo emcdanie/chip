@@ -52,6 +52,9 @@ const measure = () => {
     if (s.position === 'fixed' || el.matches('[role="dialog"], dialog, aside')) return false;
     // a slide is a fixed 16:9 frame the deck's cards sit on (Present), so space inside it is the slide's, not a card's
     if (el.matches('[data-bella-component="slide"]')) return false;
+    // a stage is a picture (1 Dec 2026: the Components stage on a white card): its marks keep a margin by design (BELLA
+    // Stage's room round its labels and its corner readout), so space inside it is the stage's, not a card's
+    if (el.matches('[data-bella-component="stage"]')) return false;
     return s.boxShadow !== 'none' && px(s.borderTopLeftRadius) >= 12 && r.width > 120 && r.height > 56 && s.display !== 'none' && s.visibility !== 'hidden';
   };
   const cards = [...document.querySelectorAll('body *')].filter(isCard);

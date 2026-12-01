@@ -19,6 +19,7 @@
     "app:build": "vite build --config app/vite.config.js",
     "checkpoint": "node scripts/checkpoint.mjs",
     "check:leaders": "node scripts/stage-leader-check.mjs",
+    "check:sweep": "node scripts/stage-leader-check.mjs --sweep",
     "check:drawer-inset": "node scripts/drawer-inset-check.mjs",
     "check:cards": "node scripts/card-align-check.mjs",
     "check:responsive": "node scripts/responsive-check.mjs",
