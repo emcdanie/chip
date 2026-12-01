@@ -28,6 +28,7 @@ import { AnswerLines, NotAnswered, Reply, Ticks, briefOf, shapeReply, useCitatio
 import { DataAnswer } from './AskField.jsx';
 import { STATUS_Q, workStatus } from '../pages/workModel.js';
 import { QUESTION_REFUSED } from '../runRules.js';
+import { modelName } from './modelName.js';
 
 // Team draws its replies with the same bubble
 export { Reply };
@@ -175,7 +176,7 @@ function Turn({ turn, last, sent, onAgent, onRetry, onStop }) {
       ) : null}
       {a?.status === 'answer' ? (
         // only a request for work gets a plan: a question and its answer are never turned into a run (26 Nov)
-        <Reply who={a.model ? `BELLA · ${a.model}` : 'BELLA'} disc="B" extra={!sent && !a.needsConfirm && a.offerPlan ? <ActionChip onClick={() => onAgent(turn)}>See the plan</ActionChip> : null}>
+        <Reply who={a.model ? `BELLA · ${modelName(a.model)}` : 'BELLA'} disc="B" extra={!sent && !a.needsConfirm && a.offerPlan ? <ActionChip onClick={() => onAgent(turn)}>See the plan</ActionChip> : null}>
           <Flow gap={12}>
             <AnswerLines shaped={shaped} onPin={openPin} />
             {a.data?.length ? <DataAnswer data={a.data} /> : null}

@@ -44,6 +44,8 @@ import Disclosure from '@bella/components/Disclosure/Disclosure';
 import { activityRow, isGoing, plainStop, splitRuns } from '../runClock.js';
 import { markOf } from './marks.js';
 import { UNAVAILABLE_HINT, installPack, pickEngine, speechCtor, startRecognizer } from '../dictation.js';
+import { modelName } from './modelName.js';
+import Marker from '@bella/components/Marker/Marker';
 
 const TAB_IDS = ['sessions', 'ask'];
 const KEY = 'chip-dock';
@@ -264,14 +266,14 @@ function SessionOverview({ s, parent, onAsk }) {
     <Flow gap={24}>
       <Inset gap={8}>
         {/* the head already names it; the body opens on where it is */}
-        <TextStack body={`${word} · ${sessionLine(s)}`} />
+        <TextStack body={<><Marker>{word}</Marker>{` · ${sessionLine(s)}`}</>} />
         <Facts
           label="About this session"
           facts={[
             { label: 'Project', value: s.project },
             { label: 'Started by', value: parent?.title ?? (s.parentId ? 'an older session, not in this list' : null) },
             { label: 'Last report', value: s.report ? `${firstSentence(s.report)} (${ago(s.reportedAt ?? s.updatedAt)})` : null },
-            { label: 'Model', value: s.model },
+            { label: 'Model', value: modelName(s.model) },
           ]}
         />
       </Inset>

@@ -38,6 +38,7 @@ import IconWell from '@bella/components/IconWell/IconWell';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import Toast from '@bella/components/Toast/Toast';
 import Toasts from './Toasts.jsx';
+import { modelName } from './modelName.js';
 
 // a "General knowledge" line, cut where it starts: no answer carries one (it isn't from her sources)
 const noFallback = (t) =>
@@ -191,7 +192,7 @@ export default function useAsk({ thread = false, scope } = {}) {
                 },
                 {
                   // an answer from CHIP's data was counted, not written by a model
-                  title: ev.place === 'data' ? 'Counted from CHIP’s data' : `Written by ${ev.model ?? 'the model'}`,
+                  title: ev.place === 'data' ? 'Counted from CHIP’s data' : `Written by ${ev.model ? modelName(ev.model) : 'the model'}`,
                   detail: `${Math.round((Date.now() - started) / 1000)} s`,
                   state: 'done',
                 },
