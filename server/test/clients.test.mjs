@@ -59,7 +59,7 @@ const go = async (method, path, body, { origin = own, host } = {}) => {
   // node:http, because fetch will not send a Host of the test's choosing
   const text = body === undefined ? null : JSON.stringify(body);
   return new Promise((done, fail) => {
-    const req = request({ host: '127.0.0.1', port, path, method, headers: { ...(text ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) } : {}), ...(origin ? { origin } : {}), ...(host ? { host } : {}) } }, (res) => {
+    const req = request({ host: '127.0.0.1', port, path, method, agent: false, headers: { ...(text ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) } : {}), ...(origin ? { origin } : {}), ...(host ? { host } : {}) } }, (res) => {
       let out = '';
       res.on('data', (c) => (out += c));
       res.on('end', () => {

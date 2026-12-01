@@ -45,7 +45,8 @@
     "check:no-tabs": "node scripts/rules-check.mjs --rule tabs",
     "check:no-branches": "node scripts/rules-check.mjs --rule branches",
     "review": "node scripts/second-review.mjs",
-    "storybook": "storybook dev -p 6122 --no-open"
+    "storybook": "storybook dev -p 6122 --no-open",
+    "ship": "node scripts/ship.mjs"
   },
   "engines": {
     "node": ">=18.0.0"

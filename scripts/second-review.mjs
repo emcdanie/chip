@@ -5,22 +5,35 @@
 //
 // Run: npm run review -- <plan.md>
 //      npm run review -- <git range> [repo path]
+//      npm run review -- --spec <SPEC.md> <git range> [repo path]
+//        blind review (Brad Frost's two-axis review): the reviewer sees only the
+//        approved spec and the finished change, never the chat that built it,
+//        and says whether the change does what the spec asks.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { privateRefusal, privateTest } from "../server/lib/client-records.mjs";
 
-const [target, repoArg] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const specPath = argv[0] === "--spec" ? argv[1] : null;
+const [target, repoArg] = specPath ? argv.slice(2) : argv;
+if (specPath && !existsSync(specPath)) {
+  console.error(`second-review: spec not found: ${specPath}`);
+  process.exit(1);
+}
 if (!target) {
   console.error("usage: npm run review -- <plan.md> | <git range> [repo path]");
   process.exit(1);
 }
 const isPlan = target.endsWith(".md") && existsSync(target);
 const repo = resolve(repoArg ?? ".");
-const content = isPlan
+const diff = isPlan
   ? readFileSync(target, "utf8")
   : execFileSync("git", ["-C", repo, "diff", target], { encoding: "utf8", maxBuffer: 64e6 });
+const content = specPath && diff.trim()
+  ? `APPROVED SPEC\n\n${readFileSync(specPath, "utf8")}\n\nFINISHED CHANGE\n\n${diff}`
+  : diff;
 if (!content.trim()) {
   console.error(`second-review: nothing to review in ${target}`);
   process.exit(1);
@@ -45,7 +58,9 @@ if (client) {
 
 const rules =
   "CHIP is an app built from the BELLA design system: BELLA components and tokens only, no hex or px font sizes in app/src, a 16px type floor, 44px targets, BELLA's focus ring and components not restyled.";
-const ask = isPlan
+const ask = specPath
+  ? "You did not build this change and know nothing of how it was made. Below is the approved spec, then the finished change. You may read files in this repo. For every acceptance line in the spec say Met, Not met or Cannot tell, with the place in the change that shows it. Then list anything the change does that the spec did not ask for. End with one line: PASS if every line is Met, otherwise FAIL."
+  : isPlan
   ? "Review this plan. List what is wrong or missing: a step that will not work, a risk it ignores, an unstated dependency, or a cheaper route to the same result."
   : "Review this diff. You may read files in this repo to check claims. List only real defects: wrong behaviour, a broken rule, a regression, or something the change claims but does not do.";
 const prompt = `You are a senior design-system engineer. ${rules} ${ask} For each give the location, what breaks and in which situation, and your confidence (high, medium or low). No style opinions, praise or summary. Do not try to run this review or any command. If you find nothing, say so.\n\n${content}`;
