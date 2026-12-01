@@ -9,8 +9,6 @@ import { useEffect, useState } from 'react';
 import useCached from './useCached.js';
 import SideMenu from '@bella/components/SideMenu/SideMenu';
 import NavList from '@bella/components/NavList/NavList';
-import IconRail from '@bella/components/IconRail/IconRail';
-import NavItem from '@bella/components/NavItem/NavItem';
 import Menu, { MenuItem } from '@bella/components/Menu/Menu';
 import BellaScreen from '@bella/components/Screen/Screen';
 import { tabPanelProps } from '@bella/components/Tabs/Tabs';
@@ -277,15 +275,8 @@ export default function Screen({ place, header, tabs, children }) {
       return false;
     }
   });
-  // System › Components shows the main places as an icon rail and its parts list in a column of its own (her lean B, 24
-  // Nov morning review: deep in a part she could not see where she was without scrolling the menu back up). The menu
-  // button, or Cmd+K, brings the full menu back for a while; leaving the page brings the rail back.
-  const [railOff, setRailOff] = useState(false);
-  const railPage = place === 'projects' && tabs?.value === 'components';
-  const rail = railPage && !menuOut && !collapsed && !railOff;
   const toggleMenu = () => {
     if (menuOut) return setMenuOpen((o) => !o);
-    if (railPage && !collapsed) return setRailOff((o) => !o);
     const c = collapsed;
     glide('menu', () => setCollapsed(!c));
     try {
@@ -306,7 +297,6 @@ export default function Screen({ place, header, tabs, children }) {
         e.preventDefault();
         if (menuOut) setMenuOpen(true);
         else if (collapsed) toggleMenu();
-        else if (rail) setRailOff(true);
         let tries = 0;
         const put = () => {
           const input = document.querySelector('.chip-screen__search input');
@@ -345,7 +335,7 @@ export default function Screen({ place, header, tabs, children }) {
     ...(menu.projects.length ? [{ label: 'Projects', items: menu.projects.map((p) => ({ ...strip(p), icon: 'Folder' })) }] : []),
     { items: menu.foot.map(strip) },
   ];
-  const shown = menuOut || collapsed || rail;
+  const shown = menuOut || collapsed;
   // the drawer (below 1024) holds the Find field and the same rows as BELLA's NavList (Drawer's own content)
   const drawer = menuOut ? (
     <Drawer open={menuOpen} onClose={() => setMenuOpen(false)} label="Menu" side={phone ? 'bottom' : 'left'}>
@@ -362,30 +352,11 @@ export default function Screen({ place, header, tabs, children }) {
     </Drawer>
   ) : null;
   // the menu column: nothing when the menu is hidden or stepped out into the drawer
-  const side = menuOut || collapsed ? null : rail ? (
-    // its own key (and the full menu its own), so switching builds new boxes: the Components page draws its list into
-    // this column's box, and a reused box carried the list into the menu's logo
-    <div key="rail" className="chip-screen__menu chip-screen__menu--rail">
-      {/* the main places as icons, each named by its tooltip; the current one marked as in the menu */}
-      <IconRail
-        label="Main"
-        // CHIP's wordmark (her new mark, 24 Nov), in the rail's width
-        logo={<div className="chip-screen__rail-logo"><ChipWordmark /></div>}
-        end={
-          <Flow gap={8} align="center">
-            {menu.foot.map((it) => <NavItem key={it.label} iconOnly label={it.label} icon={it.icon} href={it.href} current={it.current} />)}
-          </Flow>
-        }
-      >
-        {[...menu.items, ...menu.pinned].map((it) => <NavItem key={it.label} iconOnly label={it.badge ? `${it.label}, ${it.badge}` : it.label} icon={it.icon} href={it.href} current={it.current} />)}
-      </IconRail>
-      {/* System's list in its own column: the Components page draws it here (ComponentsContent useMenuSub) */}
-      <div className="chip-screen__list"><div className="chip-screen__list-body" data-chip-menu-sub="" /></div>
-    </div>
-  ) : (
+  // one side menu at every page (her pick A, 25 Nov): on Components its part list opens under System, no icon rail
+  const side = menuOut || collapsed ? null : (
     <div key="menu" className="chip-screen__menu">
       <div className="chip-screen__menu-body">
-        <SideMenu client="BELLA" clientExpanded={clientsOpen} onClientClick={() => setClientsOpen((o) => !o)} search={<Search />} items={menu.items} pinned={menu.pinned} projects={menu.projects} foot={menu.foot} />
+        <SideMenu client="BELLA" clientExpanded={clientsOpen} onClientClick={() => setClientsOpen((o) => !o)} search={<Search />} items={menu.items} pinned={menu.pinned} projects={menu.projects} foot={menu.foot} scroll="menu" />
       </div>
       {/* CHIP's wordmark closes the menu (her new mark, 24 Nov), its left edge on the rows' icons (her mark-up, 23 Nov) */}
       <div className="chip-screen__logo"><div className="chip-screen__logo-mark"><ChipWordmark /></div></div>
@@ -411,7 +382,7 @@ export default function Screen({ place, header, tabs, children }) {
       lead={
         <Flow as="span" direction="row" gap={8} align="center">
           <Tooltip label={shown ? 'Show menu' : 'Hide menu'}>
-            <Button variant="tertiary" iconOnly icon={shown ? 'SidebarExpand' : 'SidebarCollapse'} ariaLabel={shown ? 'Show menu' : 'Hide menu'} ariaExpanded={menuOut ? menuOpen : !collapsed && !rail} ariaHaspopup={menuOut ? 'dialog' : undefined} onClick={toggleMenu} />
+            <Button variant="tertiary" iconOnly icon={shown ? 'SidebarExpand' : 'SidebarCollapse'} ariaLabel={shown ? 'Show menu' : 'Hide menu'} ariaExpanded={menuOut ? menuOpen : !collapsed} ariaHaspopup={menuOut ? 'dialog' : undefined} onClick={toggleMenu} />
           </Tooltip>
           <Crumb trail={trail} compact={phone} href={header?.back ?? (projectOf() ? `#/work?project=${projectOf()}` : '#/work')} linked={place !== 'work'} />
         </Flow>

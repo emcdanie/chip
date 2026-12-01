@@ -894,6 +894,10 @@ function Strip({ title, label, items, current, onPick, render }) {
    (Figma TreeItem "Needs work"). No Pinned group: CHIP keeps no pinned parts (the side menu pins pages,
    not parts). The list sits on the page, not in a Card: inside a Card's 24 padding, TreeItem's icon and
    dot leave about 90 for the name and long names broke mid-word; on the page 14 characters fit. */
+// rows the side menu's part list shows before Show more, the part she is on among them (option-a-sketch, 25 Nov: about
+// seven under System; six is what leaves Playground, Needs you and Not again in view at 1440 by 900)
+const MENU_ROWS = 6;
+
 function PartList({ model, query, setQuery, filter, current, onPick, onFilter, inMenu = false, onAllFixes }) {
   const q = query.trim().toLowerCase();
   const match = (p) => !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
@@ -928,16 +932,38 @@ function PartList({ model, query, setQuery, filter, current, onPick, onFilter, i
   // (TreeItem takes no accessible name or tooltip of its own: a BELLA gap, so a screen reader hears the cut name)
   // in the menu the row is narrower (about 11 characters). The group's name says the state, so its rows carry no mark
   // (a row of a kind carries the same mark as its neighbours: none)
-  const fit = inMenu ? 11 : 14;
-  const row = (p) => <TreeItem key={p.id} kind="item" label={p.name.length > fit ? <span title={p.name}>{`${p.name.slice(0, fit - 1)}…`}</span> : p.name} current={p.id === current} onClick={() => onPick(p.id)} />;
+  const fit = inMenu ? 7 : 14; // in the menu the needs-work dot takes a little of the row
+  // in the menu the list is one short run with no group headings (the room they take is rows), what needs work first,
+  // each such row with the needs-work status dot; the drawer's list keeps its groups
+  const row = (p) => <TreeItem key={p.id} kind="item" label={p.name.length > fit ? <span title={p.name}>{`${p.name.slice(0, fit - 1)}…`}</span> : p.name} current={p.id === current} needsWork={inMenu && !p.ready} onClick={() => onPick(p.id)} />;
+  // the groups in her task order: what needs work, then the ready ones (second pass M22)
+  const needs = shown.filter((p) => !p.ready);
+  const ready = shown.filter((p) => p.ready);
+  const groups = inMenu ? [[null, [...needs, ...ready]]] : filter === 'all' && needs.length && ready.length ? [['Needs work', needs], ['Ready', ready]] : [[null, shown]];
+  // in the side menu the list is short, so Playground, Needs you and Not again stay in view under it and the menu scrolls
+  // as one (her pick A, 25 Nov, option-a-sketch: about seven rows under System): the first MENU_ROWS rows, the part she is
+  // on always among them, then Show 10 more, the rule other long lists use (second pass, 23 Nov), and Show fewer
+  const [more, setMore] = useState(0);
+  const cap = inMenu ? MENU_ROWS + more : Infinity;
+  // the part she is on takes one of the rows when it would fall past them
+  const onPast = inMenu && groups.flatMap(([, list]) => list).findIndex((p) => p.id === current) >= cap;
+  let room = onPast ? cap - 1 : cap;
+  const kept = groups.map(([name, list]) => {
+    const rows = list.filter((p) => (room > 0 ? (room -= 1, true) : p.id === current));
+    return [name, list, rows];
+  });
+  const left = shown.length - kept.reduce((n, [, , rows]) => n + rows.length, 0);
   return (
     <Flow gap={inMenu ? 8 : 16}>
       {/* search first and always in view (15 Nov); the groups below are the filter (Needs work, Ready), so there are no
           chips repeating them and no title or hide button repeating the menu (one control group, 22 Nov) */}
       {/* stays at the top while the rows scroll; in the menu it also covers the menu scroll's ring room above it, so no row
           shows through there */}
-      <Flow gap={8} sticky ref={headRef} style={inMenu ? { background: 'var(--color-background-surface)', insetBlockStart: 'calc(-1 * (var(--focus-ring-width) + var(--focus-ring-offset)))', paddingBlock: 'calc(var(--focus-ring-width) + var(--focus-ring-offset)) var(--spacing-4)', zIndex: 1 } : { background: 'var(--color-background-default)', paddingBlockEnd: 'var(--spacing-4)' }}>
-        <SearchField label="Find a part" placeholder="Find a part" showShortcut={false} value={query} onChange={setQuery} />
+      {/* in the menu the list is short and scrolls with the menu, so its head does not stick */}
+      <Flow gap={8} sticky={!inMenu} ref={headRef} style={inMenu ? undefined : { background: 'var(--color-background-default)', paddingBlockEnd: 'var(--spacing-4)' }}>
+        {/* in the side menu the menu's own Find is the one search (her pick A, 25 Nov: one menu, one search); the list's
+            drawer below 1024 keeps its own */}
+        {inMenu ? null : <SearchField label="Find a part" placeholder="Find a part" showShortcut={false} value={query} onChange={setQuery} />}
         {onAllFixes && model.parts.some((p) => !p.ready) ? <Button variant="tertiary" size="sm" onClick={onAllFixes}>{`All fixes · ${model.parts.filter((p) => !p.ready).length} parts`}</Button> : null}
         {/* what is on, how many it leaves, a way off (second pass S7) */}
         <ResultsBar
@@ -964,16 +990,22 @@ function PartList({ model, query, setQuery, filter, current, onPick, onFilter, i
       {/* grouped by her task: what needs work first, then the ready ones (second pass M22); both open, so every part is in view
           without a click (23 Nov: "how come i cant see all the components"; the grouping of d0d95e4 closed Ready, 70 parts) */}
       <Flow as="nav" aria-label={`Components, ${shown.length} parts`} gap={4} id="part-list">
-        {filter === 'all' && shown.some((p) => !p.ready) && shown.some((p) => p.ready) ? (
-          [['Needs work', shown.filter((p) => !p.ready)], ['Ready', shown.filter((p) => p.ready)]].map(([name, list]) => (
+        {kept.map(([name, list, rows]) =>
+          !rows.length ? null : name ? (
             <Disclosure key={name} title={name} summary={String(list.length)} defaultOpen>
-              <Flow gap={4}>{list.map(row)}</Flow>
+              <Flow gap={4}>{rows.map(row)}</Flow>
             </Disclosure>
-          ))
-        ) : (
-          shown.map(row)
+          ) : (
+            <Fragment key="all">{rows.map(row)}</Fragment>
+          ),
         )}
       </Flow>
+      {inMenu && (left > 0 || more > 0) ? (
+        <Flow direction="row" gap={8} wrap>
+          {left > 0 ? <Button variant="tertiary" size="sm" onClick={() => setMore((m) => m + 10)}>{`Show ${Math.min(10, left)} more`}</Button> : null}
+          {more > 0 ? <Button variant="tertiary" size="sm" onClick={() => setMore(0)}>Show fewer</Button> : null}
+        </Flow>
+      ) : null}
     </Flow>
   );
 }

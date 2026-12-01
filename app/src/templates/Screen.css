@@ -1,7 +1,7 @@
 /* CHIP / Screen (Figma CHIP Dashboard 601:112027). The frame itself (menu column, top row, tabs, the scrolling
  * content on the 12-column page grid, the step-out below 1024) is BELLA's Screen template (25 Nov: moved into the
- * library so other products can use it). What stays here is CHIP's own: what sits in the menu column (the menu body,
- * the logotype, the rail and its list), Flow, the board, the page grid's span classes, the search results, the boot
+ * library so other products can use it). What stays here is CHIP's own: what sits in the menu column (the menu body
+ * and the logotype), Flow, the board, the page grid's span classes, the search results, the boot
  * screen, toasts and the glide. Token values only; no part is restyled here (scripts/on-system-guard.mjs). */
 
 /* what CHIP puts in the Screen's menu column: the column's whole height (the column keeps the window's height while
@@ -12,29 +12,6 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-block-size: 0;
-}
-/* System › Components (B, 24 Nov): the icon rail, then the parts list in its own column, as wide as the side menu, with
-   the menu's surface and its visible line on the right; the list scrolls on its own */
-.chip-screen__menu--rail { flex-direction: row; }
-/* the logotype at the rail's top: the rail's 72 less 8 a side */
-.chip-screen__rail-logo { inline-size: calc(var(--spacing-48) + var(--spacing-8)); }
-.chip-screen__list {
-  display: flex;
-  flex-direction: column;
-  inline-size: calc(var(--spacing-80) * 3 - var(--spacing-8));
-  box-sizing: border-box;
-  block-size: 100dvh;
-  /* 16 above the list, 12 at the sides as the side menu, less the 8 the scroll keeps for focus rings */
-  padding: var(--spacing-8) var(--spacing-4) 0;
-  background: var(--color-background-surface);
-  box-shadow: inset calc(-1 * var(--border-width-1)) 0 0 var(--color-border-default);
-}
-/* the list's own scroll, with 8 of room for a row's focus ring (as SideMenu's rows) and 24 after the last row */
-.chip-screen__list-body {
-  flex: 1 1 0;
-  min-block-size: 0;
-  overflow-y: auto;
-  padding: var(--spacing-8) var(--spacing-8) var(--spacing-24);
 }
 /* a Menu that opens under its button, over the page, never pushing it down: the client list under the
    side menu's switcher, the branch list under Work's Branch button */
@@ -65,7 +42,8 @@
 }
 /* readable size: 96 wide, 65 tall (the drawn 94 by 64), larger than the 40 tall nav size */
 .chip-screen__logo-mark { inline-size: calc(var(--spacing-80) + var(--spacing-16)); }
-.chip-screen__menu-body { flex: 1 1 0; min-block-size: 0; }
+/* the menu scrolls as one (SideMenu scroll="menu", her pick A, 1 Dec: no small scroll box of its own for System's part list) */
+.chip-screen__menu-body { flex: 1 1 0; min-block-size: 0; overflow-y: auto; }
 .chip-screen__menu > .chip-pop__menu { inset-block-start: var(--h-control); inset-inline-start: var(--spacing-12); }
 
 /* a tab panel inside a page (Components' studio views) keeps the page grid: each block takes the full row */
