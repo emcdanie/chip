@@ -29,13 +29,6 @@ export const A11Y_COPY = {
   motion: { name: 'Reduced motion', what: 'What it does when the person asks for less movement.', why: 'Moving things can make some people ill.', modes: [], below: true },
   busy: { name: 'Busy state', what: 'Whether it can say that it is working.', why: 'After pressing Save, people need to hear that it is working.', modes: ['reader'], below: true },
 };
-export const A11Y_MODES = [
-  { id: 'all', label: 'All' },
-  { id: 'focus', label: 'Focus' },
-  { id: 'contrast', label: 'Contrast' },
-  { id: 'target', label: 'Target' },
-  { id: 'reader', label: 'Reader' },
-];
 
 const NATIVE = /^(a button|button|an? anchor|anchor|a link|link|input|a text field|select|a select)\b|\bbutton\b|\banchor\b|\binput\b/i;
 

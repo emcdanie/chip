@@ -267,6 +267,21 @@
 }
 /* the container's full width, even inside one that centres its child (Stage) */
 .chip-flow--stretch { inline-size: 100%; }
+/* the fixed right panel beside a stage (Components, her yes 26 Nov 2026; mock 2026-11-25-components-right-panel): 300
+   wide (25 twelves; no panel-width token), the surface with a visible line on its start edge, reaching out over the
+   content's own padding to the page's right edge and up to the tabs' line; it ends where the studio ends, so the page
+   keeps its 64 of end room, and it scrolls on its own (a scroll past its end moves the page on, never traps it) */
+.chip-flow--panel {
+  flex: 0 0 calc(var(--spacing-12) * 25);
+  align-self: stretch;
+  min-block-size: 0;
+  overflow-y: auto;
+  margin-block-start: calc(var(--layout-gutter) * -1);
+  margin-inline-end: calc(var(--layout-container-pad) * -1);
+  padding: var(--spacing-16) var(--spacing-12) var(--spacing-64);
+  background: var(--color-background-surface);
+  border-inline-start: var(--border-width-1) solid var(--color-border-strong);
+}
 /* a side column of a set width beside a growing first child (the part card beside the stage) */
 .chip-flow--aside { flex: 0 0 calc(var(--spacing-40) * 6); min-inline-size: 0; }
 /* equal shares a row; a stacked (column) Flow keeps each child its own height, or rows collapse and overlap on a phone */

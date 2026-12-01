@@ -257,6 +257,10 @@ function Activity({ records, total, open, onOpen, fit }) {
 
 /* Files in plain words, one row per thing: a page's two files are one page (they showed twice). */
 // a screenshot only knows its part in lower case ("listrow"): the part's own folder in the same record spells it
+/* A long part name may break where its words meet (AnatomyHighlight → Anatomy-Highlight, a soft hyphen, unread by
+   screen readers), so a phone's narrow row never draws it past its edge (1 Dec: a 177 wide name in a 122 wide row). */
+const breakable = (t) => String(t).replace(/\b([A-Z][a-z]+(?:[A-Z][a-z]+)+)\b/g, (w) => (w.length < 12 ? w : w.replace(/([a-z])(?=[A-Z])/g, '$1\u00AD')));
+
 const touched = (files) => {
   const names = new Map(files.map((f) => String(f).match(/components\/(\w+)\//)?.[1]).filter(Boolean).map((n) => [n.toLowerCase(), n]));
   const words = (f) => fileWords(f).replace(/^(\w+)(?= screenshots$)/, (n) => names.get(n.toLowerCase()) ?? n);
@@ -551,7 +555,7 @@ function Record({ id, fit, landing }) {
                   layout="stacked"
                   divider
                   statusDot={<StatusDot tone={STATUS_TONE[rec.status] ?? 'neutral'} label={String(rec.status)} showLabel={false} />}
-                  title={what}
+                  title={breakable(what)}
                   description={`${n === 1 ? '1 file' : `${n} files`} · ${String(rec.status).toLowerCase()}`}
                   trailing
                   selected={shown === what}

@@ -8,7 +8,8 @@
 //   menus    every menu closes on an outside click and on Esc (23 Nov)
 //   tabs     nothing opens a new tab or a raw file: source (target _blank, window.open) and live links (23 Nov)
 //   branches no branch names, slugs, PR numbers or branch pickers shown to her (23 Nov)
-//   drawers  drawer actions sit in BELLA Drawer's footer only, in one row (23 Nov evening): opens every drawer it can reach
+//   drawers  drawer actions sit in BELLA Drawer's footer only, in one row (23 Nov evening): opens every drawer it can reach;
+//            scrolls each body to its end and fails a header that moved or a header button cut or covered (26 Nov)
 //            without starting anything and FAILS on a primary or secondary Button in a drawer's body, on footer text under
 //            the buttons, on a primary that is not the last button, and at 1440 on a footer helper not on the buttons'
 //            row, on table text cut or touching its neighbour, on a paragraph over 40 words, and on a drawer that
@@ -268,7 +269,10 @@ const DRAWERS = [
   { id: 'audit-all', name: 'Every work order', file: 'pages/AuditReading.jsx', route: '#/health', open: async (p) => { await card(/^BELLA system/)(p); await click('button', /^See all \d+ work orders/)(p); } },
   { id: 'plan', name: 'A plan (Plan the build)', file: 'templates/RunPlan.jsx', route: '#/health', open: async (p) => { await card(/^Gaps/)(p); await click('button', 'Plan the build')(p); await p.waitForTimeout(800); } },
   // the running light opens the Sessions panel; the bell opens only the notifications (23 Nov)
-  { id: 'sessions', name: 'Sessions panel', file: 'templates/WorkDock.jsx', route: '#/work', open: click('button', /^(Nothing running|Running|\d+ (runs )?running|Done|Did not land)/) },
+  { id: 'sessions', name: 'Sessions panel', file: 'templates/WorkDock.jsx', route: '#/work', open: click('button', /^(Nothing running|Running|\d+ (runs |sessions? )?running|Done|Did not land)/) },
+  // one session open in the Sessions panel: Back, a long title on two or three lines, Close; on a phone the bottom sheet
+  // (26 Nov: its Close was cut and the header looked to move once the body scrolled)
+  { id: 'session', name: 'Sessions panel: one session', file: 'templates/WorkDock.jsx', route: '#/work', open: async (p) => { await click('button', /^(Nothing running|Running|\d+ (runs |sessions? )?running|Done|Did not land)/)(p); await p.waitForTimeout(800); const r = p.locator('dialog[open] [role="region"] [data-bella-component="list-row"] button').first(); await r.waitFor({ timeout: 20000 }); await r.click(); await p.waitForTimeout(800); } },
   { id: 'notifications', name: 'Notifications', file: 'templates/WorkDock.jsx', route: '#/work', open: click('button', /^Notifications/) },
   { id: 'new', name: 'New', file: 'templates/NewStart.jsx', route: '#/work', open: click('button', /^\+?\s*New$/) },
   { id: 'new-task', name: 'New task', file: 'templates/NewStart.jsx', route: '#/work', open: async (p) => { await click('button', /^\+?\s*New$/)(p); await p.waitForTimeout(500); await p.locator('dialog[open] button', { hasText: /^Task/ }).first().click(); } },
@@ -341,6 +345,28 @@ const drawerJs = () => {
   out.twoLine = rows.filter((r) => r.getBoundingClientRect().height > 72).length;
   return out;
 };
+// the drawer's header and its buttons, read before and after its body is scrolled to the end (26 Nov, her bottom sheet:
+// "when I scroll the header is scrolling and it shouldn't, see the cut-off button"; the 23 Nov rule: a drawer's header
+// and footer stay put and only its body scrolls). A head button is whole when a hit test just inside each of its four
+// edges lands on it (a clip or a cover fails it) and it sits inside the window.
+const headJs = (scroll) => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const dlg = [...document.querySelectorAll('dialog[open][data-bella-component="drawer"]')].filter(vis).at(-1);
+  if (!dlg) return null;
+  const body = dlg.querySelector(':scope > [role="region"]');
+  const foot = body?.nextElementSibling ?? null;
+  if (scroll && body) body.scrollTop = body.scrollHeight;
+  const title = dlg.querySelector('h2')?.getBoundingClientRect();
+  const btns = [...dlg.querySelectorAll('[data-bella-component="button"]')].filter((b) => vis(b) && !body?.contains(b) && !foot?.contains(b));
+  const name = (b) => (b.getAttribute('aria-label') || b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  const cut = btns.filter((b) => {
+    const r = b.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) return true;
+    const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    return [[cx, r.top + 2], [cx, r.bottom - 2], [r.left + 2, cy], [r.right - 2, cy]].some(([x, y]) => { const e = document.elementFromPoint(x, y); return !e || !b.contains(e); });
+  }).map(name);
+  return { titleTop: title ? Math.round(title.top) : null, scrolled: Boolean(body && body.scrollTop > 0), cut };
+};
 const guard = createGuard({ chromium, name: 'rules-check', pageBudgetMs: 90000, runBudgetMs: 40 * 60000 });
 const drawerReport = [];
 if (RULES.includes('drawers')) {
@@ -370,6 +396,12 @@ if (RULES.includes('drawers')) {
               m.marks.push(...judgeMarks(await page.evaluate(collectMarks)));
             }
             m.marks = [...new Set(m.marks)];
+            // the header stays put and whole while the body scrolls under it
+            const before = await page.evaluate(headJs, false);
+            await page.evaluate(headJs, true);
+            await page.waitForTimeout(400);
+            const after = await page.evaluate(headJs, false);
+            m.head = { scrolled: after?.scrolled, moved: before?.titleTop != null && after?.titleTop != null && Math.abs(after.titleTop - before.titleTop) > 1, cut: after?.cut ?? [] };
           }
         } catch (e) {
           if (/crashed|Target closed|has been closed/i.test(String(e))) throw e;
@@ -399,6 +431,8 @@ if (RULES.includes('drawers')) {
       if (!m.primaryLast) add('drawers', d.route, width, where, 'the primary is not the last button in the footer');
       for (const x of m.marks ?? []) add('drawers', d.route, width, where, `${x} (one status mark: BELLA StatusDot and its word)`);
       if (width >= 1440 && m.row === false) add('drawers', d.route, width, where, `footer helper "${m.note}" is not on the buttons' row`);
+      if (m.head?.moved) add('drawers', d.route, width, where, 'the header moved when the body scrolled; only the body scrolls');
+      for (const x of m.head?.cut ?? []) add('drawers', d.route, width, where, `header button "${x}" is cut or covered once the body scrolls`);
     }
   }
   if (shots) writeFileSync(join(shots, `drawers-${tag}-${WIDTHS.join('-')}${only ? `-${only}` : ''}.json`), JSON.stringify(drawerReport, null, 1));

@@ -150,6 +150,15 @@ export default function MarkUp({ markup }) {
   useEffect(() => {
     if (!on) setOpen(null);
   }, [on]);
+  // a page's own Mark up tool (Components' tool column, 1 Dec) opens or closes this one toolbar, and hears whether it is open
+  useEffect(() => {
+    const ask = (e) => (e.detail?.open ? (setBarOpen(true), setTool(true)) : setBarOpen(false));
+    window.addEventListener('chip:markup', ask);
+    return () => window.removeEventListener('chip:markup', ask);
+  });
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('chip:markup-state', { detail: { open: barOpen } }));
+  }, [barOpen]);
 
   // the open comment, read by the page-wide click listener without re-binding it on every keystroke
   const openRef = useRef(open);

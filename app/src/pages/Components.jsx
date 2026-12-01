@@ -1,5 +1,5 @@
 // Components: the CHIP / Screen template plus Components · content (her design,
-// CHIP · Dashboard 690:492657), on CHIP's own data. #/system/components/<id>/<tab> opens one part on one tab (Inspect when none). The old
+// CHIP · Dashboard 690:492657), on CHIP's own data. #/system/components/<id>/<section> opens one part with that section open in its right panel (Accessibility when none). The old
 // Atlas stays at #/atlas until Elleta has seen what it has that Figma
 // doesn't ("Nothing made is lost").
 import { useEffect, useState } from 'react';
@@ -36,10 +36,10 @@ export default function Components({ model: given, filter: startFilter = 'all', 
       window.removeEventListener('popstate', on);
     };
   }, [given]);
-  // picking a part is a step Back undoes, and it always opens on Inspect (25 Nov)
+  // picking a part is a step Back undoes, and it opens with the panel's first section, Accessibility (26 Nov)
   const pick = (id) => {
     setPartId(id);
-    if (!given && window.location.hash.split('?')[0] !== partHash(id, 'inspect')) window.history.pushState(null, '', partHash(id, 'inspect'));
+    if (!given && window.location.hash.split('?')[0] !== partHash(id)) window.history.pushState(null, '', partHash(id));
   };
   return (
     <Screen place="projects" header={{ title: 'System' }} tabs={projectTabs('components')}>

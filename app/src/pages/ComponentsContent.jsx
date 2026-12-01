@@ -1,13 +1,15 @@
-// Components · the studio (layout B, picked 22 Nov 2026; mock 2026-11-22-components-workbench,
-// "studio rebuilt from list rows" and the MediSync-style strip). The component sits big in the middle,
-// the list on the left, its details on the right in Figma Dev Mode's order (is it ready, the knobs,
-// tokens, code), and its states run in a strip below. Every row is a BELLA ListRow that opens what it
+// Components · the studio (layout B, picked 22 Nov 2026; the right panel, her yes 26 Nov, mock
+// 2026-11-25-components-right-panel). The component sits big in the middle with the zoom tools beside it, the list in
+// the side menu, and its facts in a fixed right panel like Figma's: one outlined line per section (Properties,
+// Accessibility, Anatomy and tokens, Quality, Checks, Use it for, Do and don't, Hand off, Contract, Changes, Decisions),
+// several open at once; picking a row shows that piece on the part, and Pop out opens the section over the stage in the
+// drawer template. On a phone the panel is a half-height bottom sheet over the stage. Its states run in a strip below. Every row is a BELLA ListRow that opens what it
 // names; every number is read from CHIP's data (/data/bella.json, /gaps, /drift, /checks, /figma-lint,
 // /bella-spec, /bella-history, /contrast-pairs, /stories), and what nothing measures says so.
 //
 // Holes, left on purpose until BELLA has the part (never drawn here):
-// - the stage's tool column (zoom in, fit, zoom out, light/dark, mark up): BELLA has no tool column;
-//   the Stage's own Fit and 100% stand in.
+// - the outline round a picked piece (the mock's blue box): the Stage has no selection outline, and AnatomyHighlight can
+//   only be placed with a style the guard forbids, so the picked piece is the selected marker, its chip with the value.
 // - the progress rings on the Checks tab and on Sending: BELLA has no circle loader / progress ring.
 // - the floating Terminal window: BELLA has no floating window (shell work, not this page).
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -17,12 +19,10 @@ import SectionHead from '@bella/components/SectionHead/SectionHead';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import TextStack from '@bella/components/TextStack/TextStack';
 import Pin from '@bella/components/Pin/Pin';
+import PinLabel from '@bella/components/PinLabel/PinLabel';
 import Select from '@bella/components/Select/Select';
 import SegmentedControl from '@bella/components/SegmentedControl/SegmentedControl';
 import Heading from '@bella/components/Heading/Heading';
-import Tabs from '@bella/components/Tabs/Tabs';
-import Tag from '@bella/components/Tag/Tag';
-import Notification from '@bella/components/Notification/Notification';
 import Button from '@bella/components/Button/Button';
 import Input from '@bella/components/Input/Input';
 import Stage from '@bella/components/Stage/Stage';
@@ -37,6 +37,7 @@ import SearchField from '@bella/components/SearchField/SearchField';
 import NoResults from '../templates/NoResults.jsx';
 import ResultsBar from '../templates/ResultsBar.jsx';
 import Disclosure from '@bella/components/Disclosure/Disclosure';
+import ToolColumn from '@bella/components/ToolColumn/ToolColumn';
 import CodeBlock from '@bella/components/CodeBlock/CodeBlock';
 import Drawer from '@bella/components/Drawer/Drawer';
 import TreeItem from '@bella/components/TreeItem/TreeItem';
@@ -44,7 +45,6 @@ import Marker from '@bella/components/Marker/Marker';
 import EmptyState from '@bella/components/EmptyState/EmptyState';
 import Toast from '@bella/components/Toast/Toast';
 import Flow from '../templates/Flow.jsx';
-import { TabPanels } from '../templates/Screen.jsx';
 import useNarrow from '../templates/useNarrow.js';
 import Toasts from '../templates/Toasts.jsx';
 import useAsk, { AskAnswer } from '../templates/useAsk.jsx';
@@ -56,13 +56,13 @@ import { forceAttr, installForcedStates } from '../forcedStates.js';
 import { ContractCard, StoryDrawer, StorySample } from './DocReader.jsx';
 import AllFixes from './AllFixes.jsx';
 import A11yStage, { controlOf, onStoryDrawn, storyPart, touchOf } from './A11yViews.jsx';
-import QualityPanel, { accessCount, accessShort, soft, AccessMini, QualityCentre, useQuality, visiblePins } from './QualityPanel.jsx';
+import QualityPanel, { soft, useQuality } from './QualityPanel.jsx';
 import FigmaSetup, { useFigma } from '../templates/FigmaSetup.jsx';
 import { day, usePartDetail, useStudio, studioChecks, studioFixes, studioDocs, studioProps } from './componentsModel.js';
 import { defaultTarget, FIGMA_RULES } from './driftPlan.js';
 import { markOf } from '../templates/marks.js';
 import Loading from '../templates/Loading.jsx';
-import { partHash, tabFromHash } from '../templates/routes.js';
+import { DEFAULT_SECTION, fixFromHash, partHash, sectionFromHash } from '../templates/routes.js';
 
 // the word each state tone carries (her review, 24 Nov: one status mark, the dot and its word)
 const STATE_WORD = { success: 'Healthy', attention: 'Needs work', danger: 'Failing', info: 'Note', neutral: 'Not measured' };
@@ -71,17 +71,25 @@ const noop = () => {};
 // the page is on System > Components (or an old Components address on its way there), so the tab lives in the address
 const onComponents = () => /^#\/?(system\/)?components\b/.test(window.location.hash);
 export const FILTERS = ['all', 'needs', 'ready'];
-// Inspect first, then Accessibility, then Quality (25 Nov, her ask; replaces Accessibility first of 23 Nov): the order she
-// works, look at the part, check it can be used, check it is right, then fix it and look back at what changed. Every part
-// opens on Inspect. The ids are the address's words (#/system/components/Button/quality, routes.js PART_TABS).
-const TABS = [
-  { id: 'inspect', label: 'Inspect' },
-  { id: 'accessibility', label: 'Accessibility' },
-  { id: 'quality', label: 'Quality' },
-  { id: 'checks', label: 'Checks' },
-  { id: 'fix', label: 'Fix' },
-  { id: 'changes', label: 'Changes' },
+// The right panel's sections, in the approved mock's order (26 Nov, her yes): what it is set to, can it be used, its
+// pieces, is it right, the checks, how to use it, how to hand it off, then what changed and why. The ids are the address's
+// words (#/system/components/Button/quality, routes.js PART_SECTIONS); the six old tabs open the section that holds them.
+const SECTIONS = [
+  { id: 'properties', title: 'Properties' },
+  { id: 'accessibility', title: 'Accessibility' },
+  { id: 'anatomy', title: 'Anatomy and tokens' },
+  { id: 'quality', title: 'Quality' },
+  { id: 'checks', title: 'Checks' },
+  { id: 'use-it-for', title: 'Use it for' },
+  { id: 'do-and-dont', title: "Do and don't" },
+  { id: 'hand-off', title: 'Hand off' },
+  { id: 'contract', title: 'Contract' },
+  { id: 'changes', title: 'Changes' },
+  { id: 'decisions', title: 'Decisions' },
 ];
+const POPS = new Set(['properties', 'accessibility', 'anatomy', 'quality', 'checks', 'do-and-dont', 'hand-off', 'contract', 'changes']);
+const FACT_WORD = { ok: 'Passes', gap: 'Needs you', fail: 'Fails', none: 'Not measured' };
+const FACT_TONE = { ok: 'success', gap: 'attention', fail: 'danger', none: 'neutral' };
 /* The stage's sample label: Figma 690:492657's own ("Send"). */
 const SAMPLE_LABEL = { Button: 'Send' };
 /* The sample's own props, as the approved mock draws it: Button with its send icon, leading (Button icon + leadingIcon). */
@@ -265,7 +273,8 @@ const PERMS = [0, 1, 2, 3, 4].map((n) => (n ? perms(n) : [[]]));
 // do two axis-aligned boxes (or a segment, as a thin box) touch, with a little air
 const touch = (a, b, air = 2) => a.x0 - air < b.x1 && b.x0 - air < a.x1 && a.y0 - air < b.y1 && b.y0 - air < a.y1;
 // topKeys: the pins that sit above the part; missing = by what each is, kept within two of even and four a side
-function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces) {
+// avoid: a box no label may cover (the picked piece's outline tag, Stage outline)
+function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces, avoid = null) {
   const top = [];
   const bottom = [];
   anatomy.forEach((x, i) => ((topKeys ? topKeys.has(x.key) && movable({ x }) : !BELOW.has(x.kind)) ? top : bottom).push({ x, i }));
@@ -282,6 +291,8 @@ function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces) {
     }
     const dir = zone === 'top' ? -1 : 1;
     const edge = zone === 'top' ? box.cy - box.h / 2 : box.cy + box.h / 2;
+    // with a tag on the picked piece's top edge, the labels above start one row higher, leaving its row to the tag
+    const lift = avoid && zone === 'top' ? 1 : 0;
     const wOf = (pin) => widths[pin.x.key] ?? 150;
     const spreads = [Math.max(0.5 * box.w, Math.min(0.8 * box.w, 60)), 0.8 * box.w];
     const orders = [pins, [...pins].sort((p, q) => wOf(p) - wOf(q)), [...pins].sort((p, q) => wOf(q) - wOf(p))];
@@ -298,14 +309,14 @@ function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces) {
           const chipsX = order.map((pin, j) => (mask >> j) & 1 ? [px[j] - g - wOf(pin), px[j] - g] : [px[j] + g, px[j] + g + wOf(pin)]);
           const cut = chipsX.reduce((t, [x0, x1]) => t + Math.max(0, -half - x0) + Math.max(0, x1 - half), 0);
           for (const lv of PERMS[m]) {
-            const y = lv.map((k) => edge + dir * (28 + LEVEL * k));
+            const y = lv.map((k) => edge + dir * (28 + LEVEL * (k + lift)));
             const rects = chipsX.map(([x0, x1], j) => ({ x0, x1, y0: y[j] - LABEL_H / 2, y1: y[j] + LABEL_H / 2 }));
             // each leader: level run from its label to the pin's column, then straight to the pin
             const lines = order.map((_, j) => {
               const edgeX = (mask >> j) & 1 ? chipsX[j][1] : chipsX[j][0];
               return [{ x0: Math.min(edgeX, px[j]), x1: Math.max(edgeX, px[j]), y0: y[j], y1: y[j] }, { x0: px[j], x1: px[j], y0: Math.min(y[j], py[j]), y1: Math.max(y[j], py[j]) }];
             });
-            let bad = 0;
+            let bad = avoid ? rects.filter((r) => touch(r, avoid)).length : 0;
             for (let i = 0; i < m && bad < 3; i += 1)
               for (let j = 0; j < m; j += 1) {
                 if (i === j) continue;
@@ -323,7 +334,7 @@ function anatomyMarkers(anatomy, box, scale, picked, widths, topKeys, pieces) {
     over += best.score[0];
     best.order.forEach(({ x, i }, j) => {
       const left = (best.mask >> j) & 1;
-      out.push({ id: x.key, x: Math.round(best.px[j] / scale), y: Math.round(best.py[j] / scale), label: x.n ?? i + 1, part: x.title, chipX: left ? best.px[j] - best.g : best.px[j] + best.g, chipY: Math.round(edge + dir * (28 + LEVEL * best.lv[j])), selected: x.key === picked });
+      out.push({ id: x.key, x: Math.round(best.px[j] / scale), y: Math.round(best.py[j] / scale), label: x.n ?? i + 1, part: x.title, chipX: left ? best.px[j] - best.g : best.px[j] + best.g, chipY: Math.round(edge + dir * (28 + LEVEL * (best.lv[j] + lift))), selected: x.key === picked });
     });
   }
   return { markers: out.sort((p, q) => p.label - q.label), over };
@@ -344,6 +355,30 @@ function useWidth(id) {
 
 /* The live part's box against the stage's centre, measured after layout and
    again when the stage resizes. */
+/* The picked piece's outline on the stage, in the part's own pixels from the centre (Stage outline), with its tag on the
+   edge no label chip stands on: the top unless a chip sits where the tag would (about 10 a character, 32 tall). */
+function outlineBox(piece, tag, pad, label, markers, widths, scale) {
+  const o = { x: piece.cx / tag, y: piece.cy / tag, width: piece.w / tag + pad * 2, height: piece.h / tag + pad * 2, label };
+  const left = (o.x - o.width / 2) * scale;
+  const span = [left, left + String(label).length * 10 + 24];
+  const hits = (top, bottom) =>
+    markers.some((m) => {
+      if (m.chipX == null || m.chipY == null) return false;
+      const w = widths[m.id] ?? 120;
+      const x = m.chipX < m.x * scale ? [m.chipX - w, m.chipX] : [m.chipX, m.chipX + w];
+      return x[0] < span[1] && x[1] > span[0] && m.chipY - 22 < bottom && m.chipY + 22 > top;
+    });
+  const top = (o.y - o.height / 2) * scale;
+  const bottom = (o.y + o.height / 2) * scale;
+  return { ...o, tag: hits(top - 34, top) && !hits(bottom, bottom + 34) ? 'bottom' : 'top' };
+}
+
+/* How far the focus ring reaches out of its part: BELLA's ring width plus its offset, in the part's own pixels. */
+function ringReach() {
+  const cs = getComputedStyle(document.documentElement);
+  return (parseFloat(cs.getPropertyValue('--focus-ring-width')) || 0) + (parseFloat(cs.getPropertyValue('--focus-ring-offset')) || 0);
+}
+
 function useBox(stageWrapId, partId, deps, tag, anatomy = [], shownId = null) {
   const [box, setBox] = useState(null);
   useLayoutEffect(() => {
@@ -546,7 +581,7 @@ function checksWithTouch(part, touch) {
 /* The stage: the live part, big, with its numbered pins and name chips (the approved Anatomy look). It
    measures each anatomy part on the live part in the theme on show and hands the values up, so the
    Tokens rows and the pins say the same thing and follow the variant. */
-function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMeasured, onTouch }) {
+function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMeasured, onTouch, zoom = null, onScale = noop, outline = null, caption, compact = false }) {
   const [lit, setLit] = useState(null);
   const stageId = useId();
   const liveId = useId();
@@ -578,8 +613,13 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
     lastPicked.current = picked;
   }, [picked]);
   const legendChanges = useRef(0);
-  const [legend, setLegend] = useState(false); // numbered pins and a legend, when no arrangement of labels fits uncut
-  const box = useBox(stageId, liveId, [part.id, variant, label, scale, anatomy.length, a?.key], scale, anatomy, shownId);
+  // numbered pins and a legend, when no arrangement of labels fits uncut, and always on a phone (compact: her pick A, 25
+  // Nov, the phone mock: the part with numbered pins, the names in a row of chips under the stage)
+  const [legend, setLegend] = useState(compact);
+  // the tool column's zoom: a step she picks holds the part at that size; Fit (null) hands the size back to the labels
+  const drawn = zoom != null ? zoom / 100 : scale;
+  useEffect(() => onScale(drawn), [drawn, onScale]);
+  const box = useBox(stageId, liveId, [part.id, variant, label, drawn, anatomy.length, a?.key], drawn, anatomy, shownId);
   // the best arrangement at one size: the usual split of pins above and below, then other splits only if it does not fit
   const named = anatomy;
   const solveAt = (s, b) => {
@@ -587,7 +627,11 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
     const scaled = { cx: b.cx * k, cy: b.cy * k, w: b.w * k, h: b.h * k, sw: b.sw };
     const pieces = scalePieces(b.pieces, k);
     const keys = anatomy.map((x) => x.key);
-    let best = anatomyMarkers(named, scaled, s, a?.key, widths, undefined, pieces);
+    // the picked piece's tag on its outline's top edge: no label goes over it
+    const op = outline ? pieces?.[outline.key] : null;
+    const pad = outline?.ring ? ringReach() * s : 0;
+    const avoid = op ? { x0: op.cx - op.w / 2 - pad, x1: op.cx - op.w / 2 - pad + String(outline.label).length * 10 + 24, y0: op.cy - op.h / 2 - pad - 34, y1: op.cy - op.h / 2 - pad } : null;
+    let best = anatomyMarkers(named, scaled, s, a?.key, widths, undefined, pieces, avoid);
     if (!best.over) return best;
     // a pin whose piece is drawn below the part (shadow, ring) stays below, so it counts on the bottom whatever the set says
     const fixed = new Set(anatomy.filter((x) => !movable({ x })).map((x) => x.key));
@@ -598,7 +642,7 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
     for (let m = 0; m < 1 << keys.length; m += 1) {
       const set = new Set(keys.filter((_, i) => (m >> i) & 1));
       if (!sized(set)) continue;
-      const r = anatomyMarkers(named, scaled, s, a?.key, widths, set, pieces);
+      const r = anatomyMarkers(named, scaled, s, a?.key, widths, set, pieces, avoid);
       if (r.over < best.over) best = r;
       if (!best.over) break;
     }
@@ -613,7 +657,7 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
       if (!r.over) return best;
     }
     return best;
-  }, [box, anatomy, a?.key, widths]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [box, anatomy, a?.key, widths, outline?.key, outline?.label]); // eslint-disable-line react-hooks/exhaustive-deps
   // a part that does not scale evenly (CodeBlock fills the stage) could swing between two sizes: after a few
   // changes the size stays where it is
   const changes = useRef(0);
@@ -622,9 +666,9 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
     changes.current = 0;
     legendChanges.current = 0;
     seen.current = new Map();
-    setLegend(false);
+    setLegend(compact);
     setScale(SCALES[0]);
-  }, [part.id, box?.sw]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [part.id, box?.sw, compact]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (legend || !layout || box?.tag !== scale) return; // in legend mode the pins choose the size
     seen.current.set(scale, solveAt(scale, box).over);
@@ -732,7 +776,8 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
   const pinsAt = useMemo(() => {
     if (!legend || !box?.tag) return null;
     let pick = null;
-    for (const s of SCALES) {
+    // on a phone the part stays at 1.5 at most, so the stage, its legend and the sheet's first rows share the screen
+    for (const s of compact ? [1.5, ...SCALES.filter((x) => x < 1.5)] : SCALES) {
       const k = s / box.tag;
       const r = pinsOnly(anatomy, { cx: box.cx * k, cy: box.cy * k, w: box.w * k, h: box.h * k }, s, a?.key, scalePieces(box.pieces, k));
       if (box.w * k <= box.sw - 48 && r.tight >= 36 && box.h * k >= LABEL_H && r.clear >= PIN) {
@@ -749,28 +794,46 @@ function StudioStage({ part, detail, variant, label, shown, picked, onPick, onMe
     }
   }, [pinsAt, scale, box]);
   const markers = useMemo(() => {
+    if (zoom != null) return box?.tag ? solveAt(drawn, box).markers : [];
     if (legend) return pinsAt && pinsAt.s === scale ? pinsAt.markers : box?.tag ? pinsOnly(anatomy, box, scale, a?.key, box.pieces).markers : [];
     if (!layout) return [];
     if (layout.s === scale || !box?.tag) return layout.markers;
     return solveAt(scale, box).markers; // the size could not move to the layout's: label the part as drawn
-  }, [legend, pinsAt, layout, scale, box, anatomy, a?.key, widths]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zoom, drawn, legend, pinsAt, layout, scale, box, anatomy, a?.key, widths, outline?.key, outline?.label]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Dev Mode's selection (her yes, 26 Nov; the mock's blue box): the piece picked in the panel is the selected marker (its
+     2px edge and leader) and the Stage outlines it in the selection blue with a tag giving its name, value and token. Its
+     box is the piece as measured on the part (useBox), in the part's own pixels; the focus ring's box reaches out by the
+     ring's width and offset, so the outline goes round the real ring. */
+  const shownMarkers = outline ? markers.map((m) => (m.id === outline.key ? { ...m, selected: true } : m)) : markers;
+  const piece = outline && box?.tag ? box.pieces?.[outline.key] : null;
+  const ringPad = outline?.ring ? ringReach() : 0;
+  const stageOutline = piece ? outlineBox(piece, box.tag, ringPad, outline.label, shownMarkers, widths, drawn) : null;
   return (
     <Flow gap={8} id={stageId} grow="first">
-      {/* HOLE (BELLA gap): the tool column beside the stage (zoom in, fit, zoom out, light/dark, mark up)
-          waits on a BELLA tool-column part; Stage's own Fit and 100% stand in until then. */}
       {/* the stage is the picture: the part itself (its own buttons) and its numbered labels sit on the leader drawing by
           design, so the screen-size check's "covers a picture" rule (e) leaves them be (25 Nov); layout unchanged */}
-      <div data-on-picture style={{ display: 'contents' }}>
-      <Stage label={`${part.name} on the stage`} leaderVariant="red" leaderDraw={pickedByYou ? 'pick' : 'map'} markers={markers} scale={scale} onSelect={onPick} activeId={lit} onActiveChange={setLit}>
+      <Flow fill data-on-picture>
+      <Stage label={`${part.name} on the stage`} caption={caption} outline={stageOutline} readout={`${Math.round(drawn * 100)}%`} leaderVariant="red" leaderDraw={pickedByYou ? 'pick' : 'map'} markers={shownMarkers} scale={drawn} onSelect={onPick} activeId={lit} onActiveChange={setLit}>
         <Flow id={liveId} align="center" data-stage-part="">
           <Flow id={shownId} align="center">
             <LivePart part={part} variant={variant} label={label} state={shown} />
           </Flow>
         </Flow>
       </Stage>
-      </div>
+      </Flow>
       {/* the legend: one row a part, the same number and name as the pin, a click picks it */}
-      {legend ? (
+      {legend && compact ? (
+        // a phone: the names as a row of chips under the stage, the same number and name as the pin, a click picks it
+        <Flow as="ul" direction="row" gap={8} wrap aria-label={`${part.name}'s parts on the stage`} data-stage-legend="">
+          {anatomy.map((x, i) => (
+            <li key={x.key}>
+              <PinLabel tone="red" number={String(x.n ?? i + 1)} selected={x.key === a?.key} onClick={() => onPick(x.key)}>
+                {x.title}
+              </PinLabel>
+            </li>
+          ))}
+        </Flow>
+      ) : legend ? (
         <ListRowGroup ariaLabel={`${part.name}'s parts on the stage`} data-stage-legend="">
           {anatomy.map((x, i) => (
             <ListRow key={x.key} layout="inline" pin={<Pin number={String(x.n ?? i + 1)} tone="red" variant="solid" />} title={x.title} selected={x.key === a?.key} onClick={() => onPick(x.key)} showDivider={i < anatomy.length - 1} />
@@ -932,16 +995,15 @@ const splitHead = (t) => {
   return m ? { area: m[1].trim(), rest: cap(m[2].trim()) } : { area: null, rest: String(t ?? '') };
 };
 
-/* Inspect, as the approved studio (22 Nov): "Use it for" (each job and the part for it) and "Hand off"
-   (Properties, Tokens, Code, Motion, each opening its detail), then the part's own documentation as rows. */
-function InspectPanel({ part, detail, docs, props, measured, picked, onPick, variant, label, touch, open, setOpen, onFix, onPart, model, q, onQuality }) {
+/* Hand off, popped out over the stage (the approved studio, 22 Nov; the right panel, 26 Nov): Properties, Tokens, Code
+   and Motion, each opening its detail with Back. */
+function HandOff({ part, detail, docs, props, measured, picked, onPick, variant, label, open, setOpen }) {
   const anatomy = detail?.anatomy ?? [];
-  const a = anatomy.find((x) => x.key === picked);
   // on the smallest phones, and for a long value (Motion's "150 · 250 · 900 ms"), a row's value goes under its words, so the
   // row and its arrow keep inside its card (25 Nov: the arrow stood past the card's edge at 1024)
   const tiny = useNarrow(420);
   const valued = (v) => (tiny || String(v).length > 12 ? { layout: 'stacked', description: v } : { layout: 'inline', ...val(v) });
-  const back = <Back label="Inspect" onBack={() => setOpen(null)} />;
+  const back = <Back label="Hand off" onBack={() => setOpen(null)} />;
   const knobs = props.filter((p) => /\|/.test(p.values) || p.name === 'label');
   const code = `import ${part.name} from '@bella/components/${part.name}/${part.name}';${PLAY[part.name] ? `\n\n<${part.name}${variant ? ` variant="${variant}"` : ''}${Object.entries(SAMPLE_PROPS[part.name] ?? {}).map(([k, v]) => (v === true ? ` ${k}` : ` ${k}="${v}"`)).join('')}>${label || PLAY[part.name].children}</${part.name}>` : ''}`;
   if (open === 'props')
@@ -1012,97 +1074,53 @@ function InspectPanel({ part, detail, docs, props, measured, picked, onPick, var
         </Flow>
       </Card>
     );
-  // a don't line that names another part says what to use instead (FilterChip for filters)
+  return (
+    <Flow as="ul" gap={0} aria-label="Hand off">
+      <ListRow title="Properties" {...valued(props.length || 'Not measured', !props.length)} {...(props.length ? { trailing: 'NavArrowRight', onClick: () => setOpen('props') } : {})} divider />
+      <ListRow title="Tokens" {...valued(part.doc.tokens.length)} trailing="NavArrowRight" onClick={() => setOpen('tokens')} divider />
+      <ListRow title="Code" {...valued('import', true)} trailing="NavArrowRight" onClick={() => setOpen('code')} divider />
+      <ListRow title="Motion" {...valued(docs.motion.length ? `${docs.motion.join(' · ')} ms` : 'none')} {...(docs.motion.length ? { trailing: 'NavArrowRight', onClick: () => setOpen('motion') } : {})} divider />
+    </Flow>
+  );
+}
+
+/* Use it for: each job and the part for it; a don't line that names another part says what to use instead (FilterChip
+   for filters). */
+function UseItFor({ part, docs, model, onPart }) {
   const others = model.parts.filter((p) => p.name !== part.name);
   const instead = docs.dont
     .map((d) => ({ ...d, other: others.find((p) => new RegExp(`\\b${p.name}\\b`).test(`${d.title} ${d.value ?? ''}`)) }))
     .filter((d) => d.other && /^use\b/i.test(d.title));
   const forJob = (t) => cap(String(t).replace(/^(use (it )?)?for\s+/i, '').replace(/^use\s+/i, ''));
-  const notes = docs.a11y;
+  if (!docs.use.length && !instead.length) return <TextStack body="Not written in its contract yet." />;
   return (
-    <>
-      {a?.status === 'finding' ? <PartCard a={{ ...a, detail: measured[a.key]?.text ?? a.token }} touch={touch} value={null} onFix={onFix} /> : null}
-      {/* one card, its sections as accordions (her review, 24 Nov: "one card with accordions instead of many cards; a
-          consistent hierarchy"): each section a Disclosure with its count, the first open */}
-      <Card>
-        <Flow gap={0}>
-          {q ? (
-            <Disclosure title="Accessibility" summary={accessShort(q.facts)} defaultOpen>
-              <Flow gap={8}>
-                <AccessMini q={q} onOpen={onQuality} bare />
-                <Flow direction="row" justify="end">
-                  <Button variant="tertiary" size="sm" onClick={onQuality}>See all</Button>
-                </Flow>
-              </Flow>
-            </Disclosure>
-          ) : null}
-          <Disclosure title="Use it for" summary={String(docs.use.length + instead.length)}>
-            {docs.use.length || instead.length ? (
-              <Flow as="ul" gap={0} aria-label="Use it for">
-                {docs.use.map((u) => (
-                  <ListRow key={u} title={u} {...(u.length > 32 ? { layout: tiny ? 'stacked' : 'inline' } : valued(part.name, true))} />
-                ))}
-                {instead.map((d) => (
-                  <ListRow key={d.title} title={forJob(d.title)} {...valued(d.other.name, true)} trailing="NavArrowRight" onClick={() => onPart(d.other.id)} />
-                ))}
-              </Flow>
-            ) : (
-              <TextStack body="Not written in its contract yet." />
-            )}
-          </Disclosure>
-          <Disclosure title="Do and don't" summary={String(docs.dont.length)}>
-            <DoDont part={part} dont={docs.dont} variant={variant} label={label} />
-          </Disclosure>
-          <Disclosure title="Hand off" summary="4">
-            <Flow as="ul" gap={0} aria-label="Hand off">
-              <ListRow title="Properties" {...valued(props.length || 'Not measured', !props.length)} {...(props.length ? { trailing: 'NavArrowRight', onClick: () => setOpen('props') } : {})} />
-              <ListRow title="Tokens" {...valued(part.doc.tokens.length)} trailing="NavArrowRight" onClick={() => setOpen('tokens')} />
-              <ListRow title="Code" {...valued('import', true)} trailing="NavArrowRight" onClick={() => setOpen('code')} />
-              <ListRow title="Motion" {...valued(docs.motion.length ? `${docs.motion.join(' · ')} ms` : 'none')} {...(docs.motion.length ? { trailing: 'NavArrowRight', onClick: () => setOpen('motion') } : {})} />
-            </Flow>
-          </Disclosure>
-          <Disclosure title="Contract" summary="read from BELLA now">
-            <ContractCard key={part.name} name={part.name} bare />
-          </Disclosure>
-          <Disclosure title="Accessibility notes" summary={String(notes.length)}>
-            <Flow gap={8}>
-              <Flow as="ul" gap={0} aria-label="Accessibility, measured">
-                {touch ? <ListRow layout="inline" title="Touch target" description={`${touch.w} × ${touch.h} px`} valueLabel={<StatusDot tone={touch.w >= 44 && touch.h >= 44 ? 'success' : 'danger'} label={touch.w >= 44 && touch.h >= 44 ? 'Clears 44' : 'Under 44'} />} /> : isSampled(part.name) ? <ListRow layout="inline" title="Touch target" value="Not measurable for story samples" /> : null}
-                {part.states.length ? <ListRow layout="stacked" title="States" description={part.states.map((s) => s.label).join(' · ')} /> : null}
-              </Flow>
-              {notes.length ? (
-                <Flow as="ul" gap={8} bullets aria-label="Accessibility notes">
-                  {notes.map((x) => (
-                    <li key={x.title}>
-                      <TextStack body={x.value ? `${x.title}: ${x.value}` : x.title} />
-                    </li>
-                  ))}
-                </Flow>
-              ) : (
-                <TextStack body="No accessibility notes in its contract." />
-              )}
-            </Flow>
-          </Disclosure>
-          <Disclosure title="Decisions" summary={String(docs.decisions.length)}>
-            {docs.decisions.length ? (
-              <Flow gap={0} as="ol" aria-label={`${part.name}'s decisions, newest first`}>
-                {docs.decisions.map((r) => {
-                  const { area, rest } = splitHead(r.title);
-                  return (
-                    <Fragment key={r.id}>
-                      <StepDay>{day(r.date)}</StepDay>
-                      <Step title={area ?? 'Decision'} detail={rest} kind="decision" state="done" />
-                    </Fragment>
-                  );
-                })}
-              </Flow>
-            ) : (
-              <TextStack body={`No commit in BELLA's history records a decision about ${part.name}.`} />
-            )}
-          </Disclosure>
-        </Flow>
-      </Card>
-    </>
+    <Flow as="ul" gap={0} aria-label="Use it for">
+      {docs.use.map((u) => (
+        <ListRow key={u} layout="stacked" title={u} divider />
+      ))}
+      {instead.map((d) => (
+        <ListRow key={d.title} layout="inline" title={forJob(d.title)} valueLabel={d.other.name} trailing="NavArrowRight" onClick={() => onPart(d.other.id)} divider />
+      ))}
+    </Flow>
+  );
+}
+const useCount = (part, docs, model) => docs.use.length + docs.dont.filter((d) => /^use\b/i.test(d.title) && model.parts.some((p) => p.name !== part.name && new RegExp(`\\b${p.name}\\b`).test(`${d.title} ${d.value ?? ''}`))).length;
+
+/* Decisions: BELLA's commits that record a decision about the part, newest first, as dated steps. */
+function Decisions({ part, docs }) {
+  if (!docs.decisions.length) return <TextStack body={`No commit in BELLA's history records a decision about ${part.name}.`} />;
+  return (
+    <Flow gap={0} as="ol" aria-label={`${part.name}'s decisions, newest first`}>
+      {docs.decisions.map((r) => {
+        const { area, rest } = splitHead(r.title);
+        return (
+          <Fragment key={r.id}>
+            <StepDay>{day(r.date)}</StepDay>
+            <Step title={area ?? 'Decision'} detail={rest} kind="decision" state="done" />
+          </Fragment>
+        );
+      })}
+    </Flow>
   );
 }
 
@@ -1346,28 +1364,68 @@ function useMenuSub() {
   return el;
 }
 
+/* One line in a section (the approved panel's rows: 44 tall, 16, one line): BELLA TreeItem's status row, the name, the
+   value in Geist Mono and the state dot at the right end (dotEnd), the picked one in the selection blue. The dot's word is
+   its accessible name, so the state is never only a colour. */
+function PanelRow({ title, value, tone = 'neutral', word, selected, onClick, divider = true }) {
+  return (
+    <li>
+      <TreeItem kind="status" dotEnd label={title} count={value == null || value === '' ? undefined : String(value)} tone={tone} word={word} current={selected} onClick={onClick} showDivider={divider} />
+    </li>
+  );
+}
+
+/* A section's one-line summary: a state dot (spoken by its word) and a count, or a few words. */
+function Said({ tone, word, children }) {
+  return (
+    <>
+      {tone ? <StatusDot tone={tone} label={word} showLabel={false} showWash={false} /> : null}
+      {children}
+    </>
+  );
+}
+
 export default function ComponentsContent({ model, filter = 'all', onFilter, partId, onPart, onCheckAgain }) {
   const phone = useNarrow();
-  const narrowHead = useNarrow(420);
   // the list lives in the side menu under System; while the menu is hidden or in its drawer, a Components button opens it
   // in a drawer of its own
   const menuSub = useMenuSub();
   const listOut = !menuSub;
   const [listOpen, setListOpen] = useState(false);
-  // a view can be shared by its address: #/system/components/<id>/<tab>?variant=… (her reading, 22 Nov; the tab in the
-  // path since 25 Nov, the old ?tab= links still open theirs)
+  // a view can be shared by its address: #/system/components/<id>/<section>?variant=… (her reading, 22 Nov; the open
+  // section in the path since 26 Nov, the old tab links open the section that holds them)
   const [shared] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] ?? ''));
   // view=fixes: every fix across the parts that need work (her review, 24 Nov: "See all fixes" in CHIP, never one part)
   const [view, setView] = useState(() => (shared.get('view') === 'fixes' ? 'fixes' : null));
-  const [tab, setTabNow] = useState(() => (onComponents() ? tabFromHash() : 'inspect'));
-  // a tab she picks is a step Back undoes (a new address); a tab the address set (Back, Forward, a link) is not
-  const tabPicked = useRef(false);
-  const setTab = (t) => {
-    tabPicked.current = true;
-    setTabNow(t);
+  // the sections open in the panel (several at once, NN/g), and the one the address names: the one opened last
+  const [section, setSectionNow] = useState(() => (onComponents() ? sectionFromHash() : DEFAULT_SECTION));
+  const [openSet, setOpenSet] = useState(() => new Set([onComponents() ? sectionFromHash() : DEFAULT_SECTION]));
+  // a section she opens is a step Back undoes (a new address); one the address set (Back, Forward, a link) is not
+  const sectionPicked = useRef(false);
+  const toggle = (id, on) => {
+    setOpenSet((was) => {
+      const next = new Set(was);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    if (on) {
+      sectionPicked.current = true;
+      setSectionNow(id);
+    }
   };
   useEffect(() => {
-    const on = () => onComponents() && setTabNow(tabFromHash());
+    const on = () => {
+      if (!onComponents()) return;
+      const id = sectionFromHash();
+      setSectionNow(id);
+      setOpenSet((was) => (was.has(id) ? was : new Set([...was, id])));
+      // an old Fix link opens Quality's fixes over the stage, and its address becomes the Quality section's
+      if (fixFromHash()) {
+        setPop('quality');
+        window.history.replaceState(null, '', window.location.hash.replace(/\/fix(?=[?]|$)/, '/quality'));
+      }
+    };
     window.addEventListener('hashchange', on);
     window.addEventListener('popstate', on);
     return () => {
@@ -1375,11 +1433,17 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
       window.removeEventListener('popstate', on);
     };
   }, []);
+  // Pop out: one section over the stage in the drawer template; the panel stays. An old Fix link opens Quality's fixes.
+  const [pop, setPop] = useState(() => (onComponents() && fixFromHash() ? 'quality' : null));
   const [sharedVariant, setSharedVariant] = useState(() => shared.get('variant'));
   const [open, setOpen] = useState(null);
   const [query, setQuery] = useState(() => (shared.get('q') ?? '').slice(0, 80));
+  const [askOpen, setAskOpen] = useState(false);
   const [askText, setAskText] = useState('');
   const [picked, setPicked] = useState(null);
+  // the row picked in the panel: an anatomy piece ('anat:<key>') outlines it on the part; an accessibility fact
+  // ('a11y:<id>') shows the part in that fact's view (Focus, Contrast, Target, Reader), as Dev Mode changes the canvas
+  const [row, setRow] = useState(null);
   const [keyOpen, setKeyOpen] = useState(false);
   const [storyOpen, setStoryOpen] = useState(null); // 'story' | 'docs': the part's story shown inside CHIP
   const [figma, readFigma] = useFigma();
@@ -1389,6 +1453,39 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   const [shown, setShown] = useState('default');
   const [chosen, setChosen] = useState([]);
   const [target, setTarget] = useState('both');
+  const [zoom, setZoom] = useState(null);
+  const [scaleNow, setScaleNow] = useState(1);
+  // the stage's own light or dark (the tool column's toggle): null follows the app's theme
+  const [stageDark, setStageDark] = useState(null);
+  // the tool column's Mark up opens the one Mark up toolbar (templates/MarkUp.jsx) and shows whether it is open
+  const [markOn, setMarkOn] = useState(false);
+  useEffect(() => {
+    const on = (e) => setMarkOn(Boolean(e.detail?.open));
+    window.addEventListener('chip:markup-state', on);
+    return () => window.removeEventListener('chip:markup-state', on);
+  }, []);
+  // the phone sheet: open over the page under the stage (A · Bottom sheet, 25 Nov); closed, a line at the foot opens it
+  const [sheet, setSheet] = useState('md');
+  // where the sheet's top stands: under the stage, its pins, their names and its tools, so the whole part is in view above
+  // it (the approved phone picture), measured as the page stands at its top
+  const [sheetTop, setSheetTop] = useState(null);
+  useLayoutEffect(() => {
+    if (!phone) return undefined;
+    const read = () => {
+      const el = document.getElementById('phone-stage');
+      if (!el) return;
+      let box = el.parentElement;
+      while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      const top = Math.round(el.getBoundingClientRect().bottom + (box?.scrollTop ?? window.scrollY) + 16);
+      setSheetTop((was) => (was === top ? was : top));
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    const el = document.getElementById('phone-stage');
+    if (el) ro.observe(el);
+    window.addEventListener('resize', read);
+    return () => (ro.disconnect(), window.removeEventListener('resize', read));
+  });
   const asker = useAsk();
   const answer = asker.answer;
   const [asked, setAsked] = useState(null);
@@ -1401,19 +1498,18 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   const parts = model?.parts ?? [];
   const want = String(partId ?? '').toLowerCase();
   const part = parts.find((p) => p.id.toLowerCase() === want || p.name.toLowerCase() === want) ?? parts.find((p) => p.name === 'Button') ?? parts[0] ?? null;
-  // a part always opens on Inspect (25 Nov): picking one writes its /inspect address first, and Back to an earlier part
-  // brings back the tab its address names. Set while drawing, so the old part's tab never shows on the new part.
-  const [tabFor, setTabFor] = useState(part?.id);
-  if (part && part.id !== tabFor) {
-    setTabFor(part.id);
-    setTabNow(onComponents() ? tabFromHash() : 'inspect');
+  // a part opens with the section its address names (Accessibility for a new pick, 26 Nov). Set while drawing, so the old
+  // part's sections never show on the new part.
+  const [sectionFor, setSectionFor] = useState(part?.id);
+  if (part && part.id !== sectionFor) {
+    setSectionFor(part.id);
+    const id = onComponents() ? sectionFromHash() : DEFAULT_SECTION;
+    setSectionNow(id);
+    setOpenSet(new Set([id]));
   }
   const detail = usePartDetail(part);
   const studio = useStudio(part);
   const q = useQuality({ part, detail, studio, touch });
-  const [qMode, setQMode] = useState('all');
-  const [qPick, setQPick] = useState(null);
-  useEffect(() => { setQMode('all'); setQPick(null); }, [part?.id]);
   const variants = part && PLAY[part.name] ? part.variants : [];
   const label = part ? SAMPLE_LABEL[part.name] ?? '' : '';
   useEffect(() => {
@@ -1422,6 +1518,8 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
     setVariant(sharedVariant && variants.includes(sharedVariant) ? sharedVariant : variants[0] ?? null);
     setShown('default');
     setOpen(null);
+    setRow(null);
+    setZoom(null);
     setMeasured({});
     asker.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1429,8 +1527,8 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   useEffect(() => {
     setPicked(detail?.anatomy.find((x) => x.status === 'finding')?.key ?? detail?.anatomy[0]?.key ?? null);
   }, [part?.id, detail]);
-  // the address follows the view: the tab in the path, filter, search, variant and the fixes view as its query; an old
-  // address (#/components/Button?tab=access, or no tab) is replaced by its new form, a tab she picks adds one
+  // the address follows the view: the open section in the path, filter, search, variant and the fixes view as its query;
+  // an old address (#/components/Button?tab=access, a tab name) is replaced by its new form, a section she opens adds one
   useEffect(() => {
     if (!part || !onComponents()) return;
     const qs = new URLSearchParams();
@@ -1438,13 +1536,13 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
     if (query.trim()) qs.set('q', query.trim());
     if (variant) qs.set('variant', variant);
     if (view) qs.set('view', view);
-    const next = partHash(part.id, tab, qs.toString());
-    const push = tabPicked.current;
-    tabPicked.current = false;
+    const next = partHash(part.id, section, qs.toString());
+    const push = sectionPicked.current;
+    sectionPicked.current = false;
     if (window.location.hash === next) return;
     if (push) window.history.pushState(null, '', next);
     else window.history.replaceState(null, '', next);
-  }, [part?.id, variant, tab, filter, query, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [part?.id, variant, section, filter, query, view]); // eslint-disable-line react-hooks/exhaustive-deps
   const checks = part ? checksWithTouch(part, touch) : [];
   // the Story and Docs rows open the part's real story inside CHIP (StoryDrawer), never Storybook in another tab
   const links = {};
@@ -1472,9 +1570,9 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   const onSearch = (text) => {
     const t = text.trim();
     if (!t) return;
-    const q = t.toLowerCase();
-    const hits = parts.filter((p) => p.name.toLowerCase().includes(q));
-    const exact = parts.find((p) => p.name.toLowerCase() === q);
+    const ql = t.toLowerCase();
+    const hits = parts.filter((p) => p.name.toLowerCase().includes(ql));
+    const exact = parts.find((p) => p.name.toLowerCase() === ql);
     const one = exact ?? (hits.length === 1 ? hits[0] : null);
     if (one) {
       pick(one.id);
@@ -1493,7 +1591,7 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
       <AskAnswer answer={answer} onRetry={answer?.fix ? undefined : (provider) => asker.retry(provider)} onStop={asker.stop} onFollow={(f) => ask(f)} onFix={fix} followUps={answer?.followUps ?? []} composer={<FollowUp part={part} onAsk={(t) => ask(t)} />} />
     </Card>
   ) : null;
-  // Send n fixes opens the plan first (templates/RunPlan.jsx): nothing runs until the plan is approved there
+  // See the plan opens the plan first (templates/RunPlan.jsx): nothing runs until the plan is approved there
   const send = (ids = chosen) => {
     const picked2 = fixes.filter((f) => ids.includes(f.id));
     const where = { code: 'the code', figma: 'Figma', both: 'Figma and the code' }[target];
@@ -1503,152 +1601,346 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
     const brief = [`Fix BELLA's ${part.name} in ${where}. Steps:`, ...picked2.map((f, i) => `${i + 1}. ${f.verb} ${f.key}: ${f.line}`), ...rules, 'Change only what each step names. Ask before changing a token.'].join('\n');
     planRun({ title: `Fix ${part.name}`, from: 'Components', brief, steps, subtitle: `Plan ready · to ${where}, from CHIP’s checks`, summary: `${part.name} · ${picked2.length} ${picked2.length === 1 ? 'fix' : 'fixes'}` }).catch((e) => !e.shown && setSaid({ tone: 'danger', text: `Not sent: ${e.message}.` }));
   };
-  const parity = rows.find((r) => r.id === 'parity');
-  // one status, the same count the Checks tab shows: Figma parity first (the mock's line), else what fails
-  // a StatusDot's words keep one line: on the smallest phones "in its spec" moves to the line under it
-  const tinyHead = narrowHead;
   const failing = rows.filter((r) => r.tone === 'danger');
-  // what Figma is missing, in words (23 Nov: "it should work"): shown once in the Fix tab as a quiet line; everywhere else the
+  // what Figma is missing, in words (23 Nov: "it should work"): shown once with the fixes as a quiet line; everywhere else the
   // last Figma data and its age, never an alert on every page
   const figmaSays = !detail?.figmaBlind || !figma ? null : !figma.key ? 'Figma file key needed to read the BELLA library' : !figma.token ? `Figma token needed to read ${figma.lastRead?.name ?? 'the BELLA library'}` : 'Figma did not answer on the last read';
   const figmaAge = detail?.figmaBlind && figma ? (figma.lastRead?.at ? `Figma data from ${day(figma.lastRead.at)}` : 'Figma not read yet') : null;
-  const checkedAt = studio.gaps?.at ? `${day(studio.gaps.at)}, ${new Date(studio.gaps.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : model.checked;
+  const checkedAt = studio.gaps?.at ? new Date(studio.gaps.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : model.checked;
   const toFix = failing.reduce((n, r) => n + (r.count ?? 1), 0) + (detail?.anatomy ?? []).filter((x) => x.status === 'finding').length;
   const status = !detail || !studio.ready
     ? { tone: 'neutral', text: 'Reading its checks' }
-    : parity?.tone === 'danger' && toFix === parity.count
-      ? { tone: 'attention', text: `${parity.count} ${parity.count === 1 ? 'difference' : 'differences'} from Figma${tinyHead ? '' : ' in its spec'}`, spec: true }
-      : toFix
-        ? { tone: 'attention', text: `${toFix} to fix` }
+    : toFix
+        ? { tone: 'attention', text: `Needs work · ${toFix} to fix` }
         : { tone: 'success', text: rows.some((r) => r.tone === 'neutral') ? 'No findings · some not measured' : 'No findings' };
   // every part CHIP draws by hand wears its states (Card: Default, Hover, Focus); a story-drawn part lists them in words
   const states = PLAY[part.name] || SPECIMENS[part.name] ? part.states : [];
+  const anatomy = isSampled(part.name) ? [] : detail?.anatomy ?? [];
 
-  const header = (
-    <Flow direction="row" gap={16} wrap justify="between" align="start">
-      <Flow gap={4}>
-        <Flow direction="row" gap={12} wrap align="center">
-          <Heading tier="section" as="h2">{part.name}</Heading>
-          <StatusDot tone={status.tone} label={status.text} />
-          {/* accessibility as a status (her review, 24 Nov: "it is a status, not a button"): the dot and its words, the same
-              count the Accessibility tab shows; the tab is one click away beside it. On a phone the words keep one line, so
-              it says how many are measured (25 Nov: the long form was cut at 320) */}
-          {q?.facts.length ? <StatusDot tone={q.facts.filter((f) => !f.na).every((f) => f.state === 'ok') ? 'success' : q.facts.some((f) => f.state === 'fail') ? 'danger' : 'attention'} label={tinyHead ? `Accessibility: ${accessShort(q.facts)}` : `Accessibility ${accessCount(q.facts).number} ${accessCount(q.facts, { short: true }).words}`} /> : null}
-        </Flow>
-        {/* how fresh it is: when CHIP last checked, with refresh (her reading, 22 Nov) */}
-        <Flow direction="row" gap={8} align="center" wrap>
-          <TextStack subtitle={[tinyHead && status.spec ? 'in its spec' : null, model.version, detail?.updated ? `updated ${detail.updated}` : null, figmaAge, checkedAt ? `checked ${checkedAt}` : null].filter(Boolean).join(' · ')} />
-          <Button variant="tertiary" size="sm" iconOnly icon="RefreshDouble" ariaLabel="Check again" onClick={onCheckAgain} />
-        </Flow>
+  // ---- what each section says on its one line, and holds ----
+  const facts = (q?.facts ?? []).filter((f) => !f.na);
+  const factPass = facts.filter((f) => f.state === 'ok').length;
+  const factTone = !facts.length ? null : facts.every((f) => f.state === 'ok') ? 'success' : facts.some((f) => f.state === 'fail') ? 'danger' : facts.some((f) => f.state === 'gap') ? 'attention' : 'neutral';
+  const factValue = (f) => (f.value == null ? null : f.targetUnit === ':1' ? ratio(f.value) : f.unit === 'px' ? `${f.value}px` : String(f.value));
+  const view4 = (f) => (f.modes ?? []).find((m) => ['focus', 'contrast', 'target', 'reader'].includes(m)) ?? null;
+  const pickedFact = row?.startsWith('a11y:') ? facts.find((f) => `a11y:${f.id}` === row) : null;
+  // a fact about one piece outlines that piece on the part (the mock: Focus ring picked, the real ring outlined with its
+  // value); Target and Reader, and a part with no such piece, keep their own view of the part
+  const FACT_PIECE = { focus: 'ring', contrast: 'content' };
+  const factPiece = pickedFact && FACT_PIECE[view4(pickedFact)] ? anatomy.find((x) => x.kind === FACT_PIECE[view4(pickedFact)]) ?? null : null;
+  const a11yMode = pickedFact && !factPiece ? view4(pickedFact) : null;
+  const pickedPiece = row?.startsWith('anat:') ? anatomy.find((x) => `anat:${x.key}` === row) : factPiece;
+  // the outline's tag: the piece's name, its measured value, its token and, where it has one, its contrast
+  const shortValue = (x) => {
+    const m = measured[x.key];
+    if (!m?.text) return null;
+    const w = x.kind === 'ring' ? /^(\d+) ring/.exec(m.text)?.[1] : null;
+    if (x.kind === 'ring') return w ? `${w}px` : null;
+    if (x.kind === 'fill') return m.colour;
+    return x.kind === 'box' || x.kind === 'content' ? m.text.split(' · ')[0] : null;
+  };
+  const tokenShort = (t) => (t ? t.replace(/^--(color-)?/, '').replace(/-/g, '/') : null);
+  const outlineOf = (x, f) => ({
+    key: x.key,
+    ring: x.kind === 'ring',
+    label: [f?.name ?? x.title, shortValue(x), tokenShort(x.token), f?.targetUnit === ':1' && f.value != null ? ratio(f.value) : x.contrast ? ratio(x.contrast.ratio) : null].filter(Boolean).join(' · '),
+  });
+  const checkPass = rows.filter((r) => r.tone === 'success').length;
+  const checkTone = !rows.length ? null : failing.length ? 'danger' : rows.some((r) => r.tone === 'attention') ? 'attention' : rows.every((r) => r.tone === 'success') ? 'success' : 'neutral';
+  const history = detail?.history ?? [];
+  const latest = history[0];
+  const pickRow = (id, key) => {
+    setRow(row === id ? null : id);
+    if (key) setPicked(key);
+  };
+  const summary = {
+    properties: [variant ? cap(variant) : null, shown !== 'default' ? cap(shown) : 'Rest'].filter(Boolean).join(' · '),
+    accessibility: facts.length ? <Said tone={factTone} word={factTone === 'success' ? 'Passes' : 'Needs work'}>{`${factPass} of ${facts.length}`}</Said> : 'Reading',
+    anatomy: String(anatomy.length || part.doc.tokens.length),
+    quality: fixes.length ? <Said tone="attention" word="Needs work">{`${fixes.length} to fix`}</Said> : <Said tone="success" word="Healthy">None to fix</Said>,
+    checks: rows.length ? <Said tone={checkTone} word={checkTone === 'success' ? 'Healthy' : checkTone === 'danger' ? 'Failing' : 'Needs work'}>{`${checkPass} of ${rows.length}`}</Said> : 'Reading',
+    'use-it-for': String(useCount(part, docs, model)),
+    'do-and-dont': String(docs.dont.length),
+    'hand-off': '4',
+    contract: 'from BELLA',
+    changes: latest ? day(latest.date) : 'None',
+    decisions: String(docs.decisions.length),
+  };
+  const notes = docs.a11y;
+  const body = {
+    properties: (
+      <Flow gap={8} inset>
+        {variants.length > 1 ? <Select label="Variant" value={variant} onChange={setVariant} options={variants.map((v) => ({ value: v, label: cap(v) }))} /> : null}
+        {states.length ? <Select label="State" value={shown} onChange={setShown} options={states.map((x) => ({ value: x.id, label: x.label }))} /> : null}
+        {props.length ? (
+          <TextStack subtitle={props.filter((x) => (/\|/.test(x.values) || x.name === 'label') && x.name !== 'variant').map((x) => `${x.name}: ${x.name === 'label' ? label || x.value || 'none' : x.value ?? 'not set'}`).join(' · ')} />
+        ) : !variants.length && !states.length ? <TextStack body="Not measured: its types were not read." /> : null}
       </Flow>
-      {/* Open story and Ask BELLA on one line with the part's name, the label beside its field (BELLA Input inline), so the
-          group's top and bottom meet the name's row and its right edge the page's (her review, 24 Nov: not aligned) */}
-      <Flow direction="row" gap={8} wrap align="center" grow={phone ? 'last' : undefined}>
-        <Button variant="secondary" icon="Storybook" leadingIcon onClick={() => setStoryOpen('story')}>Open story</Button>
-        <Input label="Ask BELLA" labelPosition="inline" value={askText} onChange={setAskText} onSend={(t) => (onSearch(t), setAskText(''))} sendLabel="Ask" suggestion={detail ? questions(part, detail)[0] : undefined} />
+    ),
+    accessibility: (
+      <Flow as="ul" gap={0} aria-label="Accessibility: pick one to see it on the part">
+        {facts.map((f, i) => (
+          <PanelRow key={f.id} title={f.name} value={factValue(f)} tone={FACT_TONE[f.state]} word={f.word ?? FACT_WORD[f.state]} selected={row === `a11y:${f.id}`} onClick={() => pickRow(`a11y:${f.id}`)} divider={i < facts.length - 1 || notes.length > 0} />
+        ))}
+        {notes.length ? <PanelRow title="Notes" value={notes.length} onClick={() => setPop('accessibility')} divider={false} /> : null}
       </Flow>
-    </Flow>
-  );
-
-  const list = <PartList model={model} query={query} setQuery={setQuery} filter={filter} current={part.id} onPick={pick} onFilter={onFilter} inMenu={!listOut} onAllFixes={() => (setView('fixes'), setListOpen(false))} />;
-  // the stage takes the column's spare height, so the part sits big in the middle (the strip keeps its own)
-  const centre = (
-    <Flow gap={16} grow="last">
-      {/* the variant control takes the rest of its row, its segments sharing it (BELLA stretch), so its right edge is the
-          stage column's and sits on the grid at every width (24 Nov sweep: a hugging control missed at 1440 to 900) */}
-      <Flow direction="row" gap={16} wrap align="center" grow="last">
-        {listOut ? <Button variant="secondary" icon="SidebarExpand" leadingIcon ariaExpanded={listOpen} onClick={() => setListOpen(true)}>Components</Button> : null}
-        {variants.length > 1 ? variants.length > 3 || phone ? <Select label="Variant" value={variant} onChange={setVariant} options={variants.map((v) => ({ value: v, label: cap(v) }))} /> : <SegmentedControl stretch label="Variant" value={variant} onChange={setVariant} options={variants.map((v) => ({ value: v, label: v }))} /> : null}
+    ),
+    anatomy: anatomy.length ? (
+      <Flow as="ul" gap={0} aria-label="Anatomy: pick a piece to outline it on the part">
+        {anatomy.map((x) => (
+          <PanelRow key={x.key} title={x.title} tone={x.status === 'finding' ? 'attention' : 'success'} word={x.status === 'finding' ? 'Finding' : 'Passes'} selected={row === `anat:${x.key}`} onClick={() => pickRow(`anat:${x.key}`, x.key)} />
+        ))}
+        <PanelRow title="Every token" value={part.doc.tokens.length} onClick={() => setPop('anatomy')} divider={false} />
       </Flow>
-      {tab === 'accessibility' ? (
-        <QualityCentre q={q} part={part} mode={qMode} setMode={setQMode}>
-          {qMode === 'all' || !q ? (
-            <StudioStage part={part} detail={{ anatomy: visiblePins(q, qMode) }} variant={variant} label={label} shown="default" picked={qPick ?? visiblePins(q, qMode)[0]?.key} onPick={setQPick} onMeasured={noop} onTouch={setTouch} />
-          ) : (
-            <A11yStage part={part} mode={qMode} facts={q.facts} variant={variant} label={label} renderPart={() => <LivePart part={part} variant={variant} label={label} state="default" bare />} sampled={isSampled(part.name)} onTouch={setTouch} />
-          )}
-        </QualityCentre>
-      ) : (
-      <Flow gap={16} grow="first">
-      <StudioStage part={part} detail={detail} variant={variant} label={label} shown={shown} picked={picked} onPick={(k) => { setPicked(k); setTab('inspect'); setOpen('tokens'); }} onMeasured={setMeasured} onTouch={setTouch} />
-      {states.length ? (
-        <Strip
-          title={`${part.name} · states`}
-          label="state"
-          items={states}
-          current={shown}
-          onPick={setShown}
-          render={(s, on, go) => <StateThumb part={part} variant={variant} label={label} state={s} selected={on} onPick={go} />}
-        />
-      ) : (
-        // never other components (her bug, 22 Nov: "its meant to be states not take you to other components"): a part
-        // whose states cannot be drawn says so and lists the states its contract names, as text cards
-        part.stateNames.length ? (
-        <Strip
-          title={`${part.name} · states`}
-          label="state"
-          items={part.stateNames.map((n) => ({ id: n, label: n }))}
-          current={null}
-          onPick={noop}
-          render={(s) => (
-            <VariantTile label={s.label}>
-              <TextStack subtitle="Drawn in its story, not here yet" />
-            </VariantTile>
-          )}
-        />
-      ) : (
-        // a part with no states of its own says so (23 Nov, on Card: "not sure Card has states"), never a blank strip
-        <Flow gap={8} role="group" aria-label={`${part.name} · states: none of its own`} data-states-empty="">
-          <SectionHead title={`${part.name} · states`} titleLevel={3} />
-          <EmptyState size="lane" {...markOf('🤷‍♀️')} title="No states of its own" line={`${part.name} has no hover, focus or pressed state; it takes its children's.`} />
-        </Flow>
-      ))}
-      </Flow>
-      )}
-    </Flow>
-  );
-  const panel =
-    tab === 'accessibility' || tab === 'quality' ? (
-      <QualityPanel q={q} part={part} mode={qMode} pick={qPick} view={tab === 'accessibility' ? 'facts' : 'score'} />
-    ) : tab === 'inspect' ? (
-      <InspectPanel part={part} detail={detail} docs={docs} props={props} measured={measured} picked={picked} onPick={setPicked} variant={variant} label={label} touch={touch} open={open} setOpen={setOpen} onFix={() => send([`finding-${picked}`])} onPart={pick} model={model} q={q} onQuality={() => (setTab('accessibility'), setOpen(null))} />
-    ) : tab === 'fix' ? (
-      <FixPanel part={part} fixes={fixes} chosen={chosen} setChosen={setChosen} target={target} setTarget={setTarget} onSend={() => send()} model={model} onPart={pick} open={open} setOpen={setOpen} figmaSays={figmaSays} onConnect={() => setKeyOpen(true)} />
-    ) : tab === 'checks' ? (
-      <ChecksPanel part={part} rows={rows} open={open} setOpen={setOpen} onStory={setStoryOpen} />
     ) : (
-      <HistoryPanel part={part} detail={detail} names={names} open={open} setOpen={setOpen} />
-    );
-  // one notice under the tabs (her 23 Nov): what changed for THIS part, from its own History record, with See History
-  // at the right edge. A record that never names the part is about something else, so it is not shown.
-  const mine = detail?.history.find((h) => new RegExp(`\\b${part.name}\\b`, 'i').test(`${h.title ?? ''}`));
-  const highlights = detail && studio.ready && mine ? (
-    <Notification tone="info" message={<>{`Changed ${day(mine.date)}: `}<Keyed text={mine.title} names={names} />{'.'}</>} action={{ label: 'See changes', onClick: () => (setTab('changes'), setOpen(null)) }} />
-  ) : null;
-  // the tabs change the stage and the panel both, so their row runs across the whole studio, above both (25 Nov: in the
-  // panel's half the row was cut at "Chec ›" at 1440); narrower than six tabs, BELLA Tabs scrolls with its arrows
-  const tabs = <Tabs label={`${part.name}: inspect, accessibility, quality, checks, fix, changes`} idBase="studio-view" value={tab} onChange={(t) => (setTab(t), setOpen(null))} tabs={TABS} />;
-  const right = (
+      <Flow as="ul" gap={0} aria-label="Tokens">
+        <PanelRow title="Every token" value={part.doc.tokens.length} onClick={() => setPop('anatomy')} divider={false} />
+      </Flow>
+    ),
+    quality: fixes.length ? (
+      <Flow as="ul" gap={0} aria-label="What to fix: each opens the fixes">
+        {fixes.map((f, i) => (
+          <PanelRow key={f.id} title={`${f.verb} ${f.key}`} tone="attention" word="Needs work" onClick={() => setPop('quality')} divider={i < fixes.length - 1} />
+        ))}
+      </Flow>
+    ) : (
+      <Flow as="ul" gap={0} aria-label="Quality">
+        <PanelRow title="Score" tone="success" word="Nothing to fix" onClick={() => setPop('quality')} divider={false} />
+      </Flow>
+    ),
+    checks: (
+      <Flow as="ul" gap={0} aria-label={`${part.name}'s checks`}>
+        {rows.map((r, i) => (
+          <PanelRow key={r.id} title={r.title} tone={r.tone} word={r.value ?? 'Not measured'} onClick={() => (setOpen(`check:${r.id}`), setPop('checks'))} divider={i < rows.length - 1} />
+        ))}
+      </Flow>
+    ),
+    'use-it-for': <UseItFor part={part} docs={docs} model={model} onPart={pick} />,
+    'do-and-dont': <Flow inset><DoDont part={part} dont={docs.dont} variant={variant} label={label} /></Flow>,
+    'hand-off': <HandOff part={part} detail={detail} docs={docs} props={props} measured={measured} picked={picked} onPick={setPicked} variant={variant} label={label} open={null} setOpen={(o) => (setOpen(o), setPop('hand-off'))} />,
+    contract: <Flow inset><ContractCard key={part.name} name={part.name} bare /></Flow>,
+    changes: history.length ? (
+      <Flow as="ul" gap={0} aria-label={`${part.name}'s records, newest first`}>
+        {history.slice(0, 5).map((r) => (
+          <ListRow key={r.id} layout="stacked" title={day(r.date)} description={<Keyed text={r.title} names={names} />} onClick={() => (setOpen(`rec:${r.id}`), setPop('changes'))} divider />
+        ))}
+      </Flow>
+    ) : (
+      <TextStack body={`BELLA has no commits that touch ${part.name}.`} />
+    ),
+    decisions: <Flow inset><Decisions part={part} docs={docs} /></Flow>,
+  };
+
+  // the panel's head: the part's name and state, when it was checked, Open story and Ask BELLA (the mock's head). On a phone
+  // the sheet's own title and status line carry the name and state, and the actions follow the sections
+  const listButton = listOut ? <Button variant="secondary" size="md" icon="SidebarExpand" leadingIcon ariaExpanded={listOpen} onClick={() => setListOpen(true)}>Components</Button> : null;
+  const head = (
+    <Flow gap={8}>
+      {phone ? null : <Heading tier="subsection" as="h2">{part.name}</Heading>}
+      {phone ? null : <StatusDot tone={status.tone} label={status.text} showWash={false} />}
+      <Flow direction="row" gap={4} align="center" grow="first">
+        <TextStack subtitle={[model.version, figmaAge, checkedAt ? `checked ${checkedAt}` : null].filter(Boolean).join(' · ')} />
+        <Button variant="tertiary" size="sm" iconOnly icon="RefreshDouble" ariaLabel="Check again" onClick={onCheckAgain} />
+      </Flow>
+      <Flow direction="row" gap={8} wrap>
+        <Button variant="secondary" size="sm" icon="Storybook" leadingIcon onClick={() => setStoryOpen('story')}>Open story</Button>
+        <Button variant="secondary" size="sm" ariaExpanded={askOpen} onClick={() => setAskOpen(!askOpen)}>Ask BELLA</Button>
+        {phone ? listButton : null}
+      </Flow>
+      {askOpen ? <Input label="Ask BELLA" value={askText} onChange={setAskText} onSend={(t) => (onSearch(t), setAskText(''))} sendLabel="Ask" suggestion={detail ? questions(part, detail)[0] : undefined} /> : null}
+      {thread}
+    </Flow>
+  );
+  const sections = (
+    <Flow gap={8} role="group" aria-label={`${part.name}: sections`}>
+      {SECTIONS.map((x) => (
+        <Disclosure
+          key={x.id}
+          id={`section-${x.id}`}
+          outlined
+          title={x.title}
+          summary={summary[x.id]}
+          open={openSet.has(x.id)}
+          onToggle={(on) => toggle(x.id, on)}
+          action={POPS.has(x.id) ? <Button variant="tertiary" size="md" iconOnly icon="Expand" ariaLabel={`Pop out ${x.title}`} onClick={() => setPop(x.id)} /> : undefined}
+        >
+          {body[x.id]}
+        </Disclosure>
+      ))}
+    </Flow>
+  );
+  const panelBody = !detail || !studio.ready ? <EmptyState size="lane" {...markOf('⏳')} title={`Reading ${part.name}`} line="Fetching its checks, history and contrast pairs." /> : sections;
+
+  // what the stage shows, in its top-left corner (the mock's "Primary · md · rest"): variant, size, state
+  const sizeNow = props.find((x) => x.name === 'size')?.value;
+  const caption = [variant ? cap(variant) : null, sizeNow && sizeNow !== 'default' ? sizeNow : null, shown === 'default' ? 'rest' : (states.find((x) => x.id === shown)?.label ?? shown).toLowerCase()].filter(Boolean).join(' · ');
+  // the stage: the part's anatomy with its labels, or (an accessibility row picked) the part in that fact's view
+  const stage = a11yMode && q ? (
+    <A11yStage part={part} mode={a11yMode} facts={q.facts} variant={variant} label={label} renderPart={() => <LivePart part={part} variant={variant} label={label} state="default" bare />} sampled={isSampled(part.name)} onTouch={setTouch} />
+  ) : (
+    <StudioStage
+      part={part}
+      detail={detail}
+      variant={variant}
+      label={label}
+      shown={shown}
+      picked={factPiece ? factPiece.key : picked}
+      compact={phone}
+      onPick={(k) => {
+        setPicked(k);
+        setRow(`anat:${k}`);
+        toggle('anatomy', true);
+      }}
+      onMeasured={setMeasured}
+      onTouch={setTouch}
+      zoom={zoom}
+      onScale={setScaleNow}
+      outline={pickedPiece ? outlineOf(pickedPiece, factPiece ? pickedFact : null) : null}
+      caption={caption}
+    />
+  );
+  const appDark = document.documentElement.getAttribute('data-theme') === 'chip-dark';
+  const dark = stageDark ?? appDark;
+  const tools = a11yMode ? null : (
+    <ToolColumn
+      label={`${part.name}: view`}
+      tools="stage"
+      orientation={phone ? 'horizontal' : 'vertical'}
+      // the readout sits inside the column (tools="stage"), on a phone in the row between Zoom in and Zoom out
+      showZoom
+      zoom={Math.round(scaleNow * 100)}
+      onZoomChange={setZoom}
+      onFit={() => setZoom(null)}
+      dark={dark}
+      onDarkChange={(d) => setStageDark(d === appDark ? null : d)}
+      markUp={markOn}
+      onMarkUpChange={(on) => window.dispatchEvent(new CustomEvent('chip:markup', { detail: { open: on } }))}
+    />
+  );
+  // the part in the look the toggle picked: BELLA's Chip theme set on the stage alone (a theme scope, not a restyle)
+  // always the same box, so the stage keeps its size whichever look is on; the theme attribute only once she picks one
+  const themed = (node) => <Flow fill data-theme={stageDark == null ? undefined : dark ? 'chip-dark' : 'chip-light'} style={{ alignSelf: 'stretch' }}>{node}</Flow>;
+  const strip = states.length ? (
+    <Strip
+      title={`${part.name} · states`}
+      label="state"
+      items={states}
+      current={shown}
+      onPick={setShown}
+      render={(st, on, go) => <StateThumb part={part} variant={variant} label={label} state={st} selected={on} onPick={go} />}
+    />
+  ) : part.stateNames.length ? (
+    // never other components (her bug, 22 Nov): a part whose states cannot be drawn lists the states its contract names
+    <Strip
+      title={`${part.name} · states`}
+      label="state"
+      items={part.stateNames.map((n) => ({ id: n, label: n }))}
+      current={null}
+      onPick={noop}
+      render={(st) => (
+        <VariantTile label={st.label}>
+          <TextStack subtitle="Drawn in its story, not here yet" />
+        </VariantTile>
+      )}
+    />
+  ) : (
+    // a part with no states of its own says so (23 Nov, on Card: "not sure Card has states"), never a blank strip
+    <Flow gap={8} role="group" aria-label={`${part.name} · states: none of its own`} data-states-empty="">
+      <SectionHead title={`${part.name} · states`} titleLevel={3} />
+      <EmptyState size="lane" {...markOf('🤷‍♀️')} title="No states of its own" line={`${part.name} has no hover, focus or pressed state; it takes its children's.`} />
+    </Flow>
+  );
+  // the centre: the tools fixed beside the stage, the stage taking the spare room, the states strip below. On a phone the
+  // stage comes first, all of it, with its legend, then the strip (also the Properties section's State)
+  const centre = phone ? (
     <Flow gap={16}>
-      <Flow gap={16} scroll={phone ? false : 'wide'}>
-        {highlights}
-        {!detail || !studio.ready ? <EmptyState size="lane" {...markOf('⏳')} title={`Reading ${part.name}`} line="Fetching its checks, history and contrast pairs." /> : panel}
+      <Flow gap={8} id="phone-stage">
+        {themed(stage)}
+        {/* the tools go to the sheet's foot of the screen, pinned under its head, in thumb reach (phone views, 25 Nov: tools
+            in a bottom bar within thumb reach), so the stage and its legend keep the room above the sheet; closed, under it */}
+        {!sheet && tools ? <Flow direction="row">{tools}</Flow> : null}
+      </Flow>
+      {strip}
+    </Flow>
+  ) : (
+    <Flow gap={16} grow="last">
+      {listOut ? <Flow direction="row">{listButton}</Flow> : null}
+      <Flow gap={16} grow="first">
+        <Flow direction="row" gap={8} grow="last" align="start">
+          {tools ?? <span />}
+          {themed(stage)}
+        </Flow>
+        {strip}
       </Flow>
     </Flow>
   );
+
+  const popTitle = SECTIONS.find((x) => x.id === pop)?.title;
+  const popBody = {
+    properties: <HandOff part={part} detail={detail} docs={docs} props={props} measured={measured} picked={picked} onPick={setPicked} variant={variant} label={label} open="props" setOpen={noop} />,
+    accessibility: (
+      <Flow gap={16} inset>
+        <QualityPanel q={q} part={part} mode="all" pick={pickedFact?.id ?? null} view="facts" />
+        <Card>
+          <Flow gap={8}>
+            <SectionHead title="Notes" titleLevel={3} number={notes.length} words="from its contract" />
+            <Flow as="ul" gap={0} aria-label="Accessibility, measured">
+              {touch ? <ListRow layout="inline" title="Touch target" description={`${touch.w} × ${touch.h} px`} valueLabel={<StatusDot tone={touch.w >= 44 && touch.h >= 44 ? 'success' : 'danger'} label={touch.w >= 44 && touch.h >= 44 ? 'Clears 44' : 'Under 44'} />} divider /> : null}
+              {part.states.length ? <ListRow layout="stacked" title="States" description={part.states.map((x) => x.label).join(' · ')} divider /> : null}
+            </Flow>
+            {notes.length ? (
+              <Flow as="ul" gap={8} bullets aria-label="Accessibility notes">
+                {notes.map((x) => (
+                  <li key={x.title}>
+                    <TextStack body={x.value ? `${x.title}: ${x.value}` : x.title} />
+                  </li>
+                ))}
+              </Flow>
+            ) : (
+              <TextStack body="No accessibility notes in its contract." />
+            )}
+          </Flow>
+        </Card>
+      </Flow>
+    ),
+    anatomy: (
+      <Flow gap={16} inset>
+        {pickedPiece?.status === 'finding' ? <PartCard a={{ ...pickedPiece, detail: measured[pickedPiece.key]?.text ?? pickedPiece.token }} touch={touch} value={null} onFix={() => send([`finding-${pickedPiece.key}`])} /> : null}
+        <HandOff part={part} detail={detail} docs={docs} props={props} measured={measured} picked={picked} onPick={(k) => (setPicked(k), setRow(`anat:${k}`))} variant={variant} label={label} open="tokens" setOpen={noop} />
+      </Flow>
+    ),
+    quality: (
+      <Flow gap={24} inset>
+        <FixPanel part={part} fixes={fixes} chosen={chosen} setChosen={setChosen} target={target} setTarget={setTarget} onSend={() => send()} model={model} onPart={pick} open={open} setOpen={setOpen} figmaSays={figmaSays} onConnect={() => setKeyOpen(true)} />
+        <QualityPanel q={q} part={part} mode="all" pick={null} view="score" />
+      </Flow>
+    ),
+    checks: <Flow inset><ChecksPanel part={part} rows={rows} open={open} setOpen={setOpen} onStory={setStoryOpen} /></Flow>,
+    'do-and-dont': <Flow inset><DoDont part={part} dont={docs.dont} variant={variant} label={label} /></Flow>,
+    'hand-off': <Flow inset><HandOff part={part} detail={detail} docs={docs} props={props} measured={measured} picked={picked} onPick={setPicked} variant={variant} label={label} open={open} setOpen={setOpen} /></Flow>,
+    contract: <Flow inset><ContractCard key={part.name} name={part.name} /></Flow>,
+    changes: <Flow inset><HistoryPanel part={part} detail={detail} names={names} open={open} setOpen={setOpen} /></Flow>,
+  };
+  const popOut = (
+    <Drawer open={Boolean(pop)} onClose={() => (setPop(null), setOpen(null))} side="right" size="lg" label={pop ? `${popTitle} · ${part.name}` : part.name}>
+      {pop ? popBody[pop] : null}
+    </Drawer>
+  );
+
   if (view === 'fixes')
     return (
       <>
         <AllFixes model={model} onBack={() => setView(null)} />
-        {menuSub ? createPortal(list, menuSub) : null}
+        {menuSub ? createPortal(list(), menuSub) : null}
       </>
     );
+  function list() {
+    return <PartList model={model} query={query} setQuery={setQuery} filter={filter} current={part.id} onPick={pick} onFilter={onFilter} inMenu={!listOut} onAllFixes={() => (setView('fixes'), setListOpen(false))} />;
+  }
   return (
     <>
-      {header}
       {storyOpen ? <StoryDrawer name={part.name} view={storyOpen} onClose={() => setStoryOpen(null)} /> : null}
       <FigmaKeyDrawer open={keyOpen} onClose={() => setKeyOpen(false)} onSaved={() => (readFigma(), onCheckAgain?.())} />
-      {thread}
       {said ? (
         <Toasts>
           <Toast tone={said.tone} onClose={() => setSaid(null)}>
@@ -1656,31 +1948,60 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
           </Toast>
         </Toasts>
       ) : null}
-      {tabs}
-      <TabPanels tabs={{ idBase: 'studio-view', value: tab, items: TABS }}>
       {phone ? (
-        <Flow gap={24}>
+        // a phone: the stage first, all of it in view, and the same panel as a half-height sheet over it (her pick A, 25
+        // Nov: one pattern at every width, the Apple Maps sheet); Full makes it the whole screen, Close leaves one line
+        <Flow gap={16}>
           {centre}
-          {right}
+          {sheet ? null : (
+            <ListRowGroup ariaLabel={`${part.name}: details`}>
+              <ListRow layout="inline" title={part.name} statusDot={<StatusDot tone={status.tone} label={status.text} showLabel={false} />} description={status.text} trailing="NavArrowUp" onClick={() => setSheet('md')} />
+            </ListRowGroup>
+          )}
+          {/* the sheet hangs off the document, not the page's scroll box, so the page under it still scrolls to its end */}
+          {createPortal(
+          <Drawer
+            open={Boolean(sheet)}
+            onClose={() => setSheet(null)}
+            side="bottom"
+            size="md"
+            sheetTop={sheetTop ?? undefined}
+            top={tools ? <Flow direction="row">{tools}</Flow> : undefined}
+            // as the approved picture: grabber, state line, sections (BELLA Drawer compactHead). The grabber closes the sheet
+            // and the part's row at the foot opens it again; no Full, since the sheet's body scrolls to every section
+            compactHead
+            label={part.name}
+            status={<StatusDot tone={status.tone} label={status.text} />}
+          >
+            <Flow gap={24} inset>
+              {panelBody}
+              {head}
+            </Flow>
+          </Drawer>,
+          document.body,
+          )}
+          {/* room under the stage as tall as the open sheet, so every part of the stage can be scrolled above it */}
+          {sheet ? <div aria-hidden="true" style={{ blockSize: sheetTop == null ? '50dvh' : `clamp(25dvh, calc(100dvh - ${sheetTop}px), calc(100dvh - var(--spacing-48)))` }} /> : null}
         </Flow>
       ) : (
-        // the studio fills the window under the header; the list, the stage column and the panel scroll on their own
-        // fit="rest" measures where the studio starts: when the header grows (the Figma notice, an answer), the part
-        // changes or the stage changes view (the accessibility view, once its facts load, is taller), fitKey has it
-        // measured again. Never a remount: that reloaded the story frame two or three times per part (23 Nov: "each
-        // component takes a long time to load")
-        <Flow fit="rest" span={12} id="studio" fitKey={`${part.id}-${Boolean(detail)}-${Boolean(detail?.figmaBlind)}-${studio.ready}-${Boolean(thread)}-${Boolean(q)}-${tab}-${qMode}`}>
-          <Flow span={12} direction="row" gap={24}>
+        // the studio fills the window under the tabs; the stage column and the panel scroll on their own. fit="rest"
+        // measures where the studio starts; fitKey has it measured again when what sits inside changes, never a remount
+        // (that reloaded the story frame two or three times per part, 23 Nov)
+        <Flow fit="rest" span={12} id="studio" fitKey={`${part.id}-${Boolean(detail)}-${studio.ready}-${Boolean(a11yMode)}`}>
+          <Flow span={12} direction="row" gap={24} grow="first">
             {centre}
-            {right}
+            <Flow panel as="aside" gap={16} aria-label={`${part.name}: inspect`}>
+              {head}
+              {panelBody}
+            </Flow>
           </Flow>
         </Flow>
       )}
-      </TabPanels>
-      {menuSub ? createPortal(list, menuSub) : null}
+      {popOut}
+      {menuSub ? createPortal(list(), menuSub) : null}
       {listOut ? (
         <Drawer open={listOpen} onClose={() => setListOpen(false)} label="Components" side={phone ? 'bottom' : 'left'}>
-          <Flow inset>{list}</Flow>
+          <Flow inset>{list()}</Flow>
         </Drawer>
       ) : null}
     </>

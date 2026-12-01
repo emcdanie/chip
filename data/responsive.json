@@ -1,16 +1,16 @@
 {
- "at": "2026-11-27T15:56:59.549Z",
+ "at": "2026-12-01T12:29:51.135Z",
  "files": {
-  "app/src/templates/Flow.jsx": "6f762337a93f76e1603c0e285c224fe5766b9367",
-  "app/src/templates/Screen.jsx": "839d56a97721e319c29f45d938328654cab0bfe7",
-  "app/src/templates/Screen.css": "7f03be9c711e8c699c4b6b0470c8807b157fb3cb",
+  "app/src/templates/Flow.jsx": "e722757349c232771c08b9d942c35175df3ab26c",
+  "app/src/templates/Screen.jsx": "2c91b312e23b2429bf423a694ca6057da1c9b56b",
+  "app/src/templates/Screen.css": "bffd37a83e43b078b1ee6f22353796782eb07267",
   "app/src/pages/AuditReportsContent.jsx": "b06ab0ac8f209386f87e405a24c91683b497cfa4",
-  "app/src/pages/ComponentsContent.jsx": "c34701fd3521940f3e3a29eb006ec4611046bd5a",
+  "app/src/pages/ComponentsContent.jsx": "117baa30d948a247e4f6bed33173c42edc1d1553",
   "app/src/pages/ConnectorsContent.jsx": "5dda91ef422487037753ee5bcd3e2c7c3146c804",
   "app/src/pages/DocsContent.jsx": "c0269d663c3714d424b457e391be4bcf94b39d61",
   "app/src/pages/FoundationsContent.jsx": "d6a7ef8824315651c2b0c9b6a6a643045d835554",
   "app/src/pages/HealthContent.jsx": "c5be99be49f7638b1e4a7ad706d41cd27ffaacb3",
-  "app/src/pages/HistoryContent.jsx": "f5028d6d95431953021210dad11b604942a8290a",
+  "app/src/pages/HistoryContent.jsx": "58c95f9f04f627f4ace775856017a0a456684305",
   "app/src/pages/NotAgainContent.jsx": "855f6127c6083bd96a12352d6830412756dfc1a4",
   "app/src/pages/PlaygroundContent.jsx": "a1605a8dff002773becc930a3b2903213dc38ab4",
   "app/src/pages/SystemMapContent.jsx": "e7ae9cf8c3ae71988bb5196d383892e08c031c65",
@@ -23,12 +23,12 @@
   "app/src/pages/WorkDrawer.jsx": "a72ec00a2b01df681890034467b1a8b0c57200f6",
   "app/src/templates/PicturePins.jsx": "edaa3cc5014045777841df01d91bc6d63f17d79e",
   "app/src/templates/Workbench.jsx": "cfee99e68bf68975c7eed0622c6204402e300531",
-  "app/src/templates/MarkUp.jsx": "b9d266e474bed63b3128f47f1d3206fbb172bb05",
-  "app/src/templates/WorkDock.jsx": "8bd954bd61a26da2f496ff65eb5b61e481495fed",
+  "app/src/templates/MarkUp.jsx": "523ae20015fcfcda796d4c167890a1c64ff4d344",
+  "app/src/templates/WorkDock.jsx": "ae6a0e6449d4dedd134438907c7aefb36b84f7c5",
   "app/src/templates/ReadingDrawer.jsx": "73f72d5052fed49e469d67ba06cb10d43b112bee",
   "app/src/templates/FixPlan.jsx": "1165cc07e1a90840757eab340f1afd137395ff34",
   "app/src/templates/RunStatus.jsx": "30eb67c6b4cbcdfa032972af3e68d66d671c79fb",
-  "app/src/templates/TermChat.jsx": "89cf31bd975782e7ce7dfdd551a29b675553bdd8"
+  "app/src/templates/TermChat.jsx": "0e7edede6b3a0b32bc0ee7d1f2bf371fcec08884"
  },
  "routes": {
   "#/work": true,
@@ -50,5 +50,5 @@
  "ok": true,
  "clean": 210,
  "total": 210,
- "texts": 27620
+ "texts": 28522
 }

@@ -38,7 +38,9 @@ const GAPS = new Set([0, 4, 8, 12, 16, 24]);
  * row is a Tag still has its title row level with the card beside it; strip: a row of cards you pick from that scrolls
  * sideways and snaps, each card a set width, the next one peeking (Elleta's Workbench A, 23 Nov: "the cards maybe can be
  * on the bottom and scroll across and i can pick them"); grid: the page's 12 columns inside the block, each child
- * placing itself with style gridColumn 'span n' (its edges on the page's columns, visual study 22 Nov).
+ * placing itself with style gridColumn 'span n' (its edges on the page's columns, visual study 22 Nov); panel: the fixed
+ * right panel beside a stage, like Figma's (Components, her yes 26 Nov): 300 wide, the surface with a line on its start
+ * edge, flush with the page's right edge and the work area's top and foot, scrolling on its own with 64 after its end.
  */
 /* fit: as tall as the page's own scroll box shows, less its padding and a foot where card shadows fade,
    so a list and its detail get the whole height under the tabs once the content scrolls them to the top
@@ -173,11 +175,11 @@ function useMore(ref, on) {
   return [more, step];
 }
 
-export default function Flow({ as: Tag = 'div', direction = 'column', gap = 16, wrap = false, swipe = false, fill = false, equal = false, grow, justify = 'start', align, span = 12, board = false, fit = false, fitKey, scroll = false, sticky = false, stretch = false, aside = false, bullets = false, inset = false, cards = false, head = false, strip = false, grid = false, children, ...rest }) {
+export default function Flow({ as: Tag = 'div', direction = 'column', gap = 16, wrap = false, swipe = false, fill = false, equal = false, grow, justify = 'start', align, span = 12, board = false, fit = false, fitKey, scroll = false, sticky = false, stretch = false, aside = false, bullets = false, inset = false, cards = false, head = false, strip = false, grid = false, panel = false, children, ...rest }) {
   const [boardRef, boardSize] = useToBottom(board);
   const [fitRef, fitSize] = useFull(fit, fitKey);
   if (!GAPS.has(gap)) throw new Error(`Flow: gap ${gap} is not on the spacing scale (0, 4, 8, 12, 16, 24)`);
-  const cls = ['chip-flow', `chip-flow--${direction}`, board ? 'chip-flow--board' : '', fit ? 'chip-flow--fit' : '', scroll ? 'chip-flow--scroll' : '', scroll === 'wide' ? 'chip-flow--scroll-wide' : '', sticky ? 'chip-flow--sticky' : '', `chip-flow--gap-${gap}`, wrap ? 'chip-flow--wrap' : '', swipe ? 'chip-flow--swipe' : '', fill ? 'chip-flow--fill' : '', equal ? 'chip-flow--equal' : '', grow ? `chip-flow--grow-${grow}` : '', justify !== 'start' ? `chip-flow--${justify}` : '', align === 'center' ? 'chip-flow--center-items' : align === 'start' ? 'chip-flow--start-items' : align === 'end' ? 'chip-flow--end-items' : '', stretch ? 'chip-flow--stretch' : '', aside ? 'chip-flow--aside' : '', bullets ? 'chip-flow--bullets' : '', inset ? 'chip-flow--inset' : '', cards ? 'chip-flow--cards' : '', cards === 'bento' ? 'chip-flow--bento' : '', head ? 'chip-flow--head' : '', strip ? 'chip-flow--strip' : '', grid ? 'chip-flow--grid' : '', `chip-span-${span}`]
+  const cls = ['chip-flow', `chip-flow--${direction}`, board ? 'chip-flow--board' : '', fit ? 'chip-flow--fit' : '', scroll ? 'chip-flow--scroll' : '', scroll === 'wide' ? 'chip-flow--scroll-wide' : '', sticky ? 'chip-flow--sticky' : '', `chip-flow--gap-${gap}`, wrap ? 'chip-flow--wrap' : '', swipe ? 'chip-flow--swipe' : '', fill ? 'chip-flow--fill' : '', equal ? 'chip-flow--equal' : '', grow ? `chip-flow--grow-${grow}` : '', justify !== 'start' ? `chip-flow--${justify}` : '', align === 'center' ? 'chip-flow--center-items' : align === 'start' ? 'chip-flow--start-items' : align === 'end' ? 'chip-flow--end-items' : '', stretch ? 'chip-flow--stretch' : '', aside ? 'chip-flow--aside' : '', bullets ? 'chip-flow--bullets' : '', inset ? 'chip-flow--inset' : '', cards ? 'chip-flow--cards' : '', cards === 'bento' ? 'chip-flow--bento' : '', head ? 'chip-flow--head' : '', strip ? 'chip-flow--strip' : '', grid ? 'chip-flow--grid' : '', panel ? 'chip-flow--panel' : '', `chip-span-${span}`]
     .filter(Boolean)
     .join(' ');
   const [more, step] = useMore(boardRef, board);
