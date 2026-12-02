@@ -38,6 +38,10 @@ const localConfig = (() => {
     return {};
   }
 })();
+// Under construction switch (2 Dec 2026): Playground and Team show only when she turns it on, on her own Mac:
+// CHIP_UNDER_CONSTRUCTION=1 at start, or "underConstruction": true in the git-ignored chip.config.local.json. Off otherwise.
+export const underConstructionOn = (environment = env, config = localConfig) => environment.CHIP_UNDER_CONSTRUCTION === '1' || config.underConstruction === true;
+export const UNDER_CONSTRUCTION = underConstructionOn();
 export const CHIP_CLAUDE_MODEL = env.CHIP_CLAUDE_MODEL || localConfig.claudeModel || 'sonnet';
 export const NOTION_API_TOKEN = env.NOTION_API_TOKEN || '';
 export const BELLA_DIR = bellaDir();

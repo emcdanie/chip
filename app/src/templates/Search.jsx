@@ -22,6 +22,7 @@ import ListRow from '@bella/components/ListRow/ListRow';
 import TextStack from '@bella/components/TextStack/TextStack';
 import Flow from './Flow.jsx';
 import useCached from './useCached.js';
+import { visibleEntries } from './underConstruction.js';
 
 export const PAGES = [
   { id: 'work', label: 'Work', where: 'Page · CHIP project' },
@@ -56,7 +57,7 @@ export function find(q, parts, kind = 'all') {
   const squash = (x) => x.toLowerCase().replace(/[\s_-]+/g, '');
   const n = squash(t);
   const rank = (name, about = '') => (squash(name).startsWith(n) ? 0 : squash(name).includes(n) ? 1 : about.toLowerCase().includes(t) ? 2 : -1);
-  const pages = PAGES.map((p) => ({ key: `page:${p.id}`, title: p.label, where: p.where, href: p.href ?? `#/${p.id}`, r: rank(p.label) }));
+  const pages = visibleEntries(PAGES).map((p) => ({ key: `page:${p.id}`, title: p.label, where: p.where, href: p.href ?? `#/${p.id}`, r: rank(p.label) }));
   const comps = parts.map((c) => ({ key: `part:${c.name}`, title: c.name, where: `Part · ${c.category ?? 'BELLA'}`, href: `#/system/components/${encodeURIComponent(c.id ?? c.name)}`, r: rank(c.name, c.description ?? '') }));
   return [...(kind === 'part' ? [] : pages), ...(kind === 'page' ? [] : comps)].filter((x) => x.r >= 0).sort((a, b) => a.r - b.r || a.title.localeCompare(b.title)).slice(0, MAX);
 }

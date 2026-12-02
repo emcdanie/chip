@@ -18,7 +18,7 @@ import { homedir } from 'node:os';
 import { listAll } from './providers/index.mjs';
 import * as host from './host/registry.js';
 import { logUsage, claudeToday, usageWeek } from './lib/usage.mjs';
-import { CHIP_CLAUDE_DAILY, BELLA_DIR } from './lib/config.mjs';
+import { CHIP_CLAUDE_DAILY, BELLA_DIR, UNDER_CONSTRUCTION } from './lib/config.mjs';
 import * as bellaWork from './lib/bella-work.mjs';
 import { barState, barStream, barImg } from './lib/bar.mjs';
 import { readVisibility, setVisibility, compare } from './lib/atlas-extras.mjs';
@@ -233,6 +233,11 @@ app.post('/figma-test', async (req, res) => {
   } catch {
     res.status(502).json({ ok: false, says: 'CHIP could not reach Figma. Check the connection and try again.' });
   }
+});
+// the Under construction switch (lib/config.mjs): the app asks once before it draws
+app.get('/under-construction', (req, res) => {
+  if (!sameApp(req, res, { post: false })) return;
+  res.json({ on: UNDER_CONSTRUCTION });
 });
 app.get('/host', (req, res) => {
   if (!sameApp(req, res, { post: false })) return;

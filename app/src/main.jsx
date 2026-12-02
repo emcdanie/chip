@@ -22,6 +22,8 @@ import { openAtTop, focusPageTitle } from './templates/Screen.jsx';
 import RunPlanHost from './templates/RunPlan.jsx';
 import PageGuard from './templates/PageGuard.jsx';
 import { canon } from './templates/routes.js';
+import { routeGate, setUnderConstruction } from './templates/underConstruction.js';
+import UnderConstruction from './pages/UnderConstruction.jsx';
 
 // Pages on the CHIP / Screen template. The retired app (App.jsx) and the Kit are no longer reachable: every
 // other address opens its current page (templates/routes.js canon, checked by scripts/route-check.mjs). The Playground lists these too
@@ -53,6 +55,7 @@ function Page({ hash }) {
   // Work and Health are their own items (her pick B, 23 Nov); Components, Foundations and History are one System place
   // (Elleta, 23 Nov). The old addresses redirect in Root (templates/routes.js), so only new ones arrive here.
   const at = hash.split('?')[0];
+  if (routeGate(at)) return <UnderConstruction />;
   if (at === '#/not-again') return <NotAgain />;
   if (at === '#/playground') return <Playground />;
   if (at === '#/team') return <Team />;
@@ -102,6 +105,11 @@ warmPages();
 // (index.html, .chip-boot). After 3 seconds it draws anyway, so a missing font never leaves the window empty.
 const FACES = ['400 16px Lexend', '600 16px Lexend', '400 16px "Geist Mono"', '600 16px "Geist Mono"'];
 const fonts = document.fonts ? Promise.all(FACES.map((f) => document.fonts.load(f))) : Promise.resolve();
-Promise.race([fonts, new Promise((r) => setTimeout(r, 3000))])
+// the Under construction switch (server/lib/config.mjs) is read before the first page draws; a failed read means off
+const switchRead = fetch('/under-construction')
+  .then((r) => r.json())
+  .then((j) => setUnderConstruction(j?.on === true))
+  .catch(() => {});
+Promise.race([Promise.all([fonts, switchRead]), new Promise((r) => setTimeout(r, 3000))])
   .catch(() => {})
   .then(() => createRoot(document.getElementById('root')).render(<Root />));

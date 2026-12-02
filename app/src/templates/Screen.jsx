@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import useCached from './useCached.js';
 import SideMenu from '@bella/components/SideMenu/SideMenu';
+import { visibleEntries, underConstructionOn } from './underConstruction.js';
 import NavList from '@bella/components/NavList/NavList';
 import Menu, { MenuItem } from '@bella/components/Menu/Menu';
 import BellaScreen from '@bella/components/Screen/Screen';
@@ -215,7 +216,7 @@ function menuModel({ place, tab, projects, needs }) {
   // one current item (Elleta, 23 Nov): Needs you wins over Work, a named project over Work
   const workHere = place === 'work' && !needsHere && !project;
   return {
-    items: [
+    items: visibleEntries([
       { label: 'Work', href: '#/work', icon: 'CheckCircle', current: workHere },
       { label: 'Health', href: '#/health', icon: 'Activity', current: place === 'health' },
       // on Components the part list opens under System (approved A, 23 Nov): the page portals it into this slot
@@ -223,7 +224,7 @@ function menuModel({ place, tab, projects, needs }) {
       { label: 'Playground', href: '#/playground', icon: 'Play', current: place === 'playground' },
       { label: 'Needs you', href: '#/work?filter=needs', icon: 'Bell', badge: needs || undefined, current: needsHere },
       { label: 'Not again', href: '#/not-again', icon: 'Book', current: place === 'not-again' },
-    ],
+    ]),
     pinned: [{ label: 'Processes', href: '#/system-map', icon: 'Map', current: place === 'map' }],
     // every project opens the new board (23 Nov: "the old board show when i click projects like site")
     // the side menu's Projects set the Work board's project filter and put the project in the breadcrumb (picked A, 22 Nov:
@@ -231,11 +232,11 @@ function menuModel({ place, tab, projects, needs }) {
     // no Projects in the side menu for the demo (Elleta, 24 Nov morning review): the Work board's project chips pick a
     // project; a project's address (#/work?project=) still works
     projects: [],
-    foot: [
+    foot: visibleEntries([
       { label: 'Team', href: '#/team', icon: 'Group', current: place === 'team' },
       // named for what it holds until there are settings (Elleta, 24 Nov morning review)
       { label: 'Connectors', href: '#/connectors', icon: 'Network', current: place === 'settings' },
-    ],
+    ]),
   };
 }
 
@@ -406,7 +407,7 @@ export default function Screen({ place, header, tabs, children }) {
           {/* the bell is notifications only (CLAUDE.md Navigation), with its count beside it when a session came back or
               something needs her (24 Nov); the Sessions panel opens from the running indicator and ⌘J */}
           <BellButton />
-          {header?.actions ?? (['projects', 'work', 'health', 'playground'].includes(place) ? <NewTask /> : null)}
+          {header?.actions ?? (['projects', 'work', 'health', ...(underConstructionOn() ? ['playground'] : [])].includes(place) ? <NewTask /> : null)}
         </>
       }
       tabs={tabs ? { items: tabs.items, value: tabs.value, onChange: tabs.onChange, label: tabs.label, idBase: tabs.idBase } : undefined}
