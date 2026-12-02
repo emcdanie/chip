@@ -38,6 +38,9 @@ jobs:
           repository: emcdanie/bella
           ref: ${{ steps.bella.outputs.ref }}
           path: bella-parts
+      # CHIP only builds against a chip/* branch of BELLA; name the checkout chip/parts-dev (local only) so BELLA main counts.
+      - name: Name the BELLA checkout chip/parts-dev
+        run: git -C bella-parts switch -c chip/parts-dev
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -86,6 +89,9 @@ jobs:
           repository: emcdanie/bella
           ref: ${{ steps.bella.outputs.ref }}
           path: bella-parts
+      # CHIP only builds against a chip/* branch of BELLA; name the checkout chip/parts-dev (local only) so BELLA main counts.
+      - name: Name the BELLA checkout chip/parts-dev
+        run: git -C bella-parts switch -c chip/parts-dev
       - uses: actions/setup-node@v4
         with:
           node-version: 20
