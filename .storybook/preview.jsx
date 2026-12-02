@@ -30,6 +30,9 @@ export default {
       // the page takes the theme's own background (2 Dec 2026: in Chip dark the light text sat on Storybook's white,
       // 1.16:1, so every dark story failed contrast)
       document.body.style.background = 'var(--color-background-default)';
+      // and the theme's body type, so loose text in a story is never the browser's serif (2 Dec 2026)
+      document.body.style.fontFamily = 'var(--typography-body-default-font-family)';
+      document.body.style.color = 'var(--color-content-default)';
       return Story();
     },
   ],
