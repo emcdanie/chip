@@ -105,3 +105,7 @@ A job is not done while it sits on a side branch. When its checks pass, it is sh
 ## Ready means wired and tested (2 Dec 2026)
 
 A foundation (the brain, a skill, a rule set) is called ready only after a fresh builder, started cold, has used it to make one real thing in Figma or code, and that thing passed its checks. Built on a branch is not ready; built but not connected to Claude, Figma, Storybook and CHIP is not ready. Why: she was told the system was ready to make artifacts while the BELLA brain was on a side branch and the only brain Claude could reach was a course demo, and a day of work came back off system.
+
+## Build what she already knows, don't research it again (2 Dec 2026)
+
+Her references (Brad Frost's course, TJ Pitre, Nathan Curtis, Christine Vallaure, Anthropic's context engineering) are already learned. A session turns them into checks that run on their own (hooks, the brain's file check, a cold builder test), never into another summary for her. Before any research, read `context-engineering-refs-2dec.md` in the coordinator's notes and her course notes; research only what they don't cover. Why: each new session rediscovered the same principles and handed them back to her, while nothing enforced them.
