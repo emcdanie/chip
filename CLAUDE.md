@@ -5,6 +5,7 @@ CHIP is the local bridge for the BELLA design system (`~/DEV/_worktrees/bella/ch
 **IMPORTANT: YOU MUST READ BEFORE BUILDING, EVERY SESSION, EVERY COPY OF CHIP.** This page, then the "READ FIRST" block of `~/DEV/_worktrees/bella/chip-theme/docs/agents/maintaining.md`, then the note for your page in `~/DEV/chip/docs/rules/` (table below). Always that full path: a job copy under `~/DEV/_worktrees/chip/` can hold an older rules page and no notes (2 Dec 2026: every builder copy was missing the day's rules, and the work came back off brand). Briefs paste both blocks verbatim and quote her words as written.
 
 **IMPORTANT: THE SKILLS EVERY BUILD USES** (2 Dec 2026). Why: the skills hold the checks that keep work aligned and on brand.
+- Before building anything: ask the `bella-brain` tools (search, get_part, get_token) for the real part and tokens, and run its `check_file` on every file you change before calling it done (2 Dec 2026). Never the course demo brain (eddie-brain): it is a different system.
 - Any Figma write: `figma-use` first, `figma-pixel-perfect` before and after, then `node scripts/figma-lint.mjs` to 0.
 - A new BELLA part: `new-component`. Anything built on BELLA: `bella-on-rails`.
 - Before anything is called done: `ui-polish-pass`, then the widths in rule 3.
