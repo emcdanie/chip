@@ -109,3 +109,9 @@ A foundation (the brain, a skill, a rule set) is called ready only after a fresh
 ## Build what she already knows, don't research it again (2 Dec 2026)
 
 Her references (Brad Frost's course, TJ Pitre, Nathan Curtis, Christine Vallaure, Anthropic's context engineering) are already learned. A session turns them into checks that run on their own (hooks, the brain's file check, a cold builder test), never into another summary for her. Before any research, read `context-engineering-refs-2dec.md` in the coordinator's notes and her course notes; research only what they don't cover. Why: each new session rediscovered the same principles and handed them back to her, while nothing enforced them.
+
+## Pages made for her are on system (2 Dec 2026)
+
+Every page, map or mock made for her is built from BELLA's tokens and parts and passes bella-brain's `check_file` at 0 before she sees it, the same as product code. Why: the system map made tonight looked on brand but had 84 off-system values, and she asked whether it was on system.
+
+"Figma lint" means TJ Pitre's checks (Southleft's FigmaLint and the Figma console tools: descriptions, properties, tokens, machine-readable), run on components and on whole pages. `scripts/figma-lint.mjs` is CHIP's own extra count, not a replacement (2 Dec 2026).
