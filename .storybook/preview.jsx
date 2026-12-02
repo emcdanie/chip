@@ -27,6 +27,9 @@ export default {
   decorators: [
     (Story, context) => {
       document.documentElement.setAttribute('data-theme', chipTheme(context.globals.theme));
+      // the page takes the theme's own background (2 Dec 2026: in Chip dark the light text sat on Storybook's white,
+      // 1.16:1, so every dark story failed contrast)
+      document.body.style.background = 'var(--color-background-default)';
       return Story();
     },
   ],
