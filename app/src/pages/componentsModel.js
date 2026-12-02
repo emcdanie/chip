@@ -226,14 +226,35 @@ export function studioChecks({ part, checks, drift, lint, gate, gaps, gapsAt, li
   return rows;
 }
 
-/** The fixes a part's checks suggest, one per thing to change, all picked to start. */
+/* A spec field in plain words (2 Dec 2026: the Quality list showed "variant=primary, state=default, … .paddingTop"):
+   the last field, camelCase split, "values" read as the options, a link named for its place. "size.values" → "size
+   options", "variant=primary, …, disabled=false.paddingTop" → "padding top", "links.storybook" → "Storybook link". */
+export function plainField(key) {
+  const parts = String(key ?? '').replace(/^props\.|^tokens\./, '').split('.');
+  const last = parts.at(-1) ?? '';
+  const words = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ').toLowerCase();
+  if (parts[0] === 'links' && parts.length > 1) return `${cap(last)} link`;
+  if (last === 'values' && parts.length > 1) return `${words(parts.at(-2))} options`;
+  return words(last);
+}
+
+/** The fixes a part's checks suggest, one per thing to change, all picked to start. say and plain are what she reads;
+ *  verb, key and line are the exact detail the builder's brief carries. */
 export function studioFixes({ part, rows, findings = [] }) {
   const out = [];
-  for (const a of findings) out.push({ id: `finding-${a.key}`, area: a.title, verb: 'Raise', key: `${a.title.toLowerCase()} contrast`, line: `${a.title}: ${a.contrast.label} measures ${a.contrast.ratio.toFixed(2)}:1, needs ${a.contrast.bar}:1.` });
+  for (const a of findings) {
+    const line = `${a.title}: ${a.contrast.label} measures ${a.contrast.ratio.toFixed(2)}:1, needs ${a.contrast.bar}:1.`;
+    out.push({ id: `finding-${a.key}`, area: a.title, verb: 'Raise', key: `${a.title.toLowerCase()} contrast`, say: `Raise ${a.title.toLowerCase()} contrast`, line, plain: line });
+  }
   const parity = rows.find((r) => r.id === 'parity' && r.tone === 'danger');
-  for (const f of parity?.items.filter((i) => i.fails) ?? []) out.push({ id: `parity-${f.title}`, area: 'Figma parity', verb: 'Bring Figma level on', key: f.title.replace(/^props\.|^tokens\./, ''), line: `${part.name}'s ${f.title} differs between Figma and code (${part.name}.spec.yaml, mismatch).` });
-  for (const r of rows.filter((x) => x.tone === 'danger' && !['parity', 'gate', 'lint'].includes(x.id)))
-    out.push({ id: `check-${r.id}`, area: r.title, verb: 'Add', key: r.title.toLowerCase(), line: r.items[0]?.value ?? `${r.title} fails for ${part.name}.` });
+  for (const f of parity?.items.filter((i) => i.fails) ?? []) {
+    const field = plainField(f.title);
+    out.push({ id: `parity-${f.title}`, area: 'Figma parity', verb: 'Bring Figma level on', key: f.title.replace(/^props\.|^tokens\./, ''), say: `Figma: ${field}`, line: `${part.name}'s ${f.title} differs between Figma and code (${part.name}.spec.yaml, mismatch).`, plain: `${cap(field)} in Figma differs from the code.` });
+  }
+  for (const r of rows.filter((x) => x.tone === 'danger' && !['parity', 'gate', 'lint'].includes(x.id))) {
+    const line = r.items[0]?.value ?? `${r.title} fails for ${part.name}.`;
+    out.push({ id: `check-${r.id}`, area: r.title, verb: 'Add', key: r.title.toLowerCase(), say: `Add ${r.title.toLowerCase()}`, line, plain: line });
+  }
   return out;
 }
 
