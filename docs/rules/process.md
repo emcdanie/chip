@@ -101,3 +101,7 @@ BELLA's rules do not reach this repo by themselves. Every time, before touching 
 ## Done means she can see it (2 Dec 2026)
 
 A job is not done while it sits on a side branch. When its checks pass, it is shown running in CHIP or Storybook the same day, and on her yes it goes into the line CHIP and Storybook run from. Every report says which jobs are finished but not yet in that line. Why: at the end of a long day she had a finished accordion, brain and Welcome page and could see none of them.
+
+## Ready means wired and tested (2 Dec 2026)
+
+A foundation (the brain, a skill, a rule set) is called ready only after a fresh builder, started cold, has used it to make one real thing in Figma or code, and that thing passed its checks. Built on a branch is not ready; built but not connected to Claude, Figma, Storybook and CHIP is not ready. Why: she was told the system was ready to make artifacts while the BELLA brain was on a side branch and the only brain Claude could reach was a course demo, and a day of work came back off system.
