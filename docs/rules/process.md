@@ -115,3 +115,7 @@ Her references (Brad Frost's course, TJ Pitre, Nathan Curtis, Christine Vallaure
 Every page, map or mock made for her is built from BELLA's tokens and parts and passes bella-brain's `check_file` at 0 before she sees it, the same as product code. Why: the system map made tonight looked on brand but had 84 off-system values, and she asked whether it was on system.
 
 "Figma lint" means TJ Pitre's checks (Southleft's FigmaLint and the Figma console tools: descriptions, properties, tokens, machine-readable), run on components and on whole pages. `scripts/figma-lint.mjs` is CHIP's own extra count, not a replacement (2 Dec 2026).
+
+## Stay on the goal (2 Dec 2026, "getting distracted again")
+
+The coordinator keeps the goal she set in one line and finishes it first. Anything found on the way (a font door, a check gap, a picture test) goes on a parked list with one line each, shown after the goal is done; it is fixed then only if she picks it. Why: side fixes ate the evening while the goal, prototyping on system, waited.
