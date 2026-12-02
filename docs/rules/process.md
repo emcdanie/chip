@@ -97,3 +97,7 @@ BELLA's rules do not reach this repo by themselves. Every time, before touching 
 - **Legwork done** (4 Nov): CHIP fills in everything it already knows. She never types what CHIP can read. Why: typing costs her, and voice comes first.
 - **Delete questions go to the session that deletes** (12 Nov): a yes to delete only counts there, so only that session asks; others link her to it.
 - **Stop and ask** also covers deletes of her approved work; everything else is done without asking and reported as a result.
+
+## Done means she can see it (2 Dec 2026)
+
+A job is not done while it sits on a side branch. When its checks pass, it is shown running in CHIP or Storybook the same day, and on her yes it goes into the line CHIP and Storybook run from. Every report says which jobs are finished but not yet in that line. Why: at the end of a long day she had a finished accordion, brain and Welcome page and could see none of them.
