@@ -57,6 +57,9 @@ jobs:
       - name: No px font sizes in app/src
         run: |
           if grep -rnE "font-size:[[:space:]]*[0-9.]+px|fontSize:[[:space:]]*['\"]?[0-9.]+(px)?['\"]?[,} ]" app/src; then echo "px font size in app/src"; exit 1; fi
+      # The screen-markup test draws on pictures with Python's image library (Pillow).
+      - name: Python image library for the screen-markup test
+        run: python3 -m pip install --quiet pillow
       - name: Server unit tests
         env:
           BELLA_DIR: ${{ github.workspace }}/bella-parts
