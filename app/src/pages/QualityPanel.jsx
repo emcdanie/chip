@@ -21,7 +21,6 @@ import StatusDot from '@bella/components/StatusDot/StatusDot';
 import Stat from '@bella/components/Stat/Stat';
 import Progress, { TargetMark } from '@bella/components/Progress/Progress';
 import ListRow, { ListRowGroup } from '@bella/components/ListRow/ListRow';
-import FilterChip from '@bella/components/FilterChip/FilterChip';
 import BranchGroup from '@bella/components/BranchGroup/BranchGroup';
 import Input from '@bella/components/Input/Input';
 import Button from '@bella/components/Button/Button';
@@ -30,10 +29,20 @@ import Marker from '@bella/components/Marker/Marker';
 import EmptyState from '@bella/components/EmptyState/EmptyState';
 import Flow from '../templates/Flow.jsx';
 import useCached from '../templates/useCached.js';
-import { A11Y_MODES, a11yFacts, a11yPins, barOf, rawText, readGroups, scorecard, searchGroups } from './qualityModel.js';
+import { a11yFacts, a11yPins, barOf, rawText, readGroups, scorecard, searchGroups } from './qualityModel.js';
 import { markOf } from '../templates/marks.js';
 
 const TONE = { ok: 'success', gap: 'attention', fail: 'danger', none: 'neutral' };
+/** The accessibility count in words, as the Checks card says its own: how many pass of all the facts, then how many to fix
+ *  and how many are not measured, so "0 of 6 pass" never reads as six failures when nothing was measured (25 Nov). short: the header's dot, whose
+ *  neighbour already says what is to fix. */
+export function accessCount(facts = [], { short = false } = {}) {
+  const all = facts.filter((f) => !f.na);
+  const pass = all.filter((f) => f.state === 'ok').length;
+  const fix = all.filter((f) => f.state === 'fail' || f.state === 'gap').length;
+  const none = all.filter((f) => f.state === 'none').length;
+  return { number: pass, words: [`of ${all.length} pass`, fix && !short ? `${fix} to fix` : null, none ? `${none} not measured` : null].filter(Boolean).join(' · ') };
+}
 const WORD = { ok: 'Passes', gap: 'Needs you', fail: 'Fails', none: 'Not measured' };
 const ratio = (v) => `${Number(v).toFixed(2)}:1`;
 const shown = (r) => (r.value == null || typeof r.value !== 'number' ? null : r.targetUnit === ':1' ? ratio(r.value) : String(r.value));
@@ -61,7 +70,7 @@ export function useQuality({ part, detail, studio, touch }) {
   return useMemo(() => {
     if (!part || !detail || !contract) return null;
     const propNames = (contract.props ?? []).map((p) => p.name);
-    const facts = a11yFacts({ a11y: contract.contract?.a11y ?? part.doc.a11y, anatomy: detail.anatomy, touch, propNames: [...new Set([...propNames, ...part.doc.props])], rendersAs: part.doc.rendersAs, minTarget: part.doc.minTarget });
+    const facts = a11yFacts({ a11y: contract.contract?.a11y ?? part.doc.a11y, anatomy: detail.anatomy, touch, propNames: [...new Set([...propNames, ...part.doc.props])], rendersAs: part.doc.rendersAs, minTarget: part.doc.minTarget, noColour: part.noColour });
     const card = scorecard({ facts, part, contract, visual, contractCheck, drift: studio?.drift, stories: studio?.stories });
     const groups = readGroups({ contract, tokens: part.doc.tokens, read: tokenValue });
     return { facts, pins: a11yPins(facts), card, groups, contract };
@@ -96,7 +105,8 @@ function TickBar({ label, tone, fill, target }) {
   );
 }
 
-/** A fact open: Measured, What it is, Why it matters, How it is measured, each a short bullet. */
+/** A fact open: Measured, Why it matters, How it is measured, each a short bullet. What it is stays the row's own line above
+ *  (25 Nov: the bullet repeated it word for word). */
 function FactBullets({ fact }) {
   const bar = barOf(fact);
   const numbered = typeof fact.value === 'number';
@@ -110,7 +120,6 @@ function FactBullets({ fact }) {
             {fact.target != null ? <>{' against '}<Tag tone="count">{fact.targetUnit === ':1' ? `${fact.target}:1` : `${fact.target}${fact.targetUnit === 'px' ? ' px' : ''}`}</Tag></> : null}
           </li>
         ) : null}
-        <li><strong>What it is </strong>{fact.what}</li>
         <li><strong>Why it matters </strong>{fact.why}</li>
         {sentencesOf(fact.state === 'none' ? fact.how : `${fact.how}${fact.source ? ` Source: ${fact.source}.` : ''}`).map((x, i) => (
           <li key={i}>{i === 0 ? <strong>How it is measured </strong> : null}{marked(x)}</li>
@@ -129,7 +138,7 @@ function FactsCard({ facts, all = facts, pins, open, setOpen }) {
   return (
     <Card>
       <Flow gap={8}>
-        <SectionHead title="Accessibility" titleLevel={3} number={all.filter((f) => f.state === 'ok').length} words={`of ${all.filter((f) => !f.na).length} pass`} />
+        <SectionHead title="Accessibility" titleLevel={3} {...accessCount(all)} />
         {/* rows with room between them and no left bar: the number names the row, the status dot and its word say the
             state (her review, 24 Nov: "too squished"; one status mark) */}
         <Flow gap={8} role="group" aria-label="Accessibility facts">
@@ -155,32 +164,6 @@ function FactsCard({ facts, all = facts, pins, open, setOpen }) {
   );
 }
 
-/** The first fact, small, for the Inspect tab: accessibility is not behind a tab (Elleta, 22 Nov: "the accessibility is too
- *  hidden"). It names the fact that needs her first (a fail, then a gap), else the first one. */
-/** bare: the fact row only, for a section of another card (Inspect's accordions, whose title carries the count). */
-export function AccessMini({ q, onOpen, bare = false }) {
-  if (!q) return null;
-  const first = q.facts.find((f) => f.state === 'fail') ?? q.facts.find((f) => f.state === 'gap') ?? q.facts[0];
-  if (!first) return null;
-  const pass = q.facts.filter((f) => f.state === 'ok').length;
-  const row = (
-    <ListRowGroup ariaLabel="First accessibility fact">
-      <ListRow layout="inline" title={first.name} description={first.what} valueLabel={<StatusDot tone={TONE[first.state]} label={first.word ?? WORD[first.state]} />} onClick={onOpen} />
-    </ListRowGroup>
-  );
-  if (bare) return row;
-  return (
-    <Card>
-      <Flow gap={8}>
-        <SectionHead title="Accessibility" titleLevel={3} number={pass} words={`of ${q.facts.filter((f) => !f.na).length} pass`} action={<Button variant="tertiary" size="sm" onClick={onOpen}>See all</Button>} />
-        <ListRowGroup ariaLabel="First accessibility fact">
-          <ListRow layout="inline" title={first.name} description={first.what} valueLabel={<StatusDot tone={TONE[first.state]} label={first.word ?? WORD[first.state]} />} onClick={onOpen} />
-        </ListRowGroup>
-      </Flow>
-    </Card>
-  );
-}
-
 /** The fact for the pin picked (the first one the view shows when none, or when the view hides it). */
 export function currentFact(q, mode, pick) {
   if (!q) return null;
@@ -189,24 +172,6 @@ export function currentFact(q, mode, pick) {
   return f ? { ...f, n: q.pins.find((p) => p.key === f.id).n } : null;
 }
 
-/** Title, the tools (what to show) and the stage the page passes in; the fact card sits at the top of the right panel. */
-export function QualityCentre({ q, part, mode, setMode, children }) {
-  if (!q) return <EmptyState size="lane" {...markOf('⏳')} title={`Reading ${part.name}`} line="Fetching its contract and checks." />;
-  return (
-    <Flow gap={16} grow="last">
-      <Flow gap={8}>
-        <SectionHead title={`${part.name} · accessibility`} titleLevel={3} />
-        <TextStack subtitle={`${q.pins.length} facts on the part. Pick one to see why it matters and how it is measured.`} />
-        <Flow direction="row" gap={8} wrap role="group" aria-label="Show">
-          {A11Y_MODES.map((m) => (
-            <FilterChip key={m.id} size="compact" pressed={mode === m.id} onClick={() => setMode(m.id)}>{m.label}</FilterChip>
-          ))}
-        </Flow>
-      </Flow>
-      <Flow gap={16} grow="first">{children}</Flow>
-    </Flow>
-  );
-}
 export const visiblePins = (q, mode) => (q ? q.pins.filter((p) => mode === 'all' || p.modes.includes(mode)) : []);
 
 /* ---------------- B: the scorecard ---------------- */

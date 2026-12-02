@@ -12,7 +12,7 @@ export const MAX_TEXT = 200_000;
 const DATA = () => process.env.CHIP_PROJECTS_DIR || DATA_DIR;
 const STORE = () => join(DATA(), 'projects.json');
 const MADE = () => join(DATA(), 'projects');
-const NOTES = ['CLAUDE.md', 'AGENTS.md', 'README.md'];
+export const NOTES = ['CLAUDE.md', 'AGENTS.md', 'README.md'];
 const HOME = () => process.env.CHIP_HOME || homedir();
 
 /* ---------- the NDA scan ---------- */
@@ -27,7 +27,7 @@ function terms() {
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** True when the text names a forbidden term (word boundary, any case). Never says which. */
 export const touchesNda = (text, list = terms()) => list.some((t) => new RegExp(`\\b${esc(t)}\\b`, 'i').test(text));
-const privateHeading = (text) => /^#{1,3}\s.*\b(NDA|private|confidential)\b/im.test(text) || /Public \/ Private:\s*private/i.test(text);
+export const privateHeading = (text) => /^#{1,3}\s.*\b(NDA|private|confidential)\b/im.test(text) || /Public \/ Private:\s*private/i.test(text);
 
 /* ---------- reading the text ---------- */
 const guess = (value, source, sure = false) => (value ? { value, source, sure } : null);
@@ -35,17 +35,39 @@ const FIGMA = /https:\/\/(?:www\.)?figma\.com\/(?:design|file|board)\/[\w-]+[^\s
 const REPO = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+/i;
 const CHIP_HOME_REF = /(?:~|\/Users\/[\w.-]+)\/[\w./-]+/;
 
+/* A name from the one line she typed (onboarding 26 Nov: the name was left blank): what comes before a colon or a dash
+   when that is short, a "called X" or "named X", else the first words before "for", "to", "that" and the like (four words when
+   that would leave one), with a leading "a" or "the" dropped. Always a guess, so the field stays editable with it filled in. */
+export function nameFromLine(text) {
+  const line = String(text ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+  if (!line) return '';
+  const cap = (s) => s.replace(/^\w/, (c) => c.toUpperCase()).slice(0, 60);
+  const called = line.match(/\b(?:called|named)\s+[“"']?([^“”"',.;:]{2,40})/i)?.[1];
+  if (called) return cap(called.trim());
+  const head = line.match(/^([^:–—-]{2,40})\s*[:–—-]\s+\S/)?.[1];
+  if (head && head.trim().split(/\s+/).length <= 5) return cap(head.trim());
+  const words = line.replace(/^(?:(?:it(?:'|’)s|it is|this is|we(?:'|’)re making|making)\s+)?(?:(?:a|an|the|my|our)\s+)?/i, '').split(/\s+/);
+  const stop = words.findIndex((w, i) => i > 0 && /^(for|to|that|which|who|with|where|so|about|on|in|of)$/i.test(w));
+  return cap(words.slice(0, stop > 1 ? Math.min(stop, 4) : 4).join(' ').replace(/[.,;:!?]+$/, ''));
+}
+
 /** What the text says, field by field. A field is null when the text does not say; sure is false for a guess. */
-export function understand(text, fileName = '') {
+export function understand(text, fileName = '', source = 'File name') {
   const lines = text.split('\n');
   const h1 = lines.find((l) => /^#\s+\S/.test(l));
   const base = String(fileName).replace(/\.(md|markdown|txt)$/i, '').replace(/^CLAUDE$|^README$|^AGENTS$/i, '');
-  const name = h1 ? guess(h1.replace(/^#\s+/, '').replace(/^(CLAUDE\.md|README)\s*[:\-–—]\s*/i, '').trim().slice(0, 60), 'First heading', true) : guess(base.slice(0, 60), 'File name');
+  // a heading that is only a file's name ("# CLAUDE.md") names nothing; the file, the folder or the line she typed does
+  const fromHead = h1 ? h1.replace(/^#\s+/, '').replace(/^(CLAUDE\.md|README(\.md)?|AGENTS\.md)\s*[:\-–—]\s*/i, '').trim().slice(0, 60) : '';
+  const headName = fromHead && !/^(CLAUDE|README|AGENTS)(\.md)?$/i.test(fromHead) ? fromHead : '';
+  const name = headName ? guess(headName, 'First heading', true) : base ? guess(base.slice(0, 60), source) : guess(nameFromLine(lines.filter((l) => !/^\s*#/.test(l)).join('\n')), fileName ? 'Guessed from the first line' : 'Guessed from your line');
   // what it is for: a "What / Purpose / About" section's first line, else the first prose line after the heading
   const at = lines.findIndex((l) => /^#{2,3}\s*(what( it is| is it)?|purpose|about|overview|goal|what it's for)\b/i.test(l));
   const prose = (from) => lines.slice(from).find((l) => l.trim() && !/^[#>|`\-*\d]/.test(l.trim()));
   const forLine = at >= 0 ? prose(at + 1) : prose(h1 ? lines.indexOf(h1) + 1 : 0);
-  const purpose = forLine ? guess(forLine.trim().slice(0, 200), at >= 0 ? 'The “what” section' : 'First paragraph', at >= 0) : null;
+  // "Test project: a checkout flow" gives its name before the colon and its purpose after it
+  const lineHead = !h1 && !base ? String(nameFromLine(forLine ?? '')) : '';
+  const forText = forLine && lineHead && forLine.trim().toLowerCase().startsWith(lineHead.toLowerCase()) ? forLine.trim().slice(lineHead.length).replace(/^\s*[:–—-]\s*/, '') || forLine.trim() : forLine?.trim();
+  const purpose = forLine ? guess(forText.replace(/^\w/, (c) => c.toUpperCase()).slice(0, 200), at >= 0 ? 'The “what” section' : 'First paragraph', at >= 0) : null;
   const gh = text.match(REPO)?.[0];
   const local = text.match(CHIP_HOME_REF)?.[0];
   const repo = gh ? guess(gh, 'A GitHub link in the text', true) : local ? guess(local.replace(/[).,;]+$/, ''), 'A folder path in the text') : null;
@@ -67,7 +89,7 @@ export function readDropped(text, fileName = '') {
 }
 
 /* ---------- Connect a folder: list and read under the home folder only ---------- */
-function underHome(p) {
+export function underHome(p) {
   if (typeof p !== 'string' || p.includes('\0')) throw new Error('Not a folder');
   const want = p.replace(/^~(?=\/|$)/, HOME());
   if (!want.startsWith(sep)) throw new Error('Not a folder');
@@ -91,10 +113,10 @@ export function readFolder(dir) {
   const found = NOTES.filter((n) => existsSync(join(real, n)) && statSync(join(real, n)).isFile());
   const first = found.find((n) => n !== 'AGENTS.md') ?? found[0];
   const folderName = real.split(sep).pop();
-  if (!first) return { ok: true, folder: real, fields: { ...understand('', folderName), repo: guess(real, 'The folder you picked', true), rules: null }, found: [] };
+  if (!first) return { ok: true, folder: real, fields: { ...understand('', folderName, 'Folder name'), repo: guess(real, 'The folder you picked', true), rules: null }, found: [] };
   const text = readFileSync(join(real, first), 'utf8').slice(0, MAX_TEXT);
   if (touchesNda(text) || privateHeading(text)) return { ok: false, refused: 'private', message: 'This looks like private work. CHIP is public, so it will not read it.' };
-  const f = understand(text, folderName);
+  const f = understand(text, folderName, 'Folder name');
   return { ok: true, folder: real, found, fields: { ...f, name: f.name ?? guess(folderName, 'Folder name'), repo: guess(real, 'The folder you picked', true), rules: found.length ? guess(found.join(', '), 'Files in the folder', true) : null } };
 }
 
@@ -110,11 +132,20 @@ export function readStore() {
 const write = (projects) => (mkdirSync(DATA(), { recursive: true }), writeFileSync(STORE(), JSON.stringify({ projects }, null, 2) + '\n'));
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
 
-/** What Set up will create, for the plan sheet: nothing is written. */
+/** What Set up will create, for the plan sheet: nothing is written. Each line says what the app really shows today: the
+ *  side menu has no Projects while the demo layout stands (24 Nov), so the plan names the Work board's project chip, the
+ *  place a new project appears (onboarding 26 Nov: the plan promised a side-menu entry that never came). `reads` says
+ *  what CHIP will read for it: its own folder, or nothing until one is connected (it never borrows CHIP's). */
 export function setupPlan(fields) {
   const id = slug(fields?.name);
   if (!id) throw new Error('A name is needed');
-  return { id, creates: [`A “${String(fields.name).slice(0, 60)}” entry under Projects in the side menu`, `A board scope, so the Work board can filter to ${String(fields.name).slice(0, 60)}`, `A notes folder at data/projects/${id}/notes`, `A handoff file at data/projects/${id}/handoff.md`] };
+  const name = String(fields.name).trim().slice(0, 60);
+  const folder = typeof fields.repo === 'string' && /^[/~]/.test(fields.repo.trim()) ? fields.repo.trim() : '';
+  return {
+    id,
+    creates: [`A “${name}” chip on the Work board, so the board can filter to ${name}`, `A notes folder at data/projects/${id}/notes`, `A handoff file at data/projects/${id}/handoff.md`],
+    reads: folder ? `Its branches and pull requests, read from ${folder.split('/').pop()}` : 'No branches or pull requests until you connect its folder',
+  };
 }
 
 /** Writes the record, the notes folder and the handoff file. Returns the record. Undo is removeProject. */

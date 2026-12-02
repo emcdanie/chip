@@ -25,7 +25,9 @@ import Toasts from '../templates/Toasts.jsx';
 import useCached from '../templates/useCached.js';
 import { FIX, LIBRARY, stateOf, stepsOf, useNotAgain } from './notAgainModel.js';
 import { handOff } from './healthModel.js';
-import { planRun } from '../templates/RunPlan.jsx';
+import ReadingDrawer, { ReadingTable } from '../templates/ReadingDrawer.jsx';
+import { measuredMinutes, useFixPlan } from '../templates/FixPlan.jsx';
+import Marker from '@bella/components/Marker/Marker';
 import { markOf } from '../templates/marks.js';
 
 export const STATES = ['suggested', 'running', 'your-call', 'kept', 'gate-fails', 'library'];
@@ -160,17 +162,37 @@ function Banner({ state, data, busy, act }) {
 
 /* Every saved fix CHIP can run: its trigger, how often it ran and was kept
    (the run log, the stats' source), and Run on the parts its check finds now. */
-/* Run them all (review 24 Nov): one plan for every saved fix that has parts to work on now, one step per fix, opened to
-   approve, edit or close first; nothing runs before. Each part's own brief comes from /gaps, as a single fix's run does. */
-async function runAll(todo) {
-  const r = await fetch('/gaps');
-  const gaps = (await r.json().catch(() => ({}))).gaps ?? {};
-  const lines = todo.flatMap(({ f, parts }) => [`${f.name} (${plural(parts.length, 'part')}):`, ...parts.map((n) => `- ${gaps[f.check]?.[n]?.brief ?? `${f.name}: ${n}`}`)]);
-  const brief = [`Run ${fixes(todo.length)} from the Library, one after the other. For each part:`, ...lines, 'Change only what each line names. Ask before changing a token.'].join('\n');
-  const steps = todo.map(({ f, parts }) => ({ id: f.check, title: f.name, line: `${plural(parts.length, 'part')}: ${parts.slice(0, 4).join(', ')}${parts.length > 4 ? ` and ${parts.length - 4} more` : ''}` }));
+/* A plan drawer: the one fix-plan pattern Health's drawers use (templates/FixPlan.jsx): one line that answers, the data
+   first, the recommended plan with its steps, Takes, You do and Expect, and Start in the footer. Start opens the plan
+   sheet to approve (numbered steps); nothing runs before. plan null = closed. */
+function PlanDrawer({ plan, label, status, answer, table, source, onClose }) {
+  const fix = useFixPlan(plan, onClose);
+  return (
+    <ReadingDrawer open={!!plan} onClose={onClose} label={label} status={status} answer={answer} source={source} footer={fix.footer} footerNote={fix.footerNote} notice={fix.notice}>
+      {table}
+      {fix.body}
+    </ReadingDrawer>
+  );
+}
+
+/* Run them all (review 24 Nov): one plan for every saved fix that has parts to work on now, one step per fix. Each
+   part's own brief comes from /gaps, as a single fix's run does. */
+function runAllPlan(todo, data) {
+  const lines = todo.flatMap(({ f, parts }) => [`${f.name} (${plural(parts.length, 'part')}):`, ...parts.map((n) => `- ${data.gaps[f.check]?.[n]?.brief ?? `${f.name}: ${n}`}`)]);
   const total = todo.reduce((s, x) => s + x.parts.length, 0);
-  const run = await planRun({ title: `Run ${fixes(todo.length)}`, from: 'Not again', brief, steps, summary: `${fixes(todo.length)} on ${plural(total, 'part')}, one run, its card on Work` });
-  return run ? { planned: run } : null;
+  const few = (parts) => `${parts.slice(0, 4).join(', ')}${parts.length > 4 ? ` and ${parts.length - 4} more` : ''}`;
+  return {
+    title: `Run ${fixes(todo.length)}`,
+    from: 'Not again · Library',
+    summary: `${plural(todo.length, 'step')} in one run, one fix after the other, on ${plural(total, 'part')}.`,
+    brief: [`Run ${fixes(todo.length)} from the Library, one after the other.`, 'For each part:', ...lines, 'Change only what each line names. Ask before changing a token.'].join('\n'),
+    // one short line per fix for reading (no colon, so it stays a list of steps, not a parts table)
+    outline: todo.map(({ f, parts }) => `${f.name} on ${plural(parts.length, 'part')} (${few(parts)})`),
+    steps: todo.map(({ f, parts }) => ({ id: f.check, title: f.name, line: `${plural(parts.length, 'part')}: ${few(parts)}` })),
+    minutes: measuredMinutes(data.runs.filter((r) => /^Run \d+ saved fix/.test(String(r.title ?? '')))),
+    expect: 'one card on Work with a step per fix; works on a copy of BELLA; nothing is pushed.',
+    onRun: () => data.reload?.(),
+  };
 }
 
 function Library({ data, busy, act }) {
@@ -179,9 +201,10 @@ function Library({ data, busy, act }) {
   // the contrast fix acts only on parts with colours of their own (nothing to pair otherwise)
   const partsOf = (f) => (f.check === FIX.check ? data.pairable : Object.keys(data.gaps[f.check] ?? {}));
   const todo = LIBRARY.map((f) => ({ f, parts: partsOf(f) })).filter((x) => x.parts.length);
+  const [allOpen, setAllOpen] = useState(false);
   const allButton = (
-    // the plan opens first, as Make it permanent's does; nothing runs before it is approved
-    <Button variant="secondary" size="sm" disabled={!!busy || !todo.length} ariaLabel={todo.length ? `Run all ${fixes(todo.length)}` : 'Run all: nothing to fix now'} onClick={() => runAll(todo).then(() => data.reload?.()).catch(() => {})}>
+    // the plan opens first, in the fix-plan drawer; nothing runs before it is approved
+    <Button variant="secondary" size="sm" disabled={!!busy || !todo.length} ariaLabel={todo.length ? `Run all ${fixes(todo.length)}` : 'Run all: nothing to fix now'} onClick={() => setAllOpen(true)}>
       Run all
     </Button>
   );
@@ -200,7 +223,9 @@ function Library({ data, busy, act }) {
                 key={f.name}
                 layout="stacked"
                 title={f.name}
-                description={`When: ${f.trigger} · ${ran}${parts.length ? '' : ' · nothing to fix now'}`}
+                // every row is built the same (25 Nov rule "Rows in one list are built the same"): title, one line of the
+                // same three facts (when, runs, parts now), one button of the same kind and size; no icon on any row
+                description={`When: ${f.trigger} · ${ran} · ${parts.length ? `${plural(parts.length, 'part')} to fix now` : 'nothing to fix now'}`}
                 // every row has its button (review 24 Nov: Add contrast pair had none); with nothing to fix it is there, off,
                 // and the line says why
                 actionButton={
@@ -212,10 +237,39 @@ function Library({ data, busy, act }) {
             );
           })}
           {other.length ? (
-            <ListRow layout="stacked" title="Other agent runs" description={`${plural(other.length, 'run')} from other buttons · ${other.filter((r) => r.status === 'failed').length} stopped · ${other.filter((r) => r.status === 'kept').length} kept · in History`} />
+            <ListRow
+              layout="stacked"
+              title="Other agent runs"
+              description={`From other buttons · ${plural(other.length, 'run')} · ${other.filter((r) => r.status === 'kept').length} kept, ${other.filter((r) => r.status === 'failed').length} stopped`}
+              actionButton={
+                <Button variant="secondary" ariaLabel="Other agent runs in History" onClick={() => (window.location.hash = '#/system/history')}>
+                  History
+                </Button>
+              }
+            />
           ) : null}
         </Flow>
       </Flow>
+      <PlanDrawer
+        plan={allOpen && todo.length ? runAllPlan(todo, data) : null}
+        label="Run all saved fixes"
+        status={`${fixes(todo.length)} with parts to work on now`}
+        answer={<><Marker>{fixes(todo.length)}</Marker>{` have parts to work on now; one run does them all.`}</>}
+        table={
+          <ReadingTable
+            caption="The fixes the run covers"
+            unit="fixes"
+            density="compact"
+            rows={todo.map(({ f, parts }) => ({ key: f.check, fix: f.name, parts: parts.length }))}
+            columns={[
+              { key: 'fix', label: 'Fix' },
+              { key: 'parts', label: 'Parts', numeric: true },
+            ]}
+          />
+        }
+        source={{ from: "CHIP's checks of BELLA (/gaps) and its run log" }}
+        onClose={() => setAllOpen(false)}
+      />
     </Card>
   );
 }
@@ -230,29 +284,43 @@ const TREND = { up: 'more often than the week before', down: 'less often than th
 /* Make it permanent: the plan opens first (approve, edit or close; nothing runs before). Approving starts the agent run
    and logs the fix as planned in the permanent-fix log; it becomes a Closed loop when she accepts the run and its commit
    lands (server/lib/runs.mjs keepRun, server/lib/fixes.mjs). */
-async function makePermanent(r, reload) {
+function permanentPlan(r, runs, reload) {
+  const times = `${r.count} ${r.count === 1 ? 'time' : 'times'}`;
   const title = `Make permanent: ${r.name}`;
-  const brief = [
-    `The gate check "${r.name}" (${r.id}) failed ${r.count} ${r.count === 1 ? 'time' : 'times'} in the last 14 days. Make it stop failing for good. Steps:`,
-    '- Read what the check reports and find why it fails, not only where.',
-    '- Fix the cause in BELLA, not the symptom, and change only what that needs.',
-    '- Run the check and the gate; it must pass before the commit.',
-  ].join('\n');
-  const steps = [
-    { id: 'why', title: `Find why ${r.name} fails`, line: `Failed ${r.count} ${r.count === 1 ? 'time' : 'times'} in 14 days, last ${dayOf(r.last)}` },
-    { id: 'fix', title: 'Fix the cause, change nothing else', line: 'On a copy; main is untouched' },
-    { id: 'check', title: 'Run the check and the gate', line: 'It must pass before the commit' },
-  ];
-  const run = await planRun({ title, from: 'Not again', brief, steps, summary: `Closes "${r.name}" for good. Its before and after show in Closed loops once you accept it.` });
-  if (!run) return null;
-  await fetch('/not-again/fixes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: title, closes: r.name, check: r.id, runTitle: run.title ?? title }) });
-  reload();
-  return run;
+  return {
+    title,
+    from: 'Not again',
+    // the answer line above already says how often it failed; the plan's line says what the plan does (said once, 25 Nov)
+    summary: '3 steps close it for good: find the cause, fix it, prove it with the gate.',
+    brief: [
+      `The gate check "${r.name}" (${r.id}) failed ${times} in the last 14 days. Make it stop failing for good. Steps:`,
+      '- Read what the check reports and find why it fails, not only where.',
+      '- Fix the cause in BELLA, not the symptom, and change only what that needs.',
+      '- Run the check and the gate; it must pass before the commit.',
+    ].join('\n'),
+    outline: [`Find why ${r.name} fails, not only where`, 'Fix the cause in BELLA and change nothing else', 'Run the check and the gate; both pass before the commit'],
+    steps: [
+      { id: 'why', title: `Find why ${r.name} fails`, line: `Failed ${times} in 14 days, last ${dayOf(r.last)}` },
+      { id: 'fix', title: 'Fix the cause, change nothing else', line: 'On a copy; main is untouched' },
+      { id: 'check', title: 'Run the check and the gate', line: 'It must pass before the commit' },
+    ],
+    minutes: measuredMinutes(runs.filter((x) => String(x.title ?? '').startsWith('Make permanent'))),
+    expect: 'a card on Work; once you accept it, its before and after show in Closed loops; nothing is pushed.',
+    // approved and started: log it as planned in the permanent-fix log (server/lib/fixes.mjs); it becomes a Closed loop
+    // when the run is accepted and its commit lands
+    onRun: async (run) => {
+      await fetch('/not-again/fixes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: title, closes: r.name, check: r.id, runTitle: run.title ?? title }) }).catch(() => {});
+      reload();
+    },
+  };
 }
 
 function Recurring() {
-  const { data, reload } = useCached(['/not-again/recurring'], { live: true });
+  const { data, reload } = useCached(['/not-again/recurring', '/runs'], { live: true });
   const d = data?.[0];
+  const runs = data?.[1]?.runs ?? [];
+  // the row whose Make it permanent plan is open (the fix-plan drawer), null when closed
+  const [permanent, setPermanent] = useState(null);
   // while the gate's 14 days are read, the two cards already stand at about their size, so the page doesn't jump
   // when the rows arrive (interaction study, 23 Nov: 0.20 layout shift on load). BELLA has no skeleton part yet
   // (a named gap); the lane-size empty state holds the space and says what is happening.
@@ -301,7 +369,7 @@ function Recurring() {
                         <Button variant="tertiary" size="sm" ariaLabel={`History of ${r.name}`} onClick={() => (window.location.hash = `#/system/history?q=${encodeURIComponent(r.name)}`)}>
                           History
                         </Button>
-                        <Button variant="secondary" size="sm" onClick={() => makePermanent(r, reload).catch(() => {})}>
+                        <Button variant="secondary" size="sm" onClick={() => setPermanent(r)}>
                           Make it permanent
                         </Button>
                       </Flow>
@@ -321,8 +389,9 @@ function Recurring() {
             <SectionHead icon="CheckCircle" iconTone="success" title="Closed loops" description="Permanent fixes that landed; the tag counts failures in the 14 days before → after" number={loops.length || undefined} words={loops.length ? 'landed' : undefined} showInfo={Boolean(loops.length)} />
             {loops.length || planned.length ? (
               <ListRowGroup ariaLabel="Closed loops">
+                {/* every row the same parts (status dot, title, line, the before → after tag): a planned fix has no after yet */}
                 {planned.map((p, i) => (
-                  <ListRow key={`p-${p.planned}-${i}`} layout="stacked" title={p.kind} statusDot={<StatusDot tone="attention" label="Planned" showLabel={false} />} description={`Planned ${dayOf(p.planned)} · closes ${p.closes} · not landed yet`} />
+                  <ListRow key={`p-${p.planned}-${i}`} layout="stacked" title={p.kind} statusDot={<StatusDot tone="attention" label="Planned" showLabel={false} />} description={`Planned ${dayOf(p.planned)} · closes ${p.closes} · not landed yet`} tag={<Tag variant="line">Too early</Tag>} />
                 ))}
                 {loops.slice(0, 8).map((l, i) => (
                   <ListRow
@@ -341,6 +410,14 @@ function Recurring() {
           </Flow>
         </Card>
       </Flow>
+      <PlanDrawer
+        plan={permanent ? permanentPlan(permanent, runs, reload) : null}
+        label="Make it permanent"
+        status={permanent?.name}
+        answer={permanent ? <>{`${permanent.name} failed `}<Marker>{`${permanent.count} ${permanent.count === 1 ? 'time' : 'times'}`}</Marker>{` in 14 days, last ${dayOf(permanent.last)}, ${TREND[permanent.trend] ?? 'in the last 14 days'}.`}</> : null}
+        source={{ from: "The gate's runs in the last 14 days" }}
+        onClose={() => setPermanent(null)}
+      />
     </>
   );
 }

@@ -14,7 +14,6 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Card from '@bella/components/Card/Card';
 import SectionHead from '@bella/components/SectionHead/SectionHead';
 import Step, { StepDay } from '@bella/components/Step/Step';
-import Tag from '@bella/components/Tag/Tag';
 import TextStack from '@bella/components/TextStack/TextStack';
 import Notification from '@bella/components/Notification/Notification';
 import ListRow from '@bella/components/ListRow/ListRow';
@@ -231,7 +230,7 @@ function Activity({ records, total, open, onOpen, fit }) {
                   time={time(r.date)}
                   // a Tag only where nothing else says it (audit 4, item 4): Merged is what Activity
                   // is made of, so only the other statuses get one; the open record keeps its own
-                  tag={r.status !== 'Merged' ? <Tag tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status}</Tag> : undefined}
+                  tag={r.status !== 'Merged' ? <StatusDot tone={STATUS_TONE[r.status] ?? 'neutral'} label={r.status} /> : undefined}
                   kind={STEP_KIND[r.type]}
                   icon={STEP_KIND[r.type] ? undefined : 'Clock'}
                   state="done"
@@ -258,6 +257,10 @@ function Activity({ records, total, open, onOpen, fit }) {
 
 /* Files in plain words, one row per thing: a page's two files are one page (they showed twice). */
 // a screenshot only knows its part in lower case ("listrow"): the part's own folder in the same record spells it
+/* A long part name may break where its words meet (AnatomyHighlight → Anatomy-Highlight, a soft hyphen, unread by
+   screen readers), so a phone's narrow row never draws it past its edge (1 Dec: a 177 wide name in a 122 wide row). */
+const breakable = (t) => String(t).replace(/\b([A-Z][a-z]+(?:[A-Z][a-z]+)+)\b/g, (w) => (w.length < 12 ? w : w.replace(/([a-z])(?=[A-Z])/g, '$1\u00AD')));
+
 const touched = (files) => {
   const names = new Map(files.map((f) => String(f).match(/components\/(\w+)\//)?.[1]).filter(Boolean).map((n) => [n.toLowerCase(), n]));
   const words = (f) => fileWords(f).replace(/^(\w+)(?= screenshots$)/, (n) => names.get(n.toLowerCase()) ?? n);
@@ -381,7 +384,7 @@ function WhatChanged({ diff, rec }) {
       const lit = [...(code?.querySelectorAll('span') ?? [])].find((e) => !e.childElementCount && e.textContent === `, step ${step + 1}`)?.parentElement;
       if (!lit) return here.current?.scrollIntoView({ block: 'start' });
       lit.scrollIntoView({ block: 'center' });
-      const box = card.closest('.chip-flow--scroll, .chip-screen__content');
+      const box = card.closest('.chip-flow--scroll, [data-screen-part="content"]');
       const gap = lit.getBoundingClientRect().top - (card.getBoundingClientRect().bottom + 16);
       if (box && gap < 0) box.scrollBy({ top: gap });
     });
@@ -409,7 +412,7 @@ function WhatChanged({ diff, rec }) {
             {files.length > 1 ? (
               <Flow direction="row" gap={8} wrap aria-label="Files in this change">
                 {files.map((x, i) => (
-                  <FilterChip key={x.path} size="compact" pressed={i === file} onClick={() => (setFile(i), setStep(step == null ? null : 0))}>
+                  <FilterChip key={x.path} size="sm" selected={i === file} onClick={() => (setFile(i), setStep(step == null ? null : 0))}>
                     {x.path.split('/').pop()}
                   </FilterChip>
                 ))}
@@ -474,7 +477,7 @@ function Record({ id, fit, landing }) {
       <Flow gap={24} scroll={fit} aria-label="The open record" tabIndex={fit ? 0 : undefined}>
         <Flow gap={8}>
           <Flow direction="row" justify="between" wrap gap={8} align="center" head>
-            <Tag tone={STATUS_TONE[rec.status] ?? 'neutral'}>{rec.status}</Tag>
+            <StatusDot tone={STATUS_TONE[rec.status] ?? 'neutral'} label={rec.status} />
             <TextStack subtitle={[day(rec.date), time(rec.date), roleOf(rec.who), rec.repo.toUpperCase() === 'CHIP' ? 'CHIP' : rec.repo === 'bella' ? 'BELLA' : rec.repo].filter(Boolean).join(' · ')} />
           </Flow>
           {/* Figma: the record's title at the subsection size, the biggest thing in the record */}
@@ -552,7 +555,7 @@ function Record({ id, fit, landing }) {
                   layout="stacked"
                   divider
                   statusDot={<StatusDot tone={STATUS_TONE[rec.status] ?? 'neutral'} label={String(rec.status)} showLabel={false} />}
-                  title={what}
+                  title={breakable(what)}
                   description={`${n === 1 ? '1 file' : `${n} files`} · ${String(rec.status).toLowerCase()}`}
                   trailing
                   selected={shown === what}
@@ -680,12 +683,13 @@ export default function HistoryContent() {
               </Flow>
             </Flow>
           </form>
+          {/* one line that scrolls sideways; its inner 8 of room keeps every chip's ring and shadow inside the scroller (25 Nov) */}
           <Flow direction="row" gap={8} swipe aria-label="Kinds">
-            <FilterChip size="compact" pressed={!kind} onClick={() => setKind(null)}>
+            <FilterChip size="sm" selected={!kind} onClick={() => setKind(null)}>
               All {all?.total ?? ''}
             </FilterChip>
             {KINDS.map((k) => (
-              <FilterChip key={k} size="compact" pressed={kind === k} onClick={() => setKind(kind === k ? null : k)}>
+              <FilterChip key={k} size="sm" selected={kind === k} onClick={() => setKind(kind === k ? null : k)}>
                 {k} {counts[k] ?? 0}
               </FilterChip>
             ))}
@@ -746,7 +750,7 @@ export default function HistoryContent() {
             <SectionHead title="Status" titleLevel={3} />
             <Flow direction="row" gap={8} wrap>
               {STATUSES.map((s) => (
-                <FilterChip key={s} pressed={status.includes(s)} onClick={() => toggle(status, setStatus, s)}>
+                <FilterChip key={s} selected={status.includes(s)} onClick={() => toggle(status, setStatus, s)}>
                   {s}
                 </FilterChip>
               ))}
@@ -756,7 +760,7 @@ export default function HistoryContent() {
             <SectionHead title="When" titleLevel={3} />
             <Flow direction="row" gap={8} wrap>
               {SINCE.map(([v, label]) => (
-                <FilterChip key={v} pressed={since === v} onClick={() => setSince(since === v ? '' : v)}>
+                <FilterChip key={v} selected={since === v} onClick={() => setSince(since === v ? '' : v)}>
                   {label}
                 </FilterChip>
               ))}
@@ -765,7 +769,7 @@ export default function HistoryContent() {
           <Flow gap={8}>
             <SectionHead title="Breaking" titleLevel={3} />
             <Flow direction="row" gap={8} wrap>
-              <FilterChip pressed={breaking} onClick={() => setBreaking(!breaking)}>
+              <FilterChip selected={breaking} onClick={() => setBreaking(!breaking)}>
                 Breaking changes only
               </FilterChip>
             </Flow>

@@ -8,7 +8,9 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { RECORD, WATCHED, leaderInputsHash, PROCESS_RECORD, PROCESS_WATCHED, processInputsHash, CARD_RECORD, routeWhy, scrollWhy, RESPONSIVE_RECORD, PAGE_ROUTES, fileHashes, cardWatched, STRIP_WATCHED, STRIP_RECORD, stripInputsHash, SCROLL_WATCHED, SCROLL_RECORD, scrollInputsHash, DRAWER_WATCHED, DRAWER_RECORD, drawerInputsHash } from './lib/stage-leaders.mjs';
+import { sourceMark } from './lib/status-marks.mjs';
+import { loadRules, scanRails, fixRails, liveFiles, debtSummary, GAP } from './lib/on-system-rules.mjs';
+import { RECORD, WATCHED, leaderInputsHash, PROCESS_RECORD, PROCESS_WATCHED, processInputsHash, CARD_RECORD, routeWhy, scrollWhy, RESPONSIVE_RECORD, PAGE_ROUTES, responsiveWhy, fileHashes, cardWatched, STRIP_WATCHED, STRIP_RECORD, stripInputsHash, SCROLL_WATCHED, SCROLL_RECORD, scrollInputsHash, DRAWER_WATCHED, DRAWER_RECORD, drawerInputsHash } from './lib/stage-leaders.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE = join(ROOT, 'data/on-system-baseline.json');
@@ -25,9 +27,7 @@ const KIT = { StatusPill: 'StatusPill', DataTable: 'DataTable', Card: 'Card', Pa
 // compose BELLA parts and the template, so a new page brings no CSS file.
 // A file can leave this list, never join it without Elleta's yes.
 const CSS_ALLOW = new Set([
-  'app/src/Connectors.css', 'app/src/DoNext.css', 'app/src/Foundations.css', 'app/src/History.css',
-  'app/src/Playground.css', 'app/src/Projects.css', 'app/src/app.css', 'app/src/atlas.css',
-  'app/src/shell.css', 'app/src/kit/kit.css', 'app/src/kit/tokens.css',
+  'app/src/app.css', 'app/src/kit/kit.css', 'app/src/kit/tokens.css',
 ]);
 const FIX = {
   'styled <a>': 'Use BELLA Link instead.',
@@ -47,6 +47,7 @@ const FIX = {
 };
 const fixFor = (c) => {
   if (FIX[c]) return FIX[c];
+  if (fixRails(c)) return fixRails(c);
   const native = c.match(/^<(\w+)>$/);
   if (native) return `Use BELLA ${NATIVE[native[1]]} instead.`;
   const kit = KIT[c.replace(/^kit /, '')];
@@ -145,13 +146,19 @@ function scanCss(raw) {
   return hits;
 }
 
+// data/rules.json (scripts/rules-build.mjs): the BELLA parts, tokens, class families and retired parts the new checks read
+const RULES = loadRules(ROOT);
+const scanFile = (f, raw) => (f.endsWith('.css')
+  ? [...scanCss(raw), ...scanRails(raw, RULES, { css: true })]
+  : [...scanJs(raw, /Fixture\.js$/.test(f)), ...scanRails(raw, RULES)]);
+
 function count() {
   const out = {};
   for (const f of files(SRC)) {
     const rel = relative(ROOT, f);
     if (EXEMPT[rel]) continue;
     const raw = readFileSync(f, 'utf8');
-    const hits = f.endsWith('.css') ? scanCss(raw) : scanJs(raw, /Fixture\.js$/.test(f));
+    const hits = scanFile(f, raw);
     if (!hits.length) continue;
     const row = (out[rel] = {});
     for (const [c, i] of hits) (row[c] ??= { n: 0, lines: [] }), row[c].n++, row[c].lines.push(lineAt(raw, i));
@@ -159,7 +166,36 @@ function count() {
   return out;
 }
 const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
-const save = (files) => writeFileSync(BASELINE, `${JSON.stringify({ about: 'Off-system constructs per file in app/src. scripts/on-system-guard.mjs fails when a count goes up.', files: sorted(files) }, null, 1)}\n`);
+const save = (files) => writeFileSync(BASELINE, `${JSON.stringify({ about: 'Off-system constructs per file in app/src. scripts/on-system-guard.mjs fails when a count goes up.', start: existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')).start : undefined, files: sorted(files) }, null, 1)}\n`);
+
+// One file, the moment it is written (`--file <path>`, run by scripts/rails-hook.mjs after every edit): zero NEW
+// off-system constructs. "New" means more than the file held before this edit (the lower of the baseline and the file at
+// git HEAD; a file git has never seen holds none), so paying debt down never frees room for fresh debt.
+const fileArg = process.argv.indexOf('--file');
+if (fileArg > 0) {
+  const abs = resolve(process.argv[fileArg + 1] ?? '');
+  const rel = relative(ROOT, abs);
+  if (rel.startsWith('..') || !rel.startsWith('app/src/') || !/\.(jsx?|css)$/.test(rel) || !existsSync(abs)) process.exit(0);
+  const baseFile = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')).files[rel] ?? {} : {};
+  const headRaw = spawnSync('git', ['show', `HEAD:${rel}`], { cwd: ROOT, encoding: 'utf8' });
+  const before = {};
+  if (headRaw.status === 0) for (const [c] of scanFile(abs, headRaw.stdout)) before[c] = (before[c] ?? 0) + 1;
+  const tracked = headRaw.status === 0;
+  const raw = readFileSync(abs, 'utf8');
+  const nowHits = {};
+  for (const [c, i] of scanFile(abs, raw)) (nowHits[c] ??= []).push(lineAt(raw, i));
+  const bad = [];
+  if (rel.endsWith('.css') && !CSS_ALLOW.has(rel) && !rel.startsWith('app/src/templates/')) bad.push('a new CSS file in app/src. Pages compose BELLA parts and the template; no CSS file per page.');
+  for (const [c, lines] of Object.entries(nowHits)) {
+    const allowed = tracked ? Math.min(baseFile[c] ?? 0, before[c] ?? 0) : 0;
+    if (lines.length > allowed) bad.push(`${c}: ${lines.length} now, ${allowed} allowed (lines ${[...new Set(lines)].slice(-6).join(', ')}). ${fixFor(c)}`);
+  }
+  if (bad.length) {
+    console.error(`on-system-guard: ${rel} adds off-system code.\n  ${bad.join('\n  ')}\n${GAP}`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 
 // Templates own their grid (coordinator, 19 Nov 2026: "one template CSS file
 // for its grid only"): CSS under app/src/templates/ is allowed, and the counts
@@ -218,22 +254,14 @@ if (leaving.length) {
   const MARK = /\bstatusBar=|\bbarHierarchy\b|<StatusSquare\b|@bella\/components\/StatusSquare\/|[◆◇◈■□▪▫◼◻⬥⬦]/;
   const PILL = /@bella\/components\/StatusPill\/|<StatusPill\b/;
   const WAITING = {}; // MapLeaf left this list when BELLA's MapLeaf drew the status dot (24 Nov)
-  // the files the app loads, from main.jsx through relative imports (retired pages are not judged)
-  const live = new Set();
-  const walk = (f) => {
-    if (live.has(f) || !existsSync(f)) return;
-    live.add(f);
-    for (const m of readFileSync(f, 'utf8').matchAll(/(?:import|from)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
-      const p = join(dirname(f), m[1]);
-      const hit = [p, `${p}.jsx`, `${p}.js`, join(p, 'index.jsx'), join(p, 'index.js')].find((c) => existsSync(c) && statSync(c).isFile());
-      if (hit) walk(hit);
-    }
-  };
-  walk(join(SRC, 'main.jsx'));
+  const live = liveFiles(ROOT);
   const lines = [...live].filter((f) => /\.jsx?$/.test(f)).flatMap((f) => noComments(readFileSync(f, 'utf8')).split('\n').map((l, i) => [relative(ROOT, f), i + 1, l]));
   const marks = lines.filter(([f, , l]) => MARK.test(l) || (PILL.test(l) && !f.endsWith('specimens.jsx')));
   const waiting = Object.keys(WAITING).filter((k) => lines.some(([, , l]) => l.includes(`<${k}`)));
   for (const k of waiting) console.log(`on-system-guard: waiting on BELLA, ${k}: ${WAITING[k]}.`);
+  // 25 Nov: a Tag used as a state (in Step's tag slot, with a dot, its tone following a state, or saying a state word)
+  // is a state mark too (lib/status-marks.mjs)
+  for (const [f, n, l] of lines) { const why = !f.endsWith('specimens.jsx') && sourceMark(l); if (why) marks.push([f, n, `${why}: ${l}`]); }
   if (marks.length) {
     console.log('on-system-guard: a state mark that is not the status dot. Commit blocked (use BELLA StatusDot and its word; a plain list carries no mark).');
     for (const [f, n, l] of marks) console.log(`  ${f}:${n}  ${l.trim().slice(0, 100)}`);
@@ -253,6 +281,7 @@ const OUT_ALLOWED = [
   ['templates/SetupSteps.jsx', 'window.open(href', 'set up: opens the tool where the step happens'],
   ['templates/ConnectorSetup.jsx', '<OpenPage', 'set up: opens the tool where the step happens'],
   ['templates/FigmaSetup.jsx', '<OpenPage', 'set up: opens Figma settings to make the token'],
+  ['templates/OpenRouterSetup.jsx', '<OpenPage', 'set up: opens OpenRouter to make the capped key and set its privacy'],
   ['pages/ComponentsContent.jsx', 'github.com', 'the commit on GitHub; to open in CHIP once Components is free to edit'],
   // Sources are the real thing (23 Nov): no in-CHIP reader for articles yet, so a clearly marked link
   ['pages/AuditReportsContent.jsx', 'learn.thedesignsystem.guide/p/', 'the source article of two Benchmark tiles, marked "opens the site"'],
@@ -392,22 +421,12 @@ if (existsSync(join(ROOT, 'scripts/route-check.mjs'))) {
 // you should just do that every time"): 1440, 1024, 768 and 320, light and dark.
 {
   const staged = spawnSync('git', ['diff', '--cached', '--name-only'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n');
-  const mine = cardWatched().filter((f) => staged.includes(f));
-  if (mine.length) {
-    const rec = existsSync(RESPONSIVE_RECORD) ? JSON.parse(readFileSync(RESPONSIVE_RECORD, 'utf8')) : null;
-    const now = fileHashes();
-    let why = !rec ? 'it has not been run' : null;
-    for (const f of mine) {
-      if (why) break;
-      if (rec.files?.[f] !== now[f]) { why = `it ran on another version of ${f}`; break; }
-      const routes = f.includes('/templates/') ? Object.keys(rec.routes ?? {}) : PAGE_ROUTES.filter(([re]) => re.test(f)).map(([, r]) => r);
-      const bad = (routes.length ? routes : Object.keys(rec.routes ?? {})).filter((r) => rec.routes?.[r] !== true);
-      if (bad.length) why = `${f} is not clean on ${bad.join(', ')}`;
-    }
-    if (why) {
-      console.log(`on-system-guard: a page or the templates changed and the responsive check is not clean (${why}). Run npm run check:responsive. Commit blocked.`);
-      process.exit(1);
-    }
+  const rec = existsSync(RESPONSIVE_RECORD) ? JSON.parse(readFileSync(RESPONSIVE_RECORD, 'utf8')) : null;
+  // every route and overlay state its files draw (25 Nov: the Needs you review view and its toolbar were never measured)
+  const why = responsiveWhy(rec, staged, fileHashes());
+  if (why) {
+    console.log(`on-system-guard: a page or the templates changed and the responsive check is not clean (${why}). Run npm run check:responsive. Commit blocked.`);
+    process.exit(1);
   }
 }
 
@@ -448,3 +467,4 @@ if (down.length && update) {
 } else {
   console.log('on-system-guard: no new off-system code.');
 }
+console.log(debtSummary(ROOT, JSON.parse(readFileSync(BASELINE, 'utf8'))));

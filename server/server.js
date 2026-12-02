@@ -28,10 +28,12 @@ import { BASE as checksBase, gateLog, listChecks, readResult, refreshIfStale, ru
 import { accept, fixableChecks, keep, readActions, reviewCard, reviewImage, undo, waitingChecks } from './lib/review.mjs';
 import { closedLoops, plannedFixes, recurring } from './lib/not-again.mjs';
 import { fixesRoutes, readFixes } from './lib/fixes.mjs';
-import { needsYou, pushPreview } from './lib/needs.mjs';
+import { needsYou, refStamp, reposOf } from './lib/needs.mjs';
+import { githubRoutes } from './lib/github-actions.mjs';
 import { dropBoardCache, warmBoard, workBoardLive } from './lib/progress-live.mjs';
 import { reviewsWaiting } from './lib/review-fixes.mjs';
-import { prDetail, saveBoard, saveIdea, sessionTasks, workLanes } from './lib/lanes.mjs';
+import { reviewRoutes } from './lib/review-serve.mjs';
+import { dropLanesCache, prDetail, replacedPrs, saveBoard, saveIdea, sessionTasks, workLanes } from './lib/lanes.mjs';
 import { claudeReady, gateReady, getRun, keepRun, listRuns, runClock, startRun, stopRun, undoRun, closeRun, runPlan } from './lib/runs.mjs';
 import { declaredPairs, decideGap, gapFixes, gapReport } from './lib/gaps.mjs';
 import { historyRecord, historyPicture, readyHistory, searchHistory } from './lib/history.mjs';
@@ -39,23 +41,41 @@ import { ciReadAt, ciRuns, warmCi, systemMap } from './lib/map.mjs';
 import { notionState, saveNotionToken } from './lib/connections.mjs';
 import { readSource, sourceList } from './lib/sources.mjs';
 import { figmaKeyState, saveFigmaKey, saveFigmaToken, testFigma } from './lib/figma-key.mjs';
-import { projectDetail, projectList, projectsSummary, saveNote, startDev, stopDev } from './lib/projects.mjs';
+import { QUESTION_REFUSED } from '../app/src/runRules.js';
+import { projectDetail, projectList, projectsSummary, saveNote, startDev, stopDev, workRepos } from './lib/projects.mjs';
 import { newRoutes } from './lib/new-routes.mjs';
 import { startJobs } from './lib/starts.mjs';
-import { appOrigins, onlyChip } from './lib/origin.mjs';
+import { appOrigins, noFraming, onlyChip } from './lib/origin.mjs';
+import { clientGate, clientRoutes, keepOut, keepOutReason } from './lib/client-routes.mjs';
+import { openrouterRoutes, quietBadBody } from './lib/openrouter-settings.mjs';
+import { runModels } from './lib/run-models.mjs';
 import { plainError } from './lib/plain-error.mjs';
 import { menuOf } from './lib/model-router.mjs';
 import { createSystemDocs, mountSystemDocs } from './lib/system-docs.mjs';
 import { playMap, playPages, playTarget, startPlayProxy, PROXY } from './lib/play.mjs';
 import { playShot, shotUrl, shotWidth } from './lib/play-shot.mjs';
+import { folderPath } from './lib/folders.mjs';
 
 const app = express();
 // Only CHIP's own page may read this server, /ask included (product inspection
 // 12 Nov, station 8): the guard refuses other sites, CORS names CHIP's origins only.
 const APP_ORIGINS = appOrigins(PORT);
+// The review pictures and pages, and POST /answers, from CHIP itself. Their scripts run on an address of their own
+// (review.localhost), which `site` answers whole, so it comes before everything of CHIP's.
+const review = reviewRoutes({ origins: APP_ORIGINS, port: PORT, changed: () => dropBoardCache(), linked: [join(folderPath('theme'), 'tokens', 'bella.css')], refuse: keepOutReason });
+app.use(review.site);
+app.use(noFraming);
 app.use(onlyChip(APP_ORIGINS));
 app.use(cors({ origin: [...APP_ORIGINS], credentials: false }));
+// before every data route: a request for a client other than BELLA is answered here (lib/client-routes.mjs)
+app.use(clientGate({ origins: APP_ORIGINS }));
+// before the JSON reader: /answers and /clients have their own limits
+app.use(review.own);
+app.use(clientRoutes({ origins: APP_ORIGINS }));
 app.use(express.json());
+app.use(quietBadBody);
+// nothing below keeps or sends a private client's name or folder
+app.use(keepOut());
 
 // The built app (npm run app:build) at /, real BELLA data at /data. The old
 // static bridge is archived in docs/archive/chip-bridge-v0.
@@ -305,15 +325,6 @@ app.post('/bella-doc-discard', (req, res) => {
     fail(res, e);
   }
 });
-// without { confirm: true } this is a dry run: the preview and the exact commands, nothing runs
-app.post('/bella-doc-pr', async (req, res) => {
-  if (!sameApp(req, res)) return;
-  try {
-    res.json(await bellaWork.pullRequest({ branch: String(req.body?.branch ?? ''), confirm: req.body?.confirm === true, dryRun: req.body?.dryRun !== false }));
-  } catch (e) {
-    fail(res, e);
-  }
-});
 app.get('/bella-spec/:id', (req, res) => {
   const c = bellaComponent(String(req.params.id));
   if (!c) return res.status(404).json({ error: 'No such component' });
@@ -414,7 +425,7 @@ app.get('/docs', (_req, res) => {
 });
 
 // System > Docs and each part's Contract: BELLA's docs and specs and CHIP's own docs, read only, from an allow-list of folders.
-mountSystemDocs(app, createSystemDocs({ roots: { theme: join(homedir(), 'DEV', 'bella-chip-theme'), chip: ROOT, chipMain: join(homedir(), 'DEV', 'chip'), parts: BELLA_DIR } }));
+mountSystemDocs(app, createSystemDocs({ roots: { theme: folderPath('theme'), chip: ROOT, chipMain: folderPath('chipMain'), parts: BELLA_DIR } }));
 
 // OBI Docs (docs/host.md has the host; this is the notes folder):
 // GET /obi-docs lists, GET /obi-docs/:id reads, POST /obi-docs creates,
@@ -608,9 +619,24 @@ app.post('/review/:check/keep', (req, res) => {
 // Work's Agent, Gate and Ready lanes beyond CHIP's runs: open PRs by their CI, sessions at work (read only)
 app.get('/work/lanes', async (_req, res) => res.json(await workLanes()));
 // what waits on her look, read live from the review folders (24 Nov: everything waiting for her look is in Needs you)
-app.get('/needs/reviews', (_req, res) => {
+// the queue check runs on every load (25 Nov: "it keeps showing me the same things over and over"): duplicates, decided or
+// routed decisions and a round 2 with round 1's picture are printed by folder, once per change of the list
+let queueSaid = '';
+// needsYou (26 Nov: the app said 21 while this listed 19 open folders): the number the app shows, from the same list the side
+// menu and the review view read (workModel.js needsYouSummary), with what it is made of; areas and pages stay the folders
+app.get('/needs/reviews', async (_req, res) => {
   try {
-    res.json(reviewsWaiting());
+    const r = reviewsWaiting();
+    const said = r.problems.map((p) => `${p.slug}: ${p.why}`).join('\n');
+    if (said && said !== queueSaid) console.warn(`Needs you queue: ${r.problems.length} card(s) should not be shown\n${said}`);
+    queueSaid = said;
+    let needsYou = null;
+    try {
+      const { needsYouSummary } = await import('../app/src/pages/workModel.js');
+      const model = await Promise.race([boardNow(), new Promise((ok) => setTimeout(() => ok(null), 10000))]);
+      if (model) needsYou = { ...needsYouSummary(model), note: 'Before any answer marked and not sent in the browser; the app drops those at once.' };
+    } catch {}
+    res.json({ ...r, needsYou });
   } catch (e) {
     errorOut(res, e);
   }
@@ -638,7 +664,7 @@ let sessionsMemo = null;
 app.get('/work/sessions', (_req, res) => {
   try {
     if (!sessionsMemo || Date.now() - sessionsMemo.t > 10_000) {
-      const projects = projectList().filter((p) => existsSync(p.repo));
+      const projects = workRepos();
       sessionsMemo = { t: Date.now(), body: { sessions: sessionTasks(projects), at: new Date().toISOString() } };
     }
     res.json(sessionsMemo.body);
@@ -673,15 +699,8 @@ app.post('/work/ideas', (req, res) => {
     dropBoardCache();
     res.json(idea);
   } catch (e) {
+    if (e.message === QUESTION_REFUSED) return res.status(409).json({ error: e.message, refused: true });
     errorOut(res, e);
-  }
-});
-// what a push would send, read only; CHIP never pushes and never types a push
-app.get('/push/:repo', (req, res) => {
-  try {
-    res.json(pushPreview(String(req.params.repo)));
-  } catch (e) {
-    errorOut(res, e, 404);
   }
 });
 app.get('/runs', (_req, res) => res.json({ runs: listRuns(), base: checksBase, clock: runClock() }));
@@ -695,6 +714,8 @@ app.post('/runs/gate-ready', async (req, res) => {
   if (!sameApp(req, res)) return;
   res.json(await gateReady({ deep: req.body?.deep === true }));
 });
+// the models a run's plan may use, with CHIP's pick; ?after=<model> offers another one than the one that failed
+app.get('/runs/models', async (req, res) => res.json(await runModels({ runs: listRuns(), after: typeof req.query.after === 'string' ? req.query.after.slice(0, 80) : null })));
 app.get('/runs/:id', (req, res) => {
   const r = getRun(String(req.params.id));
   r ? res.json(r) : res.status(404).json({ error: 'No such run (runs are kept until CHIP restarts)' });
@@ -702,8 +723,10 @@ app.get('/runs/:id', (req, res) => {
 app.post('/runs', async (req, res) => {
   if (!sameApp(req, res)) return;
   try {
-    res.json(await startRun({ approved: req.body?.approved === true, brief: req.body?.brief, title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 120) : null, from: typeof req.body?.from === 'string' ? req.body.from.slice(0, 60) : null }));
+    res.json(await startRun({ approved: req.body?.approved === true, brief: req.body?.brief, title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 120) : null, from: typeof req.body?.from === 'string' ? req.body.from.slice(0, 60) : null, again: typeof req.body?.again === 'string' ? req.body.again.slice(0, 40) : null, model: typeof req.body?.model === 'string' ? req.body.model.slice(0, 80) : 'claude' }));
   } catch (e) {
+    // a start CHIP refuses says why in its own words, with where to go (never the plain-error fallback)
+    if (e.refusal) return res.status(409).json({ error: e.message, refused: true, settled: e.settled, open: e.open });
     errorOut(res, e);
   }
 });
@@ -754,7 +777,14 @@ function keptRead(key, fn, { fresh = false } = {}) {
   }
   return Promise.resolve(k.value);
 }
-const READS = { needs: () => needsYou(), projects: async () => ({ projects: await projectsSummary() }), map: () => systemMap() };
+const READS = { needs: () => ((needsStamp = refStamp()), needsYou()), projects: async () => ({ projects: await projectsSummary() }), map: () => systemMap() };
+// the kept Needs you is out of date the moment a ref moves (a push or an update, from CHIP or not): read it again at once,
+// so a "Save to GitHub" card never shows after its changes are there, not even on the first load after
+let needsStamp = null;
+function needsRead(opts) {
+  if (needsStamp !== null && refStamp() !== needsStamp) kept.delete('needs');
+  return keptRead('needs', READS.needs, opts);
+}
 const isFresh = (req) => req.query.fresh === '1';
 // what the Work panel's Ask BELLA may read (server/lib/chipdata.mjs): the same reads the pages use, never a write
 setChipDataDeps({
@@ -762,22 +792,24 @@ setChipDataDeps({
   gaps: readGaps,
   checks: () => listChecks({ waiting: waitingChecks() }),
   audits: readAudits,
-  needs: () => Promise.race([keptRead('needs', READS.needs), new Promise((r) => setTimeout(() => r(null), 8000))]),
+  needs: () => Promise.race([needsRead(), new Promise((r) => setTimeout(() => r(null), 8000))]),
   // the work (23 Nov): CHIP's runs, and the Work board as the board itself draws it (the same model, so the counts match)
   runs: () => listRuns(),
-  workBoard: async () => {
-    const { boardModel } = await import('../app/src/pages/workModel.js');
-    const [needs, lanes] = await Promise.all([Promise.race([keptRead('needs', READS.needs), new Promise((r) => setTimeout(() => r(null), 8000))]), workLanes().catch(() => null)]);
-    let gaps = null;
-    try {
-      gaps = gapFixes()?.gaps ?? null;
-    } catch {}
-    return boardModel({ needs: needs?.items ?? [], runs: listRuns(), runBase: checksBase, board: workBoard(), gaps, lanes });
-  },
+  workBoard: () => boardNow(),
 });
+// the Work board as the app draws it, built from the same reads (Ask, and the Needs you count in GET /needs/reviews)
+async function boardNow() {
+  const { boardModel } = await import('../app/src/pages/workModel.js');
+  const [needs, lanes, board] = await Promise.all([Promise.race([needsRead(), new Promise((r) => setTimeout(() => r(null), 8000))]), workLanes().catch(() => null), workBoardLive()]);
+  let gaps = null;
+  try {
+    gaps = gapFixes()?.gaps ?? null;
+  } catch {}
+  return boardModel({ needs: needs?.items ?? [], runs: listRuns(), runBase: checksBase, board, gaps, lanes });
+}
 app.get('/needs', async (req, res) => {
   try {
-    res.json(await keptRead('needs', READS.needs, { fresh: isFresh(req) }));
+    res.json(await needsRead({ fresh: isFresh(req) }));
   } catch (e) {
     errorOut(res, e, 500);
   }
@@ -928,7 +960,19 @@ app.get('/starts', (_req, res) => {
   }
 });
 app.use(fixesRoutes({ origins: APP_ORIGINS }));
-app.use(newRoutes({ origins: APP_ORIGINS, ids: () => projectList().map((p) => p.id), changed: () => keptRead('projects', READS.projects, { fresh: true }).catch(() => {}) }));
+app.use(openrouterRoutes({ origins: APP_ORIGINS }));
+// a project made or removed: every read that lists projects or their cards starts again, so Undo leaves no card behind
+const projectsChanged = () => {
+  dropLanesCache();
+  dropBoardCache();
+  sessionsMemo = null;
+  return keptRead('projects', READS.projects, { fresh: true }).catch(() => {});
+};
+// Push, Accept, Update, Close and their Undo from a GitHub card (26 Nov); after each one the kept reads are dropped, so the
+// card goes at once instead of after a restart
+const projectOf = (id) => projectList().find((p) => p.id.toLowerCase() === String(id).toLowerCase());
+app.use(githubRoutes({ origins: APP_ORIGINS, repos: reposOf, listed: replacedPrs, dirOf: (id) => projectOf(id)?.repo ?? null, nameOf: (id) => projectOf(id)?.short ?? id, changed: () => (kept.delete('needs'), dropLanesCache(), dropBoardCache()) }));
+app.use(newRoutes({ origins: APP_ORIGINS, ids: () => projectList().map((p) => p.id), changed: projectsChanged }));
 app.get('/projects/:id', async (req, res) => {
   try {
     const p = await projectDetail(String(req.params.id), { fresh: req.query.fresh === '1' });
@@ -987,7 +1031,10 @@ app.get('/play/map', async (req, res) => {
 });
 
 // Bound to localhost: nothing on the network can reach /ask, /cmd or /term.
+// CHIP_QUIET_START: a test server answers requests and starts nothing of its own (no model, connector, GitHub or check)
+const QUIET = process.env.CHIP_QUIET_START === '1';
 const server = app.listen(PORT, '127.0.0.1', () => {
+  if (QUIET) return console.log(`[CHIP] http://localhost:${PORT} · quiet start`);
   // the first #/work after a start answers from warm caches (session transcripts are read in full only once)
   setTimeout(warmBoard, 2000);
   console.log(`[CHIP] http://localhost:${PORT} · model ${CHIP_MODEL} · embeddings ${CHIP_EMBED_MODEL} · ${OLLAMA_URL}`);
@@ -1003,12 +1050,14 @@ const server = app.listen(PORT, '127.0.0.1', () => {
     .catch((err) => console.error('[CHIP] warm-up failed:', err.message));
 });
 attachTerminal(server, { port: PORT, origins: APP_ORIGINS });
-// every connector gets a real test at start, so none sits at "not tested"
-host.testAll().then((list) => console.log(`[CHIP] connectors: ${list.map((s) => `${s.name} ${s.status}`).join(', ')}`));
-startPlayProxy([...APP_ORIGINS]);
+if (!QUIET) {
+  // every connector gets a real test at start, so none sits at "not tested"
+  host.testAll().then((list) => console.log(`[CHIP] connectors: ${list.map((s) => `${s.name} ${s.status}`).join(', ')}`));
+  startPlayProxy([...APP_ORIGINS]);
 
-// Overview should never open on "Not run yet": run the fast checks once at
-// start when they have no result (the stories audit takes minutes; it waits
-// for Run now)
-refreshIfStale();
-for (const [key, fn] of Object.entries(READS)) keptRead(key, fn).catch((e) => console.error(`[CHIP] ${key} at start:`, e.message));
+  // Overview should never open on "Not run yet": run the fast checks once at
+  // start when they have no result (the stories audit takes minutes; it waits
+  // for Run now)
+  refreshIfStale();
+  for (const [key, fn] of Object.entries(READS)) keptRead(key, fn).catch((e) => console.error(`[CHIP] ${key} at start:`, e.message));
+}

@@ -8,12 +8,13 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConnection } from 'node:net';
 import { DATA_DIR, PORT } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { bellaPairs } from '../../scripts/lib/bella-pairs.mjs';
+import { folderPath } from './folders.mjs';
 
 // The branch the checks run on: BELLA_PROPOSAL_BASE when set, else the branch the BELLA CHIP reads is on
 // (BELLA_DIR=bella-parts → chip/parts-dev), so Health's gate is the BELLA its pages show; never a fixed
@@ -27,7 +28,8 @@ const bellaBranch = () => {
 };
 export const BASE = process.env.BELLA_PROPOSAL_BASE || bellaBranch() || 'feat/chip-components';
 export const CHECKS_DIR = join(DATA_DIR, 'checks');
-const ODSB = process.env.ODSB_DIR || join(homedir(), 'DEV', 'tools', 'odsb');
+// the bench folder is a setting (server/lib/folders.mjs): read on each use, so Connect takes effect at once
+const odsb = () => folderPath('bench');
 // one copy per CHIP server: two servers sharing one copy check each other's checkouts out mid-run
 const CHECKOUT = join(tmpdir(), 'chip-checks', `bella-${PORT}`);
 
@@ -200,9 +202,9 @@ export const CHECKS = [
     plain: 'How readable BELLA is to an agent: catalog, tokens, docs, enablement files. No model, no cost.',
     schedule: 'Weekly',
     async run(dir) {
-      const runs = existsSync(join(ODSB, 'runs')) ? readdirSync(join(ODSB, 'runs')).sort() : [];
-      const args = ['tsx', 'src/cli.ts', 'audit', '--system', 'bella', '--json', '--offline', ...(runs.length ? ['--run', join(ODSB, 'runs', runs.at(-1))] : [])];
-      const r = await run('npx', args, ODSB, { ODSB_BELLA_DIR: dir });
+      const runs = existsSync(join(odsb(), 'runs')) ? readdirSync(join(odsb(), 'runs')).sort() : [];
+      const args = ['tsx', 'src/cli.ts', 'audit', '--system', 'bella', '--json', '--offline', ...(runs.length ? ['--run', join(odsb(), 'runs', runs.at(-1))] : [])];
+      const r = await run('npx', args, odsb(), { ODSB_BELLA_DIR: dir });
       let s;
       try {
         s = JSON.parse(r.out.slice(r.out.indexOf('{'))).systems.bella.score;
@@ -297,14 +299,14 @@ export function gateLog() {
 
 // the last agent bench run, from its results file (read, never re-run)
 function benchAgents() {
-  const runs = existsSync(join(ODSB, 'runs')) ? readdirSync(join(ODSB, 'runs')).filter((d) => existsSync(join(ODSB, 'runs', d, 'results.json'))).sort() : [];
+  const runs = existsSync(join(odsb(), 'runs')) ? readdirSync(join(odsb(), 'runs')).filter((d) => existsSync(join(odsb(), 'runs', d, 'results.json'))).sort() : [];
   if (!runs.length) return null;
   const id = runs.at(-1);
-  const r = JSON.parse(readFileSync(join(ODSB, 'runs', id, 'results.json'), 'utf8'));
+  const r = JSON.parse(readFileSync(join(odsb(), 'runs', id, 'results.json'), 'utf8'));
   const cells = r.aggregates ?? [];
   const mean = cells.length ? Math.round((cells.reduce((s, c) => s + c.meanOverall, 0) / cells.length) * 10) / 10 : null;
   const gates = cells.reduce((m, c) => ((m[c.worstGate] = (m[c.worstGate] ?? 0) + 1), m), {});
-  const ranAt = r.manifest?.startedAt ?? new Date(statSync(join(ODSB, 'runs', id, 'results.json')).mtimeMs).toISOString();
+  const ranAt = r.manifest?.startedAt ?? new Date(statSync(join(odsb(), 'runs', id, 'results.json')).mtimeMs).toISOString();
   const ageDays = Math.floor((Date.now() - Date.parse(ranAt)) / 86400000);
   return {
     ranAt,
@@ -329,7 +331,7 @@ export function runCheck(id) {
   for (const i of ids) {
     const c = byId[i];
     if (!c) throw new Error(`No check "${i}"`);
-    if (c.manual) throw new Error(`${c.name} spends plan usage; run it from the bench yourself (npm run run in ~/DEV/tools/odsb)`);
+    if (c.manual) throw new Error(`${c.name} spends plan usage; run it from the bench yourself (npm run run in ${odsb()})`);
   }
   if (ids.some((i) => jobs.has(i))) return { running: ids.filter((i) => jobs.has(i)) };
   for (const i of ids) jobs.set(i, { startedAt: new Date().toISOString() });

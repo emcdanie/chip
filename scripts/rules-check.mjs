@@ -8,11 +8,13 @@
 //   menus    every menu closes on an outside click and on Esc (23 Nov)
 //   tabs     nothing opens a new tab or a raw file: source (target _blank, window.open) and live links (23 Nov)
 //   branches no branch names, slugs, PR numbers or branch pickers shown to her (23 Nov)
-//   drawers  drawer actions sit in BELLA Drawer's footer only, in one row (23 Nov evening): opens every drawer it can reach
+//   drawers  drawer actions sit in BELLA Drawer's footer only, in one row (23 Nov evening): opens every drawer it can reach;
+//            scrolls each body to its end and fails a header that moved or a header button cut or covered (26 Nov)
 //            without starting anything and FAILS on a primary or secondary Button in a drawer's body, on footer text under
 //            the buttons, on a primary that is not the last button, and at 1440 on a footer helper not on the buttons'
 //            row, on table text cut or touching its neighbour, on a paragraph over 40 words, and on a drawer that
-//            explains in sentences with no key word marked (BELLA Marker). --shots <dir> [--tag before] also saves a
+//            explains in sentences with no key word marked (BELLA Marker), and (25 Nov) on any state mark that is not
+//            BELLA's StatusDot and its word, in the drawer as it opens and with each closed group opened. --shots <dir> [--tag before] also saves a
 //            picture of each open drawer, for the audit page.
 // Every failure prints rule, page, width and element. Usage:
 //   node scripts/rules-check.mjs [--app http://localhost:3160] [--rule edge,notices] [--route '#/work'] [--width 1440]
@@ -22,6 +24,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
+import { collectMarks, judgeMarks } from './lib/status-marks.mjs';
 import { DRAWER_RECORD, drawerInputsHash } from './lib/stage-leaders.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -265,7 +269,10 @@ const DRAWERS = [
   { id: 'audit-all', name: 'Every work order', file: 'pages/AuditReading.jsx', route: '#/health', open: async (p) => { await card(/^BELLA system/)(p); await click('button', /^See all \d+ work orders/)(p); } },
   { id: 'plan', name: 'A plan (Plan the build)', file: 'templates/RunPlan.jsx', route: '#/health', open: async (p) => { await card(/^Gaps/)(p); await click('button', 'Plan the build')(p); await p.waitForTimeout(800); } },
   // the running light opens the Sessions panel; the bell opens only the notifications (23 Nov)
-  { id: 'sessions', name: 'Sessions panel', file: 'templates/WorkDock.jsx', route: '#/work', open: click('button', /^(Nothing running|Running|\d+ (runs )?running|Done|Did not land)/) },
+  { id: 'sessions', name: 'Sessions panel', file: 'templates/WorkDock.jsx', route: '#/work', open: click('button', /^(Nothing running|Running|\d+ (runs |sessions? )?running|Done|Did not land)/) },
+  // one session open in the Sessions panel: Back, a long title on two or three lines, Close; on a phone the bottom sheet
+  // (26 Nov: its Close was cut and the header looked to move once the body scrolled)
+  { id: 'session', name: 'Sessions panel: one session', file: 'templates/WorkDock.jsx', route: '#/work', open: async (p) => { await click('button', /^(Nothing running|Running|\d+ (runs |sessions? )?running|Done|Did not land)/)(p); await p.waitForTimeout(800); const r = p.locator('dialog[open] [role="region"] [data-bella-component="list-row"] button').first(); await r.waitFor({ timeout: 20000 }); await r.click(); await p.waitForTimeout(800); } },
   { id: 'notifications', name: 'Notifications', file: 'templates/WorkDock.jsx', route: '#/work', open: click('button', /^Notifications/) },
   { id: 'new', name: 'New', file: 'templates/NewStart.jsx', route: '#/work', open: click('button', /^\+?\s*New$/) },
   { id: 'new-task', name: 'New task', file: 'templates/NewStart.jsx', route: '#/work', open: async (p) => { await click('button', /^\+?\s*New$/)(p); await p.waitForTimeout(500); await p.locator('dialog[open] button', { hasText: /^Task/ }).first().click(); } },
@@ -338,32 +345,82 @@ const drawerJs = () => {
   out.twoLine = rows.filter((r) => r.getBoundingClientRect().height > 72).length;
   return out;
 };
+// the drawer's header and its buttons, read before and after its body is scrolled to the end (26 Nov, her bottom sheet:
+// "when I scroll the header is scrolling and it shouldn't, see the cut-off button"; the 23 Nov rule: a drawer's header
+// and footer stay put and only its body scrolls). A head button is whole when a hit test just inside each of its four
+// edges lands on it (a clip or a cover fails it) and it sits inside the window.
+const headJs = (scroll) => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const dlg = [...document.querySelectorAll('dialog[open][data-bella-component="drawer"]')].filter(vis).at(-1);
+  if (!dlg) return null;
+  const body = dlg.querySelector(':scope > [role="region"]');
+  const foot = body?.nextElementSibling ?? null;
+  if (scroll && body) body.scrollTop = body.scrollHeight;
+  const title = dlg.querySelector('h2')?.getBoundingClientRect();
+  const btns = [...dlg.querySelectorAll('[data-bella-component="button"]')].filter((b) => vis(b) && !body?.contains(b) && !foot?.contains(b));
+  const name = (b) => (b.getAttribute('aria-label') || b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  const cut = btns.filter((b) => {
+    const r = b.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) return true;
+    const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    return [[cx, r.top + 2], [cx, r.bottom - 2], [r.left + 2, cy], [r.right - 2, cy]].some(([x, y]) => { const e = document.elementFromPoint(x, y); return !e || !b.contains(e); });
+  }).map(name);
+  return { titleTop: title ? Math.round(title.top) : null, scrolled: Boolean(body && body.scrollTop > 0), cut };
+};
+const guard = createGuard({ chromium, name: 'rules-check', pageBudgetMs: 90000, runBudgetMs: 40 * 60000 });
 const drawerReport = [];
 if (RULES.includes('drawers')) {
   const shots = arg('shots', null);
   const tag = arg('tag', 'now');
   const only = arg('drawer', null);
-  const b = await chromium.launch();
   for (const width of WIDTHS) {
     for (const d of DRAWERS.filter((x) => !only || only.split(',').includes(x.id))) {
-      const page = await b.newPage({ viewport: { width, height: 900 } });
-      await page.goto(`${APP}/${d.route}`);
-      let m = null;
-      try {
-        await d.open(page);
-        await page.waitForSelector('dialog[open][data-bella-component="drawer"]', { timeout: 20000 });
-        await page.waitForTimeout(900);
-        m = await page.evaluate(drawerJs);
-      } catch (e) {
-        m = null;
+      // one budgeted unit per drawer and width; a stuck or crashed one is tried once more, then fails by name
+      const unit = await guard.page(`drawer ${d.id} @${width}`, { context: { viewport: { width, height: 900 } } }, async (page) => {
+        await page.goto(`${APP}/${d.route}`, { timeout: 30000 });
+        let m = null;
+        try {
+          await d.open(page);
+          await page.waitForSelector('dialog[open][data-bella-component="drawer"]', { timeout: 20000 });
+          await page.waitForTimeout(900);
+          m = await page.evaluate(drawerJs);
+          // one status mark (24 Nov): the drawer as it opens, then with every closed group and Show more opened
+          if (m) {
+            m.marks = judgeMarks(await page.evaluate(collectMarks));
+            const heads = page.locator('dialog[open] [data-bella-component="branch-group"] > button[aria-expanded="false"], dialog[open] [data-bella-component="disclosure"] button[aria-expanded="false"]');
+            for (let k = 0, n = Math.min(await heads.count(), 12); k < n; k++) {
+              const h = heads.first();
+              if (!(await h.count())) break;
+              await h.click({ timeout: 5000 }).catch(() => {});
+              await page.waitForTimeout(300);
+              m.marks.push(...judgeMarks(await page.evaluate(collectMarks)));
+            }
+            m.marks = [...new Set(m.marks)];
+            // the header stays put and whole while the body scrolls under it
+            const before = await page.evaluate(headJs, false);
+            await page.evaluate(headJs, true);
+            await page.waitForTimeout(400);
+            const after = await page.evaluate(headJs, false);
+            m.head = { scrolled: after?.scrolled, moved: before?.titleTop != null && after?.titleTop != null && Math.abs(after.titleTop - before.titleTop) > 1, cut: after?.cut ?? [] };
+          }
+        } catch (e) {
+          if (/crashed|Target closed|has been closed/i.test(String(e))) throw e;
+          m = null;
+        }
+        if (m && shots) await page.screenshot({ path: join(shots, `${d.id}-${tag}-${width}.png`), timeout: 15000 });
+        return m;
+      });
+      if (!unit.ok) {
+        drawerReport.push({ id: d.id, width, opened: false });
+        add('drawers', d.route, width, `${d.name} (${d.file})`, `${unit.error}: this drawer was not measured`);
+        continue;
       }
+      const m = unit.value;
       if (!m) {
         drawerReport.push({ id: d.id, width, opened: false });
         console.log(`  drawers ${d.id} @${width}: could not open (no such item on this server)`);
-        await page.close();
         continue;
       }
-      if (shots) await page.screenshot({ path: join(shots, `${d.id}-${tag}-${width}.png`) });
       drawerReport.push({ id: d.id, name: d.name, file: d.file, width, opened: true, ...m });
       const where = `${d.name} (${d.file})`;
       for (const x of m.inBody) add('drawers', d.route, width, where, `${x} sits in the drawer's body; actions go in the footer`);
@@ -372,11 +429,12 @@ if (RULES.includes('drawers')) {
       if (m.explains && !m.marked) add('drawers', d.route, width, where, 'explains in sentences but marks no key word (BELLA Marker)');
       for (const x of m.clipped ?? []) add('drawers', d.route, width, where, `table text cut or touching its neighbour: "${x}"`);
       if (!m.primaryLast) add('drawers', d.route, width, where, 'the primary is not the last button in the footer');
+      for (const x of m.marks ?? []) add('drawers', d.route, width, where, `${x} (one status mark: BELLA StatusDot and its word)`);
       if (width >= 1440 && m.row === false) add('drawers', d.route, width, where, `footer helper "${m.note}" is not on the buttons' row`);
-      await page.close();
+      if (m.head?.moved) add('drawers', d.route, width, where, 'the header moved when the body scrolled; only the body scrolls');
+      for (const x of m.head?.cut ?? []) add('drawers', d.route, width, where, `header button "${x}" is cut or covered once the body scrolls`);
     }
   }
-  await b.close();
   if (shots) writeFileSync(join(shots, `drawers-${tag}-${WIDTHS.join('-')}${only ? `-${only}` : ''}.json`), JSON.stringify(drawerReport, null, 1));
   // a full run (every drawer, 1440 among the widths) is the record the commit guard reads
   if (!only && WIDTHS.includes(1440)) {
@@ -386,57 +444,68 @@ if (RULES.includes('drawers')) {
 }
 const live = RULES.filter((r) => ['edge', 'notices', 'bold', 'state', 'tabs', 'branches', 'menus'].includes(r));
 const pageRules = live.length;
-const browser = await chromium.launch();
 let loads = 0;
 const matrix = [];
 for (const width of pageRules ? WIDTHS : []) {
   for (const hash of ROUTES) {
     loads += 1;
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
-    const errs = [];
-    page.on('pageerror', (e) => errs.push(String(e).slice(0, 80)));
-    await page.goto(`${APP}/${hash}`);
-    await page.waitForTimeout(3000);
-    const before = findings.length;
-    const found = await page.evaluate(measure, { rules: live.filter((r) => r !== 'menus'), width });
-    for (const f of found) add(f.rule, hash, width, f.element, f.detail);
-    let menus = 0;
-    if (live.includes('menus') && (width === WIDTHS[0] || width === WIDTHS[WIDTHS.length - 1])) {
-      const ids = await page.evaluate(triggersJs);
-      for (const i of ids.slice(0, 10)) {
-        for (const how of ['outside click', 'Esc']) {
-          try {
-            if (menus || i || how === 'Esc') {
-              await page.reload();
-              await page.waitForTimeout(1500);
-              await page.evaluate(triggersJs);
+    // one budgeted unit per page and width (its menu tries inside); its findings are added once it ends well
+    const unit = await guard.page(`${hash} @${width}`, { context: { viewport: { width, height: 900 } } }, async (page) => {
+      const errs = [];
+      const menuFindings = [];
+      page.on('pageerror', (e) => errs.push(String(e).slice(0, 80)));
+      await page.goto(`${APP}/${hash}`, { timeout: 30000 });
+      await page.waitForTimeout(3000);
+      const found = await page.evaluate(measure, { rules: live.filter((r) => r !== 'menus'), width });
+      let menus = 0;
+      if (live.includes('menus') && (width === WIDTHS[0] || width === WIDTHS[WIDTHS.length - 1])) {
+        const ids = await page.evaluate(triggersJs);
+        for (const i of ids.slice(0, 10)) {
+          for (const how of ['outside click', 'Esc']) {
+            try {
+              if (menus || i || how === 'Esc') {
+                await page.reload();
+                await page.waitForTimeout(1500);
+                await page.evaluate(triggersJs);
+              }
+              const trig = page.locator(`[data-rc-trigger="${i}"]`);
+              const was = await page.evaluate(stateJs, i);
+              await trig.scrollIntoViewIfNeeded({ timeout: 1500 });
+              await trig.click({ timeout: 1500 });
+              await page.waitForTimeout(400);
+              const open = await page.evaluate(stateJs, i);
+              const hasPopup = await trig.evaluate((e) => !!e.getAttribute('aria-haspopup') && e.getAttribute('aria-haspopup') !== 'false');
+              if (!(open.popups > was.popups) && !(hasPopup && open.expanded && !was.expanded)) break; // it did not open a menu: not one
+              menus += 1;
+              if (how === 'Esc') await page.keyboard.press('Escape');
+              else await page.mouse.click(width - 3, 897);
+              await page.waitForTimeout(400);
+              const after = await page.evaluate(stateJs, i);
+              if (after.expanded || after.popups > was.popups) menuFindings.push([await page.evaluate(describeTrigger, i), `stays open after ${how}`]);
+            } catch (e) {
+              // a crash is the guard's to handle; any other error here means this trigger is not a menu
+              if (/crashed|Target closed|has been closed/i.test(String(e))) throw e;
+              if (process.env.RC_DEBUG) console.log('menu error', hash, i, how, String(e).slice(0, 120));
+              break;
             }
-            const trig = page.locator(`[data-rc-trigger="${i}"]`);
-            const was = await page.evaluate(stateJs, i);
-            await trig.scrollIntoViewIfNeeded({ timeout: 1500 });
-            await trig.click({ timeout: 1500 });
-            await page.waitForTimeout(400);
-            const open = await page.evaluate(stateJs, i);
-            const hasPopup = await trig.evaluate((e) => !!e.getAttribute('aria-haspopup') && e.getAttribute('aria-haspopup') !== 'false');
-            if (!(open.popups > was.popups) && !(hasPopup && open.expanded && !was.expanded)) break; // it did not open a menu: not one
-            menus += 1;
-            if (how === 'Esc') await page.keyboard.press('Escape');
-            else await page.mouse.click(width - 3, 897);
-            await page.waitForTimeout(400);
-            const after = await page.evaluate(stateJs, i);
-            if (after.expanded || after.popups > was.popups) add('menus', hash, width, await page.evaluate(describeTrigger, i), `stays open after ${how}`);
-          } catch (e) {
-            if (process.env.RC_DEBUG) console.log('menu error', hash, i, how, String(e).slice(0, 120));
-            break;
           }
         }
       }
-    }
+      return { found, menus, menuFindings, errs };
+    });
+    const before = findings.length;
+    let menus = 0;
+    let errs = [];
+    if (unit.ok) {
+      for (const f of unit.value.found) add(f.rule, hash, width, f.element, f.detail);
+      for (const [el, detail] of unit.value.menuFindings) add('menus', hash, width, el, detail);
+      menus = unit.value.menus;
+      errs = unit.value.errs;
+    } else add(live[0], hash, width, 'page', `${unit.error}: this page was not measured`);
     matrix.push(`${hash} @${width}: ${findings.length - before} failure(s)${live.includes('menus') ? `, ${menus} menu open(s) tried` : ''}${errs.length ? `, page error: ${errs[0]}` : ''}`);
-    await page.close();
   }
 }
-await browser.close();
+await guard.close();
 
 /* ---------- report ---------- */
 const uniq = new Map();
@@ -453,4 +522,4 @@ for (const m of matrix) console.log(`  ${m}`);
 const out = join(tmpdir(), 'chip-rules-check.json');
 writeFileSync(out, JSON.stringify(list, null, 1));
 console.log(`Report: ${out}`);
-process.exit(list.length ? 1 : 0);
+process.exit(guard.finish(list.length));

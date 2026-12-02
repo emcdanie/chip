@@ -15,6 +15,7 @@ import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
 import { ROOT } from './config.mjs';
 import { terminalRepos } from './projects.mjs';
+import { namedClient, readClient } from './client-records.mjs';
 
 // Folders a terminal may open in, by key: the project registry
 // (projects.mjs), so there is one list. `site` is the portfolio.
@@ -69,6 +70,9 @@ export function attachTerminal(server, { port, origins }) {
     };
     if (!origins.has(req.headers.origin)) return refuse(403, 'Forbidden');
     if (!hosts.has(req.headers.host)) return refuse(403, 'Forbidden');
+    // no shell for another client: its folders are never one of these, and BELLA's are not its (lib/client-routes.mjs)
+    const named = namedClient(req.url);
+    if (!named.bella) return named.id && readClient(named.id) ? refuse(403, 'Forbidden') : refuse(404, 'Not Found');
     if (live.size >= MAX_SESSIONS) return refuse(429, 'Too Many Terminals');
     const repos = terminalRepos();
     const repo = repos[url.searchParams.get('repo')] ?? repos.chip ?? { dir: ROOT };

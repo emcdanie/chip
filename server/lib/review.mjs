@@ -7,15 +7,17 @@
 // base branch never moved. CHIP never pushes and never merges.
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConnection } from 'node:net';
 import { DATA_DIR, ROOT, plainEnv } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { BASE, measureBench, prepare, readResult, runCheck, staged } from './checks.mjs';
 import { gapFix } from './gaps.mjs';
+import { folderPath } from './folders.mjs';
 
-const ACTIONS = join(DATA_DIR, 'actions.jsonl');
+// CHIP_ACTIONS_FILE: a test run writes its own log, so a test never shows up in History
+const ACTIONS = process.env.CHIP_ACTIONS_FILE || join(DATA_DIR, 'actions.jsonl');
 const FIX_BRANCH = /^chip\/fix-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const git = (args, cwd = BELLA) => execFileSync('git', ['-C', cwd, '--no-optional-locks', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const hasBranch = (b) => !!git(['branch', '--list', b]).trim();
@@ -305,7 +307,7 @@ function measureBlast(fix) {
   const into = [...new Set(comps.flatMap((c) => c.composesInto ?? []))].filter((n) => !direct.includes(n));
   const apps = [
     { name: 'CHIP', dir: join(ROOT, 'app/src') },
-    { name: 'The site', dir: join(homedir(), 'DEV', 'ctrl-alt-design', 'src') },
+    { name: 'The site', dir: join(folderPath('site'), 'src') },
   ].map((a) => ({ name: a.name, files: existsSync(a.dir) ? direct.flatMap((n) => grepCount(a.dir, `${n}/${n}`).concat(grepCount(a.dir, `<${n}`))).filter((v, i, s) => s.indexOf(v) === i) : [] }));
   return {
     token: fix.token,
@@ -417,15 +419,40 @@ export function reviewCard(checkId) {
   };
 }
 
-export const sh = (cmd, args, cwd, env = {}) =>
+export const sh = (cmd, args, cwd, env = {}, { onStart } = {}) =>
   new Promise((resolve) => {
-    const p = spawn(cmd, args, { cwd, env: plainEnv(env) });
+    // with onStart the caller can stop it: the command leads its own process group, so a hook's children stop with it
+    const p = spawn(cmd, args, { cwd, env: plainEnv(env), detached: !!onStart });
+    if (onStart) onStart(stoppable(p));
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (out += d));
     p.on('close', (code) => resolve({ code, out }));
     p.on('error', (e) => resolve({ code: 1, out: e.message }));
   });
+
+/* A handle that ends a command and everything it started (SIGTERM, then SIGKILL after 5 s). A server that is stopped
+   while it runs takes the group with it, so no gate is left holding its port. */
+function stoppable(p) {
+  const group = (signal) => {
+    try {
+      process.kill(-p.pid, signal);
+    } catch {
+      /* already gone */
+    }
+  };
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const bye = (signal) => (group('SIGTERM'), process.kill(process.pid, signal));
+  signals.forEach((s) => process.once(s, bye));
+  let late = null;
+  p.on('close', () => (clearTimeout(late), signals.forEach((s) => process.removeListener(s, bye))));
+  return {
+    kill: () => {
+      group('SIGTERM');
+      late ??= setTimeout(() => (group('SIGKILL'), p.stdout?.destroy(), p.stderr?.destroy()), 5000);
+    },
+  };
+}
 
 // the gate's visual audit serves Storybook on 6006; a Storybook already
 // running there (another session's) would make it test the wrong build

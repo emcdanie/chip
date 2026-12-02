@@ -26,7 +26,8 @@
 
 # Internal setup notes + Claude Code local settings
 /setup/
-/.claude/
+/.claude/*
+!/.claude/settings.json
 /server/.claude/
 
 # Reference mocks: personal, local only
@@ -35,6 +36,8 @@
 # Server — secrets and build artifacts never committed
 /server/.env
 /server/.chip-env-id
+# OpenRouter key and its last test (set in CHIP's Set up drawer): never committed
+/server/openrouter.local.json
 /node_modules/
 /server/node_modules/
 /app/dist/
@@ -81,3 +84,10 @@ Thumbs.db
 /data/projects.json
 /data/projects/
 /data/figma-read.json
+/data/github-actions.json
+
+# Working notes: kept privately by the maintainer, never public
+/docs/plans/
+/docs/rules/
+/SUBMIT_CHECKLIST.md
+/VIDEO_SCRIPT.md

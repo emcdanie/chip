@@ -3,7 +3,12 @@
 //   (a) sideways scroll: the page or any box not made to scroll reaches past the window's right edge,
 //   (b) clipping: text, an icon or a control cut by a box that hides its overflow and does not scroll,
 //   (c) overlap: two pieces of text drawn over each other,
-//   (d) unstyled text: text that is not in Lexend or Geist Mono (the browser's own face showing through).
+//   (d) unstyled text: text that is not in Lexend or Geist Mono (the browser's own face showing through),
+//   (e) controls (25 Nov: the Needs you review view's toolbar broke at 320 and passed): a button, link or field outside
+//       the window, cut by its box, or drawn over a picture (scripts/lib/control-rules.mjs),
+//   (f) squeezed text: a box narrower than its longest word, or one letter a line (scripts/lib/text-rules.mjs).
+// Besides the pages it opens the views and overlays drawn over them (STATES in scripts/lib/stage-leaders.mjs: the Needs
+// you review view, an open drawer, the Work panel, Mark up on); a state that does not open fails.
 // It prints the matrix (pages by widths, light and dark) and what it measured, so it cannot pass on nothing. A full
 // run (no --route or --width) leaves data/responsive.json, which on-system-guard.mjs reads before a commit that
 // touches app/src/pages or the templates (the same watched files as check:cards).
@@ -14,7 +19,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
-import { RESPONSIVE_RECORD, fileHashes } from './lib/stage-leaders.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
+import { RESPONSIVE_RECORD, RESPONSIVE_ROUTES, STATES, fileHashes } from './lib/stage-leaders.mjs';
+import { controlsSource } from './lib/control-rules.mjs';
+import { textSource } from './lib/text-rules.mjs';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -24,8 +32,10 @@ const APP = arg('app', 'http://localhost:3160');
 const OUT = arg('out', join(tmpdir(), 'chip-responsive'));
 const ONLY_ROUTE = arg('route', null);
 const ONLY_WIDTH = arg('width', null);
-const ROUTES = ['#/work', '#/health', '#/health/audits', '#/system/components', '#/system/foundations', '#/system/history', '#/playground', '#/system-map', '#/connectors', '#/team', '#/not-again'].filter((r) => !ONLY_ROUTE || r === ONLY_ROUTE);
-const WIDTHS = [1440, 1024, 768, 320].filter((w) => !ONLY_WIDTH || w === Number(ONLY_WIDTH));
+// the routes and states come from the one map the commit gate reads, so a page or state can never be gated and unmeasured
+const ROUTES = RESPONSIVE_ROUTES.filter((r) => !ONLY_ROUTE || r === ONLY_ROUTE);
+// 900 and 685 too (25 Nov: the Needs you footer broke between the four widths); 800 (26 Nov: the app pane she reviews in)
+const WIDTHS = [1440, 1024, 900, 800, 768, 685, 320].filter((w) => !ONLY_WIDTH || w === Number(ONLY_WIDTH));
 const THEMES = ['light', 'dark'];
 const { chromium } = createRequire(join(bellaDir(), 'package.json'))('playwright');
 mkdirSync(OUT, { recursive: true });
@@ -61,6 +71,10 @@ const measure = () => {
   const W = innerWidth;
   // (a) sideways scroll
   if (document.documentElement.scrollWidth > W + 1) bad.push(`a) the page scrolls sideways: ${document.documentElement.scrollWidth}px in a ${W}px window`);
+  // the page's own content box scrolls too (25 Nov: the Needs you chip row pushed it 350px sideways at 320 and the window
+  // itself never scrolled, so the line above passed)
+  const main = document.querySelector('[data-screen-part="content"]');
+  if (main && main.scrollWidth > main.clientWidth + 1) bad.push(`a) the page's content scrolls sideways: ${main.scrollWidth}px in ${main.clientWidth}px`);
   const leaves = [...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 && el.textContent.trim() && visible(el) && !el.closest('script,style,svg,[aria-hidden="true"]') && el.getBoundingClientRect().width > 2 && !closed(el) && seenRect(el));
   for (const el of leaves) {
     const r = el.getBoundingClientRect();
@@ -110,47 +124,65 @@ const measure = () => {
   }
   return { bad: [...new Set(bad)].slice(0, 12), texts: leaves.length };
 };
+// (e) controls: the in-page collector and the pure rule, handed to the page as source
+const measureControls = controlsSource();
+// (f) squeezed text: narrower than its longest word, or one letter a line
+const measureText = textSource();
 
 console.log(`${'page'.padEnd(26)}${WIDTHS.map((w) => String(w).padEnd(14)).join('')}`);
-const browser = await chromium.launch();
+const guard = createGuard({ chromium, name: 'responsive-check', pageBudgetMs: 120000, runBudgetMs: 30 * 60000 });
 const results = [];
-// one browser, one page per width reused for every route and both themes (five sessions share this machine)
-const pages = {};
-for (const w of WIDTHS) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
-  pages[w] = await ctx.newPage();
-  await pages[w].goto(`${APP}/#/work`, { waitUntil: 'load' });
-}
+// one budgeted unit per page and width (both themes inside); a stuck or crashed one is tried once more, then fails by name
 for (const route of ROUTES) {
   const row = [];
   for (const w of WIDTHS) {
-    const p = pages[w];
-    await p.evaluate((r) => { location.hash = r; }, route);
-    await p.waitForTimeout(1200);
-    const cell = [];
-    for (const theme of THEMES) {
-      await p.evaluate((t) => document.documentElement.setAttribute('data-theme', t === 'dark' ? 'chip-dark' : 'chip-light'), theme);
-      await p.waitForTimeout(150);
-      const m = { bad: [], texts: 0 };
-      const scroller = '.chip-screen__content';
-      const room = await p.evaluate((sel) => { const e = document.querySelector(sel); return e ? { h: e.scrollHeight, c: e.clientHeight } : { h: 0, c: 0 }; }, scroller);
-      for (let y = 0; ; y += Math.max(200, Math.round(room.c * 0.7))) {
-        await p.evaluate(([sel, top]) => { const e = document.querySelector(sel); if (e) e.scrollTop = top; }, [scroller, y]);
-        const one = await p.evaluate(measure);
-        m.bad.push(...one.bad.filter((b) => !m.bad.includes(b)));
-        m.texts += one.texts;
-        if (y + room.c >= room.h - 1) break;
+    const unit = await guard.page(`${route} ${w}`, { context: { viewport: { width: w, height: 900 } } }, async (p) => {
+      const out = [];
+      const state = STATES[route];
+      const hash = route.split('+')[0];
+      await p.goto(`${APP}/#/work`, { waitUntil: 'load', timeout: 30000 });
+      // a state starts from a fresh load of its own address, so nothing opened before it is still open
+      if (state) await p.goto(`${APP}/${hash}`, { waitUntil: 'load', timeout: 30000 });
+      else await p.evaluate((r) => { location.hash = r; }, hash);
+      await p.waitForTimeout(1200);
+      let opened = true;
+      if (state?.open?.startsWith('event:')) await p.evaluate((e) => window.dispatchEvent(new CustomEvent(e, { detail: {} })), state.open.slice(6));
+      if (state?.open?.startsWith('click:')) await p.click(state.open.slice(6), { timeout: 3000 }).catch(() => (opened = false));
+      // the state's proof may wait on the page's data (the board reads five sources): up to 10 s
+      if (state) opened = opened && (await p.waitForSelector(state.proof, { timeout: 10000 }).then(() => true, () => false));
+      if (state) await p.waitForTimeout(400);
+      for (const theme of THEMES) {
+        await p.evaluate((t) => document.documentElement.setAttribute('data-theme', t === 'dark' ? 'chip-dark' : 'chip-light'), theme);
+        await p.waitForTimeout(150);
+        const m = { bad: [], texts: 0 };
+        const scroller = '[data-screen-part="content"]';
+        const room = await p.evaluate((sel) => { const e = document.querySelector(sel); return e ? { h: e.scrollHeight, c: e.clientHeight } : { h: 0, c: 0 }; }, scroller);
+        for (let y = 0; ; y += Math.max(200, Math.round(room.c * 0.7))) {
+          await p.evaluate(([sel, top]) => { const e = document.querySelector(sel); if (e) e.scrollTop = top; }, [scroller, y]);
+          const one = await p.evaluate(measure);
+          one.bad.push(...(await p.evaluate(measureControls)), ...(await p.evaluate(measureText)));
+          m.bad.push(...one.bad.filter((b) => !m.bad.includes(b)));
+          m.texts += one.texts;
+          if (y + room.c >= room.h - 1) break;
+        }
+        if (!opened) m.bad.unshift(`state: ${route} did not open (no ${state.proof}), so it was not measured`);
+        out.push({ label: `${route} ${w} ${theme}`, route, w, theme, bad: m.bad, texts: m.texts });
+        if (m.bad.length) await p.screenshot({ path: join(OUT, `${route.replace(/\W+/g, '-')}-${w}-${theme}.png`), timeout: 15000 }).catch(() => {});
       }
-      results.push({ label: `${route} ${w} ${theme}`, route, w, theme, bad: m.bad, texts: m.texts });
-      if (m.bad.length) await p.screenshot({ path: join(OUT, `${route.replace(/\W+/g, '-')}-${w}-${theme}.png`) }).catch(() => {});
-      cell.push(m.bad.length ? 'FAIL' : 'ok');
+      return out;
+    });
+    const cell = [];
+    if (unit.ok) {
+      for (const r of unit.value) { results.push(r); cell.push(r.bad.length ? 'FAIL' : 'ok'); }
+    } else {
+      for (const theme of THEMES) { results.push({ label: `${route} ${w} ${theme}`, route, w, theme, bad: [`${unit.error}: this page was not measured`], texts: 0 }); cell.push('FAIL'); }
     }
     row.push(cell.join('/').padEnd(14));
   }
   // each page prints as soon as it is measured
   console.log(`${route.padEnd(26)}${row.join('')}`);
 }
-await browser.close();
+await guard.close();
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));
 
 // the matrix: one row per page, one column per width, light/dark each marked ok or FAIL
@@ -163,4 +195,4 @@ if (!ONLY_ROUTE && !ONLY_WIDTH) {
   writeFileSync(RESPONSIVE_RECORD, JSON.stringify({ at: new Date().toISOString(), files: fileHashes(), routes, ok: !failed, clean: results.length - failed, total: results.length, texts }, null, 1));
 }
 console.log(`responsive-check: ${results.length - failed} of ${results.length} page-widths clean · ${texts} text boxes measured · ${OUT}`);
-process.exit(failed ? 1 : 0);
+process.exit(guard.finish(failed));

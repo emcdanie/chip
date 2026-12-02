@@ -42,7 +42,7 @@ const STEPS = {
   ci: () => [
     { title: 'Sign in to GitHub in the Terminal', body: 'CHIP reads CI with the gh command. Type gh auth login and follow it.', picture: { where: 'CHIP Terminal', target: 'gh auth login' }, extra: <OpenTerminal /> },
   ],
-  git: () => [{ title: 'Point CHIP at BELLA’s folder', body: 'CHIP reads branches from the folder named BELLA_DIR in its settings (default ~/DEV/bella-parts).', picture: { where: 'CHIP Terminal', target: 'git status' }, extra: <OpenTerminal /> }],
+  git: () => [{ title: 'Point CHIP at BELLA’s folder', body: 'CHIP reads branches from the BELLA folder in Connectors › Folders. Connect it there if it says Not connected.', picture: { where: 'CHIP Terminal', target: 'git status' }, extra: <OpenTerminal /> }],
   claude: () => [
     { title: 'Install Claude Code', body: 'CHIP runs it read-only on your plan. After installing, open a new Terminal so the claude command is found.', picture: { where: 'CHIP Terminal', target: 'claude --version' }, extra: <OpenPage label="Open the Claude Code install page" href="https://code.claude.com/docs/en/overview" /> },
   ],

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { found } from '../runClock.js';
 
 const cache = new Map(); // url -> { data, at }
+export const CACHED_EVENT = 'chip:cached'; // detail: the address that has a new answer
 const inflight = new Map(); // url -> Promise
 
 /* What is being read right now, for the loading view (templates/Loading.jsx): when each read started and whether it is
@@ -30,6 +31,11 @@ export function fetchCached(url, { fresh = false } = {}) {
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url} answered ${r.status}`))))
     .then((data) => {
       cache.set(url, { data, at: Date.now() });
+      // every view on this address follows the new answer (26 Nov: the side menu's Needs you kept its first read, 21, while
+      // the review view polled its own copy and said 2)
+      try {
+        window.dispatchEvent(new CustomEvent(CACHED_EVENT, { detail: url }));
+      } catch {}
       if (reads.has(url)) (reads.set(url, { ...reads.get(url), done: true }), tellReads());
       return data;
     })
@@ -64,6 +70,17 @@ export default function useCached(urls, { live = false } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   useEffect(() => load(), [load]);
+  // a new answer read anywhere in the app (a poll, another view's reload) shows here too: one copy per address
+  useEffect(() => {
+    const on = (e) => {
+      if (!urls.includes(e.detail)) return;
+      const data = now();
+      if (data) setState((s) => (s.key === key ? { ...s, data, error: null, stale: null, at: Date.now() } : s));
+    };
+    window.addEventListener(CACHED_EVENT, on);
+    return () => window.removeEventListener(CACHED_EVENT, on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
   const reload = useCallback(() => load(true), [load]);
   // background reads: no loading flag, the shown data kept; a failure only sets `stale`
   const quiet = useCallback(() => {

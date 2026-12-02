@@ -20,7 +20,6 @@
 // Folded rows keep Disclosure's hairline,
 // as Figma Flow 12 draws them.
 import Marker from '@bella/components/Marker/Marker';
-import { planRun } from './RunPlan.jsx';
 import { useEffect, useRef, useState } from 'react';
 import ChatBubble from '@bella/components/ChatBubble/ChatBubble';
 import { ChatThreadDelivered, ThinkingList, ThinkingTick } from '@bella/components/ChatThread/ChatThread';
@@ -39,6 +38,7 @@ import IconWell from '@bella/components/IconWell/IconWell';
 import StatusDot from '@bella/components/StatusDot/StatusDot';
 import Toast from '@bella/components/Toast/Toast';
 import Toasts from './Toasts.jsx';
+import { modelName } from './modelName.js';
 
 // a "General knowledge" line, cut where it starts: no answer carries one (it isn't from her sources)
 const noFallback = (t) =>
@@ -192,7 +192,7 @@ export default function useAsk({ thread = false, scope } = {}) {
                 },
                 {
                   // an answer from CHIP's data was counted, not written by a model
-                  title: ev.place === 'data' ? 'Counted from CHIP’s data' : `Written by ${ev.model ?? 'the model'}`,
+                  title: ev.place === 'data' ? 'Counted from CHIP’s data' : `Written by ${ev.model ? modelName(ev.model) : 'the model'}`,
                   detail: `${Math.round((Date.now() - started) / 1000)} s`,
                   state: 'done',
                 },
@@ -234,7 +234,7 @@ export function Words({ text, onPin }) {
     .replace(/\s*((?:\s*\[\d+\])+)\s*([.,;:])/g, '$2 $1')
     .split(/(\*\*[^*]+\*\*|\[\d+\])/)
     .filter(Boolean);
-  const pin = (bit, i) => <Pin key={i} number={bit.slice(1, -1)} variant="red" pinStyle="solid" ariaLabel={`Open source ${bit.slice(1, -1)}`} onClick={onPin ? (e) => onPin(Number(bit.slice(1, -1)), e.currentTarget, text) : undefined} />;
+  const pin = (bit, i) => <Pin key={i} number={bit.slice(1, -1)} tone="red" variant="solid" ariaLabel={`Open source ${bit.slice(1, -1)}`} onClick={onPin ? (e) => onPin(Number(bit.slice(1, -1)), e.currentTarget, text) : undefined} />;
   // the marker marks what matters (rules, 22 Nov): the outcome or number, never a label; a phrase of more than
   // four words is a sentence, so it reads plain instead of turning a whole line bold
   const word = (bit, i) => {
@@ -344,7 +344,7 @@ function Citation({ sources, at, claim, onMove, onClose }) {
       <Flow gap={16} ref={box} tabIndex={-1} role="region" aria-label={`Source ${s.n ?? at + 1}: ${s.title}`}>
         <Flow direction="row" grow="first" justify="end" wrap align="start" gap={8}>
           <Flow direction="row" gap={8} align="start">
-            <Pin number={String(s.n ?? at + 1)} variant="red" pinStyle="solid" ariaLabel={`Source ${s.n ?? at + 1}`} />
+            <Pin number={String(s.n ?? at + 1)} tone="red" variant="solid" ariaLabel={`Source ${s.n ?? at + 1}`} />
             <TextStack title={title} subtitle={[`${at + 1} of ${sources.length}`, when].filter(Boolean).join(' · ').replace(/ (?!·)(?<!· )/g, '\u00a0')} />
           </Flow>
           {/* 12 apart: each 32 button keeps its full 44 target (32 + 12), none takes a neighbour's strip */}
@@ -476,13 +476,6 @@ export function briefOf(answer) {
     .filter(Boolean)
     .join('\n');
 }
-/** Fix: opens the plan for an answer (templates/RunPlan.jsx); resolves to the run's id once she
- *  approves it, null when she closes the plan, or throws with the reason. */
-export async function sendToAgent(answer, from = 'Work panel') {
-  const run = await planRun({ brief: briefOf(answer), title: String(answer.q).slice(0, 90), from });
-  return run?.id ?? null;
-}
-
 /* A model's reply in the answer's shape: the verdict (first sentence, one short bold phrase) and up to 3 bullets. */
 export function shapeReply(reply) {
   // the prompt's last line, "Next: question | question": the follow-ups, never part of the answer
@@ -545,7 +538,7 @@ export function useCitations(answer) {
             <ListRow
               key={i}
               layout="stacked"
-              pin={<Pin number={String(x.n ?? i + 1)} variant="red" pinStyle="solid" ariaLabel={`Source ${x.n ?? i + 1}`} onClick={(e) => openPin(x.n ?? i + 1, e.currentTarget)} />}
+              pin={<Pin number={String(x.n ?? i + 1)} tone="red" variant="solid" ariaLabel={`Source ${x.n ?? i + 1}`} onClick={(e) => openPin(x.n ?? i + 1, e.currentTarget)} />}
               title={x.title}
               description={[x.when ? day(x.when) : null, x.stale ? 'out of date' : null].filter(Boolean).join(' · ') || undefined}
             />
@@ -610,7 +603,7 @@ export function AskAnswer({ answer, onRetry, onStop, onFollow, onFix, fixLabel =
           onPin={openPin}
           extra={
             !cited && a.sources?.length
-              ? a.sources.slice(0, 3).map((s, i) => <Pin key={i} number={String(s.n ?? i + 1)} variant="red" pinStyle="solid" ariaLabel={`Open source ${s.n ?? i + 1}: ${s.title}`} onClick={(e) => openPin(s.n ?? i + 1, e.currentTarget)} />)
+              ? a.sources.slice(0, 3).map((s, i) => <Pin key={i} number={String(s.n ?? i + 1)} tone="red" variant="solid" ariaLabel={`Open source ${s.n ?? i + 1}: ${s.title}`} onClick={(e) => openPin(s.n ?? i + 1, e.currentTarget)} />)
               : null
           }
         />

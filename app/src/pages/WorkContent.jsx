@@ -37,10 +37,10 @@ import ResultsBar from '../templates/ResultsBar.jsx';
 import NoResults from '../templates/NoResults.jsx';
 import WorkDrawer from './WorkDrawer.jsx';
 import NeedsYouView from './NeedsYouView.jsx';
-import NeedsYouList, { CardDrawer } from './NeedsYouList.jsx';
+import { CardDrawer } from './NeedsYouList.jsx';
 import useNarrow from '../templates/useNarrow.js';
 import useCached from '../templates/useCached.js';
-import { AREAS, LANES, LANE_TAG, LANE_NAMES, filterFromHash, going, needsOrder, tableArea, tableStatus, projectStats, runnable, saveMove, shown } from './workModel.js';
+import { AREAS, LANES, LANE_TAG, LANE_NAMES, filterFromHash, going, needsYouCards, tableArea, tableStatus, projectStats, runnable, saveMove, shown } from './workModel.js';
 import { markOf } from '../templates/marks.js';
 import Loading from '../templates/Loading.jsx';
 
@@ -224,7 +224,7 @@ function useMove({ open }) {
       let brief = card.brief ?? card.runBrief;
       if (!brief && card.check) brief = (await fetch(`/review/${encodeURIComponent(card.check)}`).then((r) => r.json())).brief;
       if (!brief) throw new Error('CHIP has its own fix for this one, so it waits on its review card, not an agent.');
-      const run = await planRun({ brief, title: card.title, from: 'Work board' });
+      const run = await planRun({ brief, title: card.title, from: 'Work board', after: card.otherModel ? card.model : undefined });
       if (!run) return toast('info', `Not started: ${card.title}. The plan was closed, so it stays where it was.`);
       await saveMove(card.id, 'now');
       toast('success', `Started: ${card.title}. It shows in Now on step 1.`);
@@ -372,7 +372,7 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
     if (c.kind === 'session') return setOpen({ kind: 'session', card: c });
     if (c.kind === 'review' || o?.kind === 'page') return setReviewing(c.id);
     if (o?.kind === 'hash') return (window.location.hash = o.href);
-    if (o && ['run', 'review', 'push', 'terminal'].includes(o.kind)) return setOpen(o);
+    if (o && ['run', 'review', 'github', 'terminal'].includes(o.kind)) return setOpen(o);
     setOpen({ kind: 'card', card: c });
   };
   // a card she just started lands in view (24 Nov: she started a plan from Health and could not find it): #/work?card=<id>
@@ -390,6 +390,12 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
     if (!c) return;
     focused.current = focusId;
     requestAnimationFrame(() => document.querySelector(`[data-card="${CSS.escape(focusId)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' }));
+    // the link has done its work: it leaves the address, so coming Back to the board never opens the drawer again
+    // (26 Nov: a closed card's drawer came back over the board); the card stays outlined
+    const [at, query = ''] = window.location.hash.split('?');
+    const rest = new URLSearchParams(query);
+    rest.delete('card');
+    window.history.replaceState(window.history.state, '', `${at}${rest.toString() ? `?${rest}` : ''}`);
     open(c);
   });
   const handlers = {
@@ -397,7 +403,7 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
     onReview: (c) => (setOpen(null), setReviewing(c.id)),
     onSession: (c) => setOpen({ kind: 'session', card: c }),
     onTerminal: (t) => setOpen({ kind: 'terminal', ...t }),
-    onNotice: (n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` }),
+    onNotice: (n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}`, action: n.action, duration: n.duration }),
   };
   const move = useMove({ open });
   // over a lane: the blue space goes before the first card whose middle is below the pointer
@@ -443,11 +449,11 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
         <Flow sticky style={{ background: 'var(--color-background-default)', insetBlockStart: 'calc(var(--spacing-24) * -1)', paddingBlock: 'var(--spacing-24) var(--spacing-8)', marginBlockStart: 'calc(var(--spacing-24) * -1)' }} direction="row" gap={16} wrap justify="between" align="center">
           {!all || (projects?.length ?? 0) < 2 ? <span /> : (
             <Flow direction="row" gap={8} wrap align="center" role="group" aria-label="Project">
-              <FilterChip pressed={!project} onClick={() => project && setProject(null)}>
+              <FilterChip selected={!project} onClick={() => project && setProject(null)}>
                 All
               </FilterChip>
               {projects.map((p) => (
-                <FilterChip key={p.id} pressed={project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase()} onClick={() => setProject(project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase() ? null : p.name)}>
+                <FilterChip key={p.id} selected={project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase()} onClick={() => setProject(project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase() ? null : p.name)}>
                   {p.name}
                 </FilterChip>
               ))}
@@ -590,11 +596,11 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
         {!all || (projects?.length ?? 0) < 2 ? null : (
           <Flow direction="row" gap={16} wrap align="center">
           <Flow direction="row" gap={8} wrap align="center" role="group" aria-label="Project">
-            <FilterChip pressed={!project} onClick={() => project && setProject(null)}>
+            <FilterChip selected={!project} onClick={() => project && setProject(null)}>
               All
             </FilterChip>
             {projects.map((p) => (
-              <FilterChip key={p.id} pressed={project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase()} onClick={() => setProject(project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase() ? null : p.name)}>
+              <FilterChip key={p.id} selected={project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase()} onClick={() => setProject(project?.toLowerCase() === p.name.toLowerCase() || project?.toLowerCase() === p.id.toLowerCase() ? null : p.name)}>
                 {p.name}
               </FilterChip>
             ))}
@@ -630,23 +636,31 @@ export default function WorkContent({ model: all, filter: hashFilter = {}, view 
           ) : null}
           {move.notice ? (
             <Toasts>
-              <Toast tone={move.notice.tone} action={move.notice.action} onClose={() => move.setNotice(null)}>
+              <Toast key={move.notice.message} tone={move.notice.tone} action={move.notice.action} duration={move.notice.duration} onClose={() => move.setNotice(null)}>
                 {move.notice.message}
               </Toast>
             </Toasts>
           ) : null}
           {opened?.kind === 'card' ? <CardDrawer key={opened.card.id} card={opened.card} onClose={() => setOpen(null)} handlers={handlers} /> : null}
-          <WorkDrawer item={opened?.kind === 'card' ? null : opened} onClose={() => setOpen(null)} onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` })} onChanged={() => window.dispatchEvent(new Event('chip:changed'))} onAccepted={() => (setOpen(null), window.dispatchEvent(new Event('chip:changed')))} />
+          <WorkDrawer item={opened?.kind === 'card' ? null : opened} onOpen={(o) => setOpen(o)} onClose={() => setOpen(null)} onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}`, action: n.action, duration: n.duration })} onChanged={() => window.dispatchEvent(new Event('chip:changed'))} onAccepted={() => (setOpen(null), window.dispatchEvent(new Event('chip:changed')))} />
           {reviewing ? (
             <NeedsYouView
               cards={model.lanes.flatMap((l) => l.cards).filter((c) => c.needs || c.id === reviewing)}
               startId={reviewing}
               onBack={() => setReviewing(null)}
               onOpenOther={(c) => (setReviewing(null), open({ ...c, fromNeedsView: true }))}
-              onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}` })}
+              onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}`, action: n.action, duration: n.duration })}
             />
           ) : deciding ? (
-            <NeedsYouList cards={needsOrder((model.lanes.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs))} answered={all?.answered ?? []} {...handlers} />
+            // Needs you opens on the review view (25 Nov): the picture large, the answer in a footer that stays put, each
+            // answer moving to the next card at once; the old long list of cards is gone
+            <NeedsYouView
+              cards={needsYouCards(all)}
+              answered={all?.answered ?? []}
+              onBack={() => setFilter(null)}
+              onOpenOther={(c) => open({ ...c, fromNeedsView: true })}
+              onNotice={(n) => move.setNotice({ tone: n.tone, message: `${n.title}. ${n.message}`, action: n.action, duration: n.duration })}
+            />
           ) : projectName && stats.cards === 0 && !q ? (
             <EmptyState size="page" {...markOf('🔌')} title={`Nothing from ${projectName} is on the board`} line={`No card is tagged ${projectName}. Start a task for it from New, or connect a Claude Code session working in its folder, and its cards show here.`} />
           ) : model.total === 0 && (filter || q) ? (

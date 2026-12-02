@@ -14,6 +14,8 @@ import { join, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { BELLA_DIR, PORT, ROOT } from './config.mjs';
 import { madeDir, readStore } from './project-read.mjs';
+import { folderPath } from './folders.mjs';
+import { privateTest } from './client-records.mjs';
 
 const CONFIG = join(ROOT, 'chip.config.local.json');
 const home = (p) => (typeof p === 'string' ? p.replace(/^~(?=\/|$)/, homedir()) : p);
@@ -21,8 +23,8 @@ const home = (p) => (typeof p === 'string' ? p.replace(/^~(?=\/|$)/, homedir()) 
 // with no "projects" in the config: CHIP and BELLA, which config.mjs already
 // knows, and the Playground's site folder
 const FALLBACK = [
-  { id: 'chip', name: 'CHIP', short: 'CHIP', repo: ROOT, pages: { kind: 'hash', file: 'app/src/App.jsx' } },
-  { id: 'site', name: 'Site', short: 'Site', repo: process.env.CHIP_PLAY_SITE_DIR || join(homedir(), 'DEV', 'ctrl-alt-design'), pages: { kind: 'next' }, dev: { command: 'npm run dev', port: 3000 } },
+  { id: 'chip', name: 'CHIP', short: 'CHIP', repo: ROOT, pages: { kind: 'hash', file: 'app/src/main.jsx' } },
+  { id: 'site', name: 'Site', short: 'Site', repo: folderPath('site'), pages: { kind: 'next' }, dev: { command: 'npm run dev', port: 3000 } },
   { id: 'bella', name: 'BELLA', short: 'BELLA', repo: BELLA_DIR, pages: { kind: 'storybook' }, dev: { command: 'npm run storybook', port: 6006 } },
 ];
 
@@ -38,7 +40,9 @@ function readConfig() {
 export function projectList() {
   const configured = Array.isArray(readConfig().projects) ? readConfig().projects : FALLBACK;
   // projects made by New › Project (data/projects.json): with no folder of their own they sit in the notes folder CHIP made
-  const made = readStore().map((p) => ({ id: p.id, name: p.name, short: p.short, description: p.description, repo: p.repo ?? madeDir(p.id), pages: { kind: 'none' }, made: true }));
+  // ownRepo false: no folder of its own, so its "repo" is the notes folder inside CHIP's checkout, and git or gh there
+  // would read CHIP's own branches and pull requests (onboarding 26 Nov): workRepos() leaves it out
+  const made = readStore().map((p) => ({ id: p.id, name: p.name, short: p.short, description: p.description, repo: p.repo ?? madeDir(p.id), ownRepo: !!p.repo, pages: { kind: 'none' }, made: true }));
   const list = [...configured, ...made.filter((m) => !configured.some((b) => b.id === m.id))];
   return list
     .filter((p) => p && /^[\w-]+$/.test(p.id ?? '') && p.repo)
@@ -50,6 +54,9 @@ export function projectList() {
     });
 }
 export const projectOf = (id) => projectList().find((p) => p.id === id) ?? null;
+/** The projects whose own folder is there to read git, pull requests and sessions from: every reader of live work uses
+ *  this, never projectList() alone, so a project with no folder never shows CHIP's pull requests as its own. */
+export const workRepos = () => projectList().filter((p) => p.ownRepo !== false && existsSync(p.repo));
 
 /* ---------- shell helpers: read only, short timeouts ---------- */
 const run = (cmd, args, cwd, timeout = 4000) =>
@@ -98,24 +105,13 @@ function nextPages(repo, expand = {}) {
   return out.sort((a, b) => a.route.localeCompare(b.route));
 }
 
-// CHIP: the hash routes in its own nav list ({ id: 'health', label: 'Overview', … }),
-// PAGES today, WORKSPACES on older branches
-function hashPages(repo, file = 'app/src/App.jsx') {
+// CHIP: the hash routes of the pages on the CHIP / Screen template, listed in NEW_PAGES in app/src/main.jsx
+function hashPages(repo, file = 'app/src/main.jsx') {
   const f = join(repo, file);
   if (!existsSync(f)) return [];
-  const src = readFileSync(f, 'utf8');
-  const at = src.search(/const (PAGES|WORKSPACES) = \[/);
-  if (at < 0) return [];
-  const list = src.slice(at, src.indexOf('];', at));
-  const old = [...list.matchAll(/\{\s*id:\s*'([\w-]+)',\s*label:\s*'([^']+)'/g)].map(([, id, label]) => ({ route: `#/${id}`, label, file }));
-  // pages on the new CHIP / Screen template (app/src/main.jsx NEW_PAGES) come
-  // first; an old page is listed only while no new page has its route or its
-  // name (19 Nov audit: the Page menu said "Overview" for the new Health).
-  const main = join(repo, 'app/src/main.jsx');
-  const m = existsSync(main) ? readFileSync(main, 'utf8').match(/const NEW_PAGES = \[([\s\S]*?)\];/) : null;
-  const pages = m ? [...m[1].matchAll(/\{\s*id:\s*'([\w-]+)',\s*label:\s*'([^']+)'/g)].map(([, id, label]) => ({ route: `#/${id}`, label, file: 'app/src/main.jsx' })) : [];
-  for (const o of old) if (!pages.some((p) => p.route === o.route || p.label === o.label || (o.label === 'Overview' && p.label === 'Health'))) pages.push(o);
-  return pages;
+  const m = readFileSync(f, 'utf8').match(/const NEW_PAGES = \[([\s\S]*?)\];/);
+  if (!m) return [];
+  return [...m[1].matchAll(/\{\s*id:\s*'([\w-]+)',\s*label:\s*'([^']+)'/g)].map(([, id, label]) => ({ route: `#/${id}`, label, file }));
 }
 
 // BELLA: one entry per stories file, at its docs page in Storybook (the
@@ -234,9 +230,11 @@ function claudeSessions(p) {
   const slug = p.repo.replace(/[^\w]/g, '-');
   const day = Date.now() - 24 * 3600e3;
   const out = [];
+  const priv = privateTest();
   for (const d of readdirSync(dir)) {
     if (d !== slug && !d.startsWith(`${slug}--claude-worktrees-`)) continue;
-    const where = d === slug ? '(main checkout)' : d.slice(`${slug}--claude-worktrees-`.length);
+    const named = d === slug ? '(main checkout)' : d.slice(`${slug}--claude-worktrees-`.length);
+    const where = priv(named) ? '(a worktree)' : named;
     let n = 0;
     let last = 0;
     try {
@@ -352,8 +350,9 @@ export async function projectDetail(id, { fresh } = {}) {
   const p = projectOf(id);
   if (!p) return null;
   const b = base(p);
-  // a project made by New › Project that has no repo has nothing to read git from (its notes folder sits inside CHIP's own repo)
-  if (!b.exists || p.made) return { ...b, made: !!p.made, pages: [], bella: null, run: { state: 'none' }, live: null };
+  // a project made by New › Project with no folder has nothing to read git from (its notes folder sits inside CHIP's own
+  // repo); one made with a folder reads its own
+  if (!b.exists || p.ownRepo === false) return { ...b, made: !!p.made, pages: [], bella: null, run: { state: 'none' }, live: null };
   const [lv, rs] = await Promise.all([live(p, fresh), runState(p)]);
   const pages = pagesOf(p);
   return {

@@ -41,7 +41,7 @@ export function useRuns(live) {
 
 // a run as the tree shows it: state, and one line
 export const runState = (r) =>
-  ({ starting: ['working', 'Starting'], running: ['working', 'Claude working'], gate: ['working', 'Gate running'], passed: ['you', 'Waiting on you'], login: ['failed', 'Can’t start'], failed: ['failed', 'Failed'], nochange: ['done', 'No change'], kept: ['done', 'Kept'], undone: ['done', 'Undone'], closed: ['done', 'Closed'] })[r.status] ?? ['idle', r.status];
+  ({ starting: ['working', 'Starting'], running: ['working', 'Claude working'], gate: ['working', 'Gate running'], passed: ['you', 'Waiting on you'], login: ['failed', 'Can’t start'], failed: ['failed', 'Failed'], nochange: ['done', 'Nothing to change'], kept: ['done', 'Kept'], undone: ['done', 'Undone'], closed: ['done', 'Closed'] })[r.status] ?? ['idle', r.status];
 export const runLine = (r) =>
   r.status === 'passed'
     ? `Gate passed on ${r.branch}: Accept or Undo.`
@@ -54,7 +54,7 @@ export const runLine = (r) =>
           : r.status === 'closed'
             ? `Closed: ${r.closedWhy ?? 'nothing is left to decide'}.`
           : r.status === 'nochange'
-            ? 'Claude changed no file.'
+            ? 'Nothing to change.'
             : `${r.branch} deleted.`;
 
 // the verdict line and its pill, per state
@@ -66,7 +66,7 @@ const VERDICT = {
   kept: ['pass', 'Kept', (r) => `Kept. ${r.branch} (${r.sha}) waits for you to merge it into ${r.base}. CHIP never merges.`],
   closed: ['neutral', 'Closed', (r) => `Closed: ${r.closedWhy ?? 'nothing is left to decide'}. Nothing here waits on you.`],
   undone: ['neutral', 'Undone', (r) => `Undone. ${r.branch} is deleted; ${r.base} never moved.`],
-  nochange: ['needs', 'No change made', () => 'Claude finished without changing a file. Its summary says why.'],
+  nochange: ['neutral', 'Nothing to change', () => 'Claude found nothing that needed changing. Its summary says why.'],
   failed: ['fail', 'Not done', (r) => `${r.error}. Nothing changed in BELLA.`],
   login: ['fail', 'Claude can’t start', (r) => `${r.error} One step fixes it: run ${r.fix} in the terminal, then run this again.`],
 };
@@ -139,7 +139,7 @@ export default function RunSheet() {
                 Sign in to Claude in the terminal
               </Button>
             ) : null}
-            {['failed', 'nochange', 'login', 'undone'].includes(run.status) ? <Button onClick={again}>Run it again</Button> : null}
+            {['failed', 'login', 'undone'].includes(run.status) ? <Button onClick={again}>Run it again</Button> : null}
             {run.status === 'running' ? (
               <Button onClick={() => act('stop')} disabled={busy}>
                 Stop Claude

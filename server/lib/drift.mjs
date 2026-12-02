@@ -2,14 +2,17 @@
 // audits"). BELLA's specs (specs/components/<Name>.spec.yaml) are built by the parts session from a Figma
 // read and the code; each lists its own `mismatch:` entries, field by field. Drift is read from there:
 // a part drifts when it has a mismatch that is not only a token name with the same value in Chip
-// (`sameValueInChip: true`). A spec with no `figma:` block was never read from Figma: not compared.
+// (`sameValueInChip: true`). A spec with no `figma:` block was never read from Figma: not compared, so nothing
+// in it differs (26 Nov 2026: its "not read" line was counted as a difference). Those parts are `unread`, their
+// own count, never added to `differing`.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BELLA } from './bella-work.mjs';
 import { DATA_DIR } from './config.mjs';
 
-/** One spec's text → { compared, fields: [{ field, sameValue }] } (only the lines this needs). */
+/** One spec's text → { compared, fields: [{ field, sameValue }] } (only the lines this needs). A spec never read
+ *  from Figma has no fields: its one `figma: not read` line says nothing was compared. */
 export function mismatchOf(text) {
   const lines = String(text).split('\n');
   const compared = lines.some((l, i) => l === 'figma:' && /^\s+nodeId:/.test(lines[i + 1] ?? ''));
@@ -22,7 +25,7 @@ export function mismatchOf(text) {
     if (f) fields.push({ field: f[1].trim(), sameValue: false });
     else if (/^\s+sameValueInChip:\s*true/.test(l) && fields.length) fields[fields.length - 1].sameValue = true;
   }
-  return { compared, fields };
+  return { compared, fields: compared ? fields : [] };
 }
 
 /** A spec's prop names (its `props:` list). */
@@ -79,6 +82,8 @@ export function readDrift(bella = BELLA) {
     drifting: compared.filter((p) => p.differ).length,
     specBehind: parts.filter((p) => p.specBehind.length).length,
     noSpec: parts.filter((p) => p.noSpec).length,
+    // has a spec, but the spec holds no Figma read: unknown, neither matching nor differing
+    unread: parts.filter((p) => p.spec && !p.compared).length,
     differing: parts.filter((p) => score(p)).length,
     parts,
   };
@@ -107,21 +112,25 @@ export function readGaps(bella = BELLA) {
 
 /* Drift over time (approved 22 Nov, "Health: what changes", pin 1): one snapshot each time BELLA's HEAD or the count
    moves, kept in data/drift-history.json (gitignored), so the trend is measured since the last check, never typed.
-   A snapshot is only ever added by a /drift read; with one point there is no trend yet and the page says so. */
+   A snapshot is only ever added by a /drift read; with one point there is no trend yet and the page says so.
+   COUNT_RULE says what `differing` means. Rule 2 (26 Nov 2026) leaves unread parts out; snapshots kept under an
+   earlier meaning stay in the file but are never returned, so no page compares the two as if parts had changed. */
+export const COUNT_RULE = 2;
 const HIST = join(DATA_DIR, 'drift-history.json');
 export function driftHistory(d, head, file = HIST, now = new Date()) {
   let h = [];
   try {
     h = JSON.parse(readFileSync(file, 'utf8'));
   } catch {}
-  const last = h.at(-1);
+  const same = () => h.filter((x) => x.rule === COUNT_RULE);
+  const last = same().at(-1);
   if (d?.total && (!last || last.head !== head || last.differing !== d.differing)) {
-    h = [...h, { at: now.toISOString(), head, differing: d.differing, drifting: d.drifting, specBehind: d.specBehind, noSpec: d.noSpec }].slice(-60);
+    h = [...h, { at: now.toISOString(), head, rule: COUNT_RULE, total: d.total, differing: d.differing, drifting: d.drifting, specBehind: d.specBehind, noSpec: d.noSpec, unread: d.unread }].slice(-60);
     try {
       writeFileSync(file, JSON.stringify(h));
     } catch {}
   }
-  return h;
+  return same();
 }
 export const bellaHead = () => {
   try {

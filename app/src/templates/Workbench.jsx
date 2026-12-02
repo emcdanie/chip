@@ -11,7 +11,8 @@
 //   - on a phone: picture (its tools in a small row right under it), the row, then the strip.
 // BELLA parts: TaskCard (use="pick", selected), SectionHead, Button, Heading, Link,
 // TextStack. Layout: Flow only (sticky, strip). No page CSS.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Button from '@bella/components/Button/Button';
 import Heading from '@bella/components/Heading/Heading';
 import Link from '@bella/components/Link/Link';
@@ -28,7 +29,11 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  * The strip of cards: items [{ id, title, line, status, tone }], currentId, onPick(id). Back and Next move the open
  * card; Left and Right do the same with focus in the strip; the open card scrolls into view.
  */
-export function CardStrip({ title, items, currentId, onPick, label, action }) {
+// filters: a chip row for the strip (Needs you's sets). Beside Back and Next where the head has the room; on its own
+// wrapping line above the head below 1400 (25 Nov: in the head it pushed the page 350px sideways at 320)
+// empty: what the strip shows when its set has no cards (Needs you's cheers), in place of an empty row
+export function CardStrip({ title, items, currentId, onPick, label, action, filters, empty }) {
+  const tight = useNarrow(1400);
   const row = useRef(null);
   const at = Math.max(0, items.findIndex((it) => it.id === currentId));
   const go = (d) => {
@@ -52,15 +57,18 @@ export function CardStrip({ title, items, currentId, onPick, label, action }) {
     const next = go(e.key === 'ArrowRight' ? 1 : -1);
     if (next) requestAnimationFrame(() => row.current?.querySelector('[aria-current="true"] button')?.focus());
   };
+  const inHead = filters && !tight ? filters : null;
   return (
     <Flow gap={8}>
+      {filters && tight ? filters : null}
       {/* the head is one block across the grid: the title and count, Back and Next as its action at the right end */}
       <SectionHead
         title={title}
         number={items.length ? `${at + 1} of ${items.length}` : '0'}
         titleLevel={2}
         action={
-          action || items.length > 1 ? <Flow direction="row" gap={8} align="center" wrap>
+          action || inHead || items.length > 1 ? <Flow direction="row" gap={8} align="center" wrap>
+            {inHead}
             {action}
             {/* Back and Next only when there is somewhere to go */}
             {items.length > 1 ? (
@@ -72,13 +80,15 @@ export function CardStrip({ title, items, currentId, onPick, label, action }) {
           </Flow> : undefined
         }
       />
-      <Flow as="ul" strip gap={16} ref={row} aria-label={label ?? `${title}, ${at + 1} of ${items.length} open. Left and right arrows move.`} onKeyDown={keys}>
-        {items.map((it) => (
-          <li key={it.id} aria-current={it.id === currentId ? 'true' : undefined}>
-            <TaskCard title={it.title} line={it.line} status={it.status} showTag statusTone={it.tone ?? 'neutral'} use="pick" selected={it.id === currentId} onOpen={() => onPick(it.id)} />
-          </li>
-        ))}
-      </Flow>
+      {!items.length && empty ? empty : (
+        <Flow as="ul" strip gap={16} ref={row} aria-label={label ?? `${title}, ${at + 1} of ${items.length} open. Left and right arrows move.`} onKeyDown={keys}>
+          {items.map((it) => (
+            <li key={it.id} aria-current={it.id === currentId ? 'true' : undefined}>
+              <TaskCard title={it.title} line={it.line} status={it.status} showTag statusTone={it.tone ?? 'neutral'} use="pick" selected={it.id === currentId} onOpen={() => onPick(it.id)} />
+            </li>
+          ))}
+        </Flow>
+      )}
     </Flow>
   );
 }
@@ -98,27 +108,56 @@ function notesHref(open) {
  * title, subtitle: what is open and what to decide. count: the number of comments, a Link that opens the panel (open
  * state in the address, ?drawer=comments). notes(close): the panel's content.
  * picture, row: the stage and the one row under it. strip: CardStrip's props. top: the line above (counts and filters).
- * bar: the Send all bar (SendBar with inFlow).
+ * bar: the Send all bar (SendBar with inFlow). after: more under the strip (Needs you's Answered strip).
+ * footer: the answer row pinned to the foot of the window, so the answer never scrolls away (Needs you, 25 Nov: "as I
+ * click accept it moves through so I'm not scrolling all the time").
  */
-export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar }) {
+// aside: what sits beside the picture on a wide screen and under it on a phone (Needs you: the numbered list of the changes
+// marked on the picture, 25 Nov), in the column the comments panel uses.
+export default function Workbench({ id, title, subtitle, count, notes, picture, row, strip, top, bar, after, footer, headTools, aside }) {
   const phone = useNarrow(640);
+  const sideNarrow = useNarrow(1200);
   const [notesOpen, setNotes] = useDrawerUrl('comments');
+  // the page column of BELLA Screen (head, scrolling content): the answer footer goes at its foot, outside the scroll
+  const [pageFoot, setPageFoot] = useState(null);
+  useEffect(() => {
+    if (!footer) return undefined;
+    setPageFoot(document.querySelector('[data-screen-part="page"]'));
+    return () => setPageFoot(null);
+  }, [!!footer]); // eslint-disable-line react-hooks/exhaustive-deps
   // the picture's tools are the picture's own now (PicturePins draws ToolColumn on its corner, her review 24 Nov: the
   // side column was "too wide and sits oddly at the side"), so the picture takes the bench's whole width
+  // the picture's tools sit at the top right at every width (CHIP rule "Zoom, pan and gestures follow Apple's interaction
+  // guidance": one small group at the top right, in a row above the picture, never over it): in the title row while the
+  // title keeps a readable measure beside them, else on their own row under the title, still at the right edge (26 Nov:
+  // at 800 they wrapped to the left under the title)
   const head = (
-    <Flow direction={phone ? 'column' : 'row'} gap={phone ? 4 : 12} align="start" justify="between">
-      <Heading tier="subsection" as="h2" after={subtitle ? <TextStack subtitle={subtitle} /> : null}>
-        {title}
-      </Heading>
-      {notes ? <Link href={notesHref(!notesOpen)}>{plural(count ?? 0, 'comment')}</Link> : null}
+    <Flow direction="row" gap={phone ? 4 : 12} align="start" justify="between" wrap>
+      <div style={{ flex: '1 1 calc(var(--spacing-64) * 4)', minInlineSize: 0 }}>
+        <Heading tier="subsection" as="h2" after={subtitle ? <TextStack subtitle={subtitle} /> : null}>
+          {title}
+        </Heading>
+      </div>
+      <Flow direction="row" gap={12} align="center" justify="end" style={{ flex: '0 0 auto', marginInlineStart: 'auto' }}>
+        {headTools}
+        {notes ? <Link href={notesHref(!notesOpen)}>{plural(count ?? 0, 'comment')}</Link> : null}
+      </Flow>
     </Flow>
   );
-  const panel = notesOpen && notes ? notes(() => setNotes(false)) : null;
+  const notesPanel = notesOpen && notes ? notes(() => setNotes(false)) : null;
+  const panel = aside || notesPanel ? (
+    <Flow gap={16}>
+      {aside}
+      {notesPanel}
+    </Flow>
+  ) : null;
+  // with a pinned answer the row (Details) goes under the strip, so the next cards sit right under the picture and are on
+  // the first screen at 1440 x 900 (25 Nov)
   const centre = (
     <Flow gap={12} id={id} aria-label={typeof title === 'string' ? title : undefined}>
       {head}
       {picture}
-      {row}
+      {footer ? null : row}
     </Flow>
   );
   // one Flow for the whole bench: 16 between its groups (line, bench, strip, bar), 8 and 12 inside them, so the groups
@@ -126,7 +165,8 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
   return (
     <Flow gap={16}>
       {top}
-      {phone ? (
+      {/* the side column only from 1200 up: at 900 the picture's head (title, tools, comments) ran into it (25 Nov) */}
+      {phone || (panel && sideNarrow) ? (
         <Flow gap={16}>
           {centre}
           {panel}
@@ -139,10 +179,49 @@ export default function Workbench({ id, title, subtitle, count, notes, picture, 
           {panel ? <Flow style={{ gridColumn: 'span 3' }}>{panel}</Flow> : null}
         </Flow>
       )}
-      {/* Workbench A: the Send all bar under the strip on a wide screen, above it on a phone */}
-      {phone ? bar : null}
-      {strip ? <CardStrip {...strip} /> : null}
-      {phone ? null : bar}
+      {footer ? (
+        // with a pinned answer (Needs you, 25 Nov): only the answer row is pinned; the picture takes the window above it,
+        // and the waiting cards are ONE sideways strip directly under the picture, reached by scrolling or Next and Back.
+        // Then the Send all result and the answered cards, in their own group below
+        <>
+          {strip ? <CardStrip {...strip} /> : null}
+          {row}
+          {/* a real page footer (25 Nov: "make it look like a footer of the page"): its own surface across the view, a top
+              line at 3:1 or more against both the page and the footer, and the footer shadow BELLA's Drawer casts upward.
+              Stuck to the bottom like a bottom nav (26 Nov): it sits under the scrolling content, in the page column of
+              BELLA Screen, so it runs from the side menu's edge to the window's right edge and nothing shows under or
+              beside it at any width or scroll */}
+          {(() => {
+            const bar = (
+              <footer
+                data-review-footer
+                style={{
+                  flex: '0 0 auto',
+                  zIndex: 2,
+                  paddingInline: 'var(--layout-container-pad)',
+                  paddingBlock: 'var(--spacing-12)',
+                  background: 'var(--color-background-surface)',
+                  borderBlockStart: 'var(--border-width-1) solid var(--color-border-strong)',
+                  boxShadow: 'var(--shadow-md-up)',
+                }}
+              >
+                {footer}
+              </footer>
+            );
+            return pageFoot ? createPortal(bar, pageFoot) : bar;
+          })()}
+          {bar}
+          {after}
+        </>
+      ) : (
+        <>
+          {/* Workbench A: the Send all bar under the strip on a wide screen, above it on a phone */}
+          {phone ? bar : null}
+          {strip ? <CardStrip {...strip} /> : null}
+          {phone ? null : bar}
+          {after}
+        </>
+      )}
     </Flow>
   );
 }

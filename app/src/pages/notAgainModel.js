@@ -15,7 +15,7 @@ export const FIX = { name: 'Add contrast pair', check: 'contrast', trigger: 'Con
 export const LIBRARY = [
   FIX,
   { name: 'Fill behaviour lines', check: 'contract', trigger: 'Contract check' },
-  { name: 'Accessibility audit', check: 'a11y', trigger: 'a11y field empty' },
+  { name: 'Accessibility audit', check: 'a11y', trigger: 'no accessibility record' },
 ];
 
 const RUNNING = new Set(['starting', 'running']);

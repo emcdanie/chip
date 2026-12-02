@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
 import { SCROLL_RECORD, scrollInputsHash, mergeRouteRecord } from './lib/stage-leaders.mjs';
 
 const arg = (name, fallback) => {
@@ -40,14 +41,14 @@ const scan = () => {
     const c = typeof e.className === 'string' ? e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
     return `${e.tagName.toLowerCase()}${c ? '.' + c : ''}`;
   };
-  const isPage = (e) => e.classList.contains('chip-screen__content');
+  const isPage = (e) => e.matches('[data-screen-part="content"]');
   [...document.querySelectorAll('*')].forEach((e) => {
     const s = getComputedStyle(e);
     const y = /(auto|scroll)/.test(s.overflowY);
     const oc = s.overscrollBehaviorY;
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height || s.visibility === 'hidden') return;
-    if (e.querySelector('.chip-screen__content')) return; // the app frame around the page
+    if (e.querySelector('[data-screen-part="content"]')) return; // the app frame around the page
     const scrolls = y && e.scrollHeight > e.clientHeight + 1;
     const contains = oc === 'contain' || oc === 'none';
     if (!scrolls && !(y && contains)) return;
@@ -56,7 +57,7 @@ const scan = () => {
     e.setAttribute('data-sc', String(out.length));
     let up = e.parentElement;
     while (up && !(/(auto|scroll)/.test(getComputedStyle(up).overflowY) && up.scrollHeight > up.clientHeight + 1)) up = up.parentElement;
-    const pageEl = e.closest('.chip-screen__content');
+    const pageEl = e.closest('[data-screen-part="content"]');
     out.push({
       i: out.length, pageRoom: pageEl ? pageEl.scrollHeight - pageEl.clientHeight : 0, name: name(e), page: isPage(e), modal, panel, scrolls, oc,
       h: Math.round(r.height), sh: e.scrollHeight,
@@ -114,7 +115,7 @@ const wheelTest = async (page, sc) => {
 /* (d) real wheel over the page's side gutter (x=8 of the content: no inner box under the pointer) until it stops, then End and PageDown from focus */
 const pageEnd = async (page, width) => {
   const r = await page.evaluate(() => {
-    const el = document.querySelector('.chip-screen__content');
+    const el = document.querySelector('[data-screen-part="content"]');
     if (!el) return null;
     el.scrollTop = 0;
     const b = el.getBoundingClientRect();
@@ -129,12 +130,12 @@ const pageEnd = async (page, width) => {
     }
     return { x, y: b.top + b.height / 2 };
   });
-  if (!r) return { ok: false, text: 'no .chip-screen__content' };
+  if (!r) return { ok: false, text: 'no [data-screen-part="content"]' };
   await page.mouse.move(r.x, r.y);
   for (let n = 0; n < 120; n++) { await page.mouse.wheel(0, 300); await page.waitForTimeout(8); }
   await page.waitForTimeout(250);
   const m = await page.evaluate(() => {
-    const el = document.querySelector('.chip-screen__content');
+    const el = document.querySelector('[data-screen-part="content"]');
     const foot = el.getBoundingClientRect().bottom;
     let last = 0;
     el.querySelectorAll('*').forEach((e) => {
@@ -153,14 +154,14 @@ const pageEnd = async (page, width) => {
   // keyboard: click the page's side gutter (focus goes into the page, nothing is pressed), then PageDown must move it and End must reach the end
   const kb = [];
   if (m.room > 4) {
-    await page.evaluate(() => { document.querySelector('.chip-screen__content').scrollTop = 0; });
+    await page.evaluate(() => { document.querySelector('[data-screen-part="content"]').scrollTop = 0; });
     await page.mouse.click(r.x, r.y);
     await page.keyboard.press('PageDown');
     await page.waitForTimeout(400);
-    const pd = await page.evaluate(() => document.querySelector('.chip-screen__content').scrollTop);
+    const pd = await page.evaluate(() => document.querySelector('[data-screen-part="content"]').scrollTop);
     await page.keyboard.press('End');
     await page.waitForTimeout(900);
-    const en = await page.evaluate(() => { const e = document.querySelector('.chip-screen__content'); return e.scrollHeight - e.clientHeight - e.scrollTop; });
+    const en = await page.evaluate(() => { const e = document.querySelector('[data-screen-part="content"]'); return e.scrollHeight - e.clientHeight - e.scrollTop; });
     if (pd < 1) kb.push('PageDown did not move the page');
     if (en > 2) kb.push(`End stopped ${Math.round(en)}px short`);
   }
@@ -170,58 +171,61 @@ const pageEnd = async (page, width) => {
   return { ok: !notes.length, text: notes.length ? notes.join('; ') : `wheel reaches the end, ${m.after}px after the last content (room ${m.room}px)` };
 };
 
-const browser = await chromium.launch();
+const guard = createGuard({ chromium, name: 'scroll-chain-check', pageBudgetMs: 90000, runBudgetMs: 30 * 60000 });
 for (const width of WIDTHS) {
-  const page = await browser.newPage({ viewport: { width, height: 800 } });
   const targets = ROUTES.map((r) => ({ label: r, route: r }));
   if (!ONLY_ROUTE || ONLY_ROUTE === '#/health') DRAWERS.forEach((d) => targets.push({ label: `#/health drawer ${d.source.replace(/[\^\\]/g, '')}`, route: '#/health', drawer: d }));
   for (const t of targets) {
-    await page.goto(`${APP}/${t.route}`);
-    await page.reload();
-    await page.waitForTimeout(2500);
-    // the page has settled before it is measured, as card-align-check (24 Nov: Health at 320, 768 and 1024 read
-    // "card not found" on a busy server): no loading notice, the reads quiet, nothing marked aria-busy
-    await page.waitForFunction(() => !/Reading BELLA|Counting every part|Loading/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
-    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 30000 }).catch(() => {});
-    if (t.drawer) {
-      const card = page.locator('button', { hasText: t.drawer }).first();
-      await card.waitFor({ timeout: 15000 }).catch(() => {});
-      if (!(await card.count())) { console.log(`FAIL ${width} ${t.label}: card not found`); bad++; tally(t.route, false); continue; }
-      await card.click();
-      await page.waitForTimeout(1200);
-    }
-    const list = await page.evaluate(scan);
-    for (const sc of list) {
+    // one budgeted unit per page, width and drawer; it returns its findings and they are counted once, after it ends
+    const unit = await guard.page(`${t.label} ${width}`, { context: { viewport: { width, height: 800 } } }, async (page) => {
+      const found = []; // { route, ok, row }
+      await page.goto(`${APP}/${t.route}`, { timeout: 30000 });
+      await page.reload();
+      await page.waitForTimeout(2500);
+      // the page has settled before it is measured, as card-align-check (24 Nov: Health at 320, 768 and 1024 read
+      // "card not found" on a busy server): no loading notice, the reads quiet, nothing marked aria-busy
+      await page.waitForFunction(() => !/Reading BELLA|Counting every part|Loading/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+      await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 30000 }).catch(() => {});
+      if (t.drawer) {
+        const card = page.locator('button', { hasText: t.drawer }).first();
+        await card.waitFor({ timeout: 15000 }).catch(() => {});
+        if (!(await card.count())) { found.push({ route: t.route, ok: false, row: `FAIL ${width} ${t.label}: card not found` }); return found; }
+        await card.click({ timeout: 10000 });
+        await page.waitForTimeout(1200);
+      }
+      const list = await page.evaluate(scan);
+      for (const sc of list) {
+        const notes = [];
+        let ok = true;
+        let verdict = '';
+        const contains = sc.oc === 'contain' || sc.oc === 'none';
+        if (contains && !sc.page && !sc.modal && !sc.panel) { ok = false; notes.push(`overscroll-behavior ${sc.oc}, not a drawer or panel`); }
+        if (sc.scrolls && !sc.page && !sc.modal && !sc.panel) {
+          const w = await wheelTest(page, sc);
+          verdict = w.verdict;
+          if (w.ok === false) { ok = false; notes.push(w.verdict); }
+        } else verdict = sc.page ? 'the page' : sc.modal ? 'drawer (contain allowed)' : sc.panel ? 'panel (contain allowed)' : 'not scrolling here';
+        if (sc.scrolls && !sc.page && !sc.modal && !sc.panel && sc.h < 320 && sc.sh > sc.h * 1.5 && sc.pageRoom < 4) { ok = false; notes.push(`SQUEEZED: ${sc.h}px box holds ${sc.sh}px and the page cannot scroll`); }
+        if (sc.scrolls && !sc.key && !sc.page) notes.push('warn: no keyboard way in (tabindex 0 + name)');
+        found.push({ route: t.route, ok, row: `${ok ? 'ok  ' : 'FAIL'} ${width} ${t.label} | ${sc.name} "${sc.text}" ${sc.h}/${sc.sh}px oc=${sc.oc} | ${verdict}${notes.length ? ' | ' + notes.join('; ') : ''}` });
+      }
+      if (!t.drawer) {
+        const end = await pageEnd(page, width);
+        found.push({ route: t.route, ok: end.ok, row: `${end.ok ? 'ok  ' : 'FAIL'} ${width} ${t.label} | the page | ${end.text}` });
+      }
+      return found;
+    });
+    const found = unit.ok ? unit.value : [{ route: t.route, ok: false, row: `FAIL ${width} ${t.label} | ${unit.error}: this page was not measured` }];
+    for (const f of found) {
       total++;
-      const notes = [];
-      let ok = true;
-      let verdict = '';
-      const contains = sc.oc === 'contain' || sc.oc === 'none';
-      if (contains && !sc.page && !sc.modal && !sc.panel) { ok = false; notes.push(`overscroll-behavior ${sc.oc}, not a drawer or panel`); }
-      if (sc.scrolls && !sc.page && !sc.modal && !sc.panel) {
-        const w = await wheelTest(page, sc);
-        verdict = w.verdict;
-        if (w.ok === false) { ok = false; notes.push(w.verdict); }
-      } else verdict = sc.page ? 'the page' : sc.modal ? 'drawer (contain allowed)' : sc.panel ? 'panel (contain allowed)' : 'not scrolling here';
-      if (sc.scrolls && !sc.page && !sc.modal && !sc.panel && sc.h < 320 && sc.sh > sc.h * 1.5 && sc.pageRoom < 4) { ok = false; notes.push(`SQUEEZED: ${sc.h}px box holds ${sc.sh}px and the page cannot scroll`); }
-      if (sc.scrolls && !sc.key && !sc.page) notes.push('warn: no keyboard way in (tabindex 0 + name)');
-      if (!ok) bad++;
-      tally(t.route, ok);
-      rows.push(`${ok ? 'ok  ' : 'FAIL'} ${width} ${t.label} | ${sc.name} "${sc.text}" ${sc.h}/${sc.sh}px oc=${sc.oc} | ${verdict}${notes.length ? ' | ' + notes.join('; ') : ''}`);
+      if (!f.ok) bad++;
+      tally(f.route, f.ok);
+      rows.push(f.row);
     }
-    if (!t.drawer) {
-      total++;
-      const end = await pageEnd(page, width);
-      if (!end.ok) bad++;
-      tally(t.route, end.ok);
-      rows.push(`${end.ok ? 'ok  ' : 'FAIL'} ${width} ${t.label} | the page | ${end.text}`);
-    }
-    if (t.drawer) await page.keyboard.press('Escape');
   }
-  await page.close();
 }
-await browser.close();
+await guard.close();
 console.log(rows.join('\n'));
 if (!ONLY_WIDTH) {
   // per route, merged: running one route again leaves the others' results as they were
@@ -230,4 +234,4 @@ if (!ONLY_WIDTH) {
 }
 console.log(`\nscroll-chain-check: ${total} scrollers, ${bad} failing.`);
 if (!total) { console.log('measured nothing: the check cannot pass on nothing'); process.exit(1); }
-process.exit(bad ? 1 : 0);
+process.exit(guard.finish(bad));

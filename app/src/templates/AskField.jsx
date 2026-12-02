@@ -12,6 +12,7 @@ import TypingDots from '@bella/components/TypingDots/TypingDots';
 import Disclosure from '@bella/components/Disclosure/Disclosure';
 import Flow from './Flow.jsx';
 import { AnswerLines, NotAnswered, Reply, Ticks, shapeReply, useCitations } from './useAsk.jsx';
+import { modelName } from './modelName.js';
 
 /* What a data answer rests on (her 23 Nov: real data): each source's numbers with its name and when it was
    measured, then "Show data" with the real rows, as a table. Never the raw document. */
@@ -104,7 +105,7 @@ export default function AskField({ asker, label, page, record, suggestions = [],
             </Flow>
           ) : null}
           {shaped ? (
-            <Reply who={answer.model ? `BELLA · ${answer.model}` : 'BELLA'} disc="B">
+            <Reply who={answer.model ? `BELLA · ${modelName(answer.model)}` : 'BELLA'} disc="B">
               <Flow gap={12}>
                 <AnswerLines shaped={shaped} onPin={openPin} />
                 {answer.data?.length ? <DataAnswer data={answer.data} /> : null}

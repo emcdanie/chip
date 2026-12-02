@@ -78,3 +78,9 @@ test('cost per shippable output: recorded cost over the runs whose gate passed; 
   assert.equal(costOf([]), null);
 });
 
+
+test('two days read as one short span that never breaks inside a day', async () => {
+  const { spanWords } = await import('../../app/src/pages/auditReportsModel.js');
+  assert.equal(spanWords('2026-11-13', '2026-11-21'), '13–⁠21 Nov');
+  assert.equal(spanWords('2026-10-28', '2026-11-03'), '28 Oct to 3 Nov');
+});

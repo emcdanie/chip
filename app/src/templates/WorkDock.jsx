@@ -27,7 +27,6 @@ import Button from '@bella/components/Button/Button';
 import Input from '@bella/components/Input/Input';
 import Menu, { MenuItem } from '@bella/components/Menu/Menu';
 import Sparkline from '@bella/components/Sparkline/Sparkline';
-import { GLYPHS } from '@bella/components/Icon/registry';
 import TextStack from '@bella/components/TextStack/TextStack';
 import EmptyState from '@bella/components/EmptyState/EmptyState';
 import Toast from '@bella/components/Toast/Toast';
@@ -44,10 +43,11 @@ import { planRun } from './RunPlan.jsx';
 import Disclosure from '@bella/components/Disclosure/Disclosure';
 import { activityRow, isGoing, plainStop, splitRuns } from '../runClock.js';
 import { markOf } from './marks.js';
+import { UNAVAILABLE_HINT, installPack, pickEngine, speechCtor, startRecognizer } from '../dictation.js';
+import { modelName } from './modelName.js';
+import Marker from '@bella/components/Marker/Marker';
 
 const TAB_IDS = ['sessions', 'ask'];
-// BELLA's Microphone glyph (proposed with this change); the word until it is in BELLA's registry
-const MIC = 'Microphone' in GLYPHS;
 const KEY = 'chip-dock';
 const EXAMPLE = 'Where are we?';
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -151,15 +151,21 @@ export function sessionTree(list = []) {
   return out;
 }
 
-/* The browser's own speech to text, where it has it; it fills the field and never sends. */
+/* On-device speech to text (dictation.js): audio stays on this Mac; it fills the field and never sends. */
 function useTalk(onText) {
   const rec = useRef(null);
   const audio = useRef(null);
   const [on, setOn] = useState(false);
+  const [engine, setEngine] = useState(null); // null while checking, then { state, lang }
+  const [asking, setAsking] = useState(false);
   // the live level while listening (24 Nov 15:20: "live feedback ... from the browser's audio level"): the microphone's
   // loudness, a value 0 to 100 every 100 ms, the last 24 kept for the waveform
   const [levels, setLevels] = useState([]);
-  const Speech = typeof window !== 'undefined' ? window.SpeechRecognition ?? window.webkitSpeechRecognition : null;
+  useEffect(() => {
+    let live = true;
+    pickEngine().then((e) => live && setEngine(e));
+    return () => { live = false; };
+  }, []);
   const stopAudio = () => {
     const a = audio.current;
     if (!a) return;
@@ -192,20 +198,25 @@ function useTalk(onText) {
     }
   };
   useEffect(() => stopAudio, []);
-  const toggle = () => {
-    if (on) return rec.current?.stop();
-    const r = new Speech();
-    r.lang = 'en-GB';
-    r.interimResults = true;
-    r.onresult = (e) => onText(Array.from(e.results, (x) => x[0].transcript).join(''));
-    r.onend = () => (setOn(false), stopAudio());
-    r.onerror = () => (setOn(false), stopAudio());
+  const listen = (lang) => {
+    const r = startRecognizer(speechCtor(), lang, { onText, onEnd: () => (setOn(false), stopAudio()) });
+    if (!r) return setEngine({ state: 'unavailable', lang });
     rec.current = r;
-    r.start();
     setOn(true);
     startAudio();
   };
-  return { can: !!Speech, on, toggle, levels };
+  const toggle = () => {
+    if (on) return rec.current?.stop();
+    if (engine?.state === 'available') listen(engine.lang);
+    else if (engine?.state === 'needs-pack') setAsking(true); // she is asked first; nothing downloads until her yes
+  };
+  const install = async () => {
+    setAsking(false);
+    const e = await installPack(speechCtor(), engine.lang);
+    setEngine(e);
+    if (e.state === 'available') listen(e.lang);
+  };
+  return { can: engine?.state === 'available' || engine?.state === 'needs-pack', on, toggle, levels, asking, install, decline: () => setAsking(false), checking: !engine };
 }
 
 /* Now and Earlier (24 Nov 15:20): a session that is working, or not done and active in the last 2 hours, is now;
@@ -255,14 +266,14 @@ function SessionOverview({ s, parent, onAsk }) {
     <Flow gap={24}>
       <Inset gap={8}>
         {/* the head already names it; the body opens on where it is */}
-        <TextStack body={`${word} · ${sessionLine(s)}`} />
+        <TextStack body={<><Marker>{word}</Marker>{` · ${sessionLine(s)}`}</>} />
         <Facts
           label="About this session"
           facts={[
             { label: 'Project', value: s.project },
             { label: 'Started by', value: parent?.title ?? (s.parentId ? 'an older session, not in this list' : null) },
             { label: 'Last report', value: s.report ? `${firstSentence(s.report)} (${ago(s.reportedAt ?? s.updatedAt)})` : null },
-            { label: 'Model', value: s.model },
+            { label: 'Model', value: modelName(s.model) },
           ]}
         />
       </Inset>
@@ -418,7 +429,7 @@ export default function WorkDock({ needs: shared }) {
   const waiting = tree?.filter((s) => sessionState(s)[1] === 'attention').length ?? 0;
   const runSplit = useMemo(() => splitRuns(runs), [runs]);
   // a run in her words: running, waiting for your Accept, did not land, or how it closed; the action on the row
-  const RUN_WORD = { running: ['Running', 'info'], passed: ['Waiting for your Accept', 'success'], failed: ['Did not land', 'danger'], login: ['Needs a sign-in', 'attention'] };
+  const RUN_WORD = { running: ['Running', 'info'], passed: ['Waiting for your Accept', 'success'], failed: ['Did not land', 'danger'], login: ['Needs a sign-in', 'attention'], nochange: ['Nothing to change', 'neutral'] };
   const runRow = (r) => {
     const row = activityRow(r, null);
     const [word, tone] = isGoing(r) ? RUN_WORD.running : RUN_WORD[r.status] ?? [r.status === 'kept' ? 'Kept' : r.status === 'undone' ? 'Undone' : 'Closed', 'neutral'];
@@ -538,18 +549,20 @@ export default function WorkDock({ needs: shared }) {
     <Flow gap={8} style={{ inlineSize: 'min(calc(100dvw - var(--spacing-48)), calc(var(--spacing-80) * 8 - var(--spacing-48)))' }}>
       <Flow direction="row" gap={8} align="end" grow="first">
         <Input label="Ask about the work" placeholder={tiny ? 'Your question' : 'Where are we?'} value={draft} onChange={setDraft} onSend={send} sendLabel="Send" suggestion={suggestion} menu={modelMenu} />
-        {talk.can ? (
-          <Tooltip label={talk.on ? 'Stop listening' : 'Speak your question'}>
-            {MIC ? (
-              <Button variant={talk.on ? 'primary' : 'secondary'} iconOnly icon="Microphone" ariaLabel={talk.on ? 'Stop listening' : 'Speak your question'} ariaPressed={talk.on} onClick={talk.toggle} />
-            ) : (
-              <Button variant="secondary" ariaPressed={talk.on} onClick={talk.toggle}>
-                {talk.on ? 'Listening' : 'Talk'}
-              </Button>
-            )}
-          </Tooltip>
-        ) : null}
+        {(() => {
+          const label = talk.on ? 'Stop listening' : talk.can ? 'Speak your question' : talk.checking ? 'Checking speech on this Mac' : UNAVAILABLE_HINT;
+          return (
+            <Tooltip label={label}>
+              <Button variant={talk.on ? 'primary' : 'secondary'} iconOnly icon="Microphone" ariaLabel={label} ariaPressed={talk.on} disabled={!talk.can && !talk.on} onClick={talk.toggle} />
+            </Tooltip>
+          );
+        })()}
       </Flow>
+      {talk.asking ? (
+        <Toast tone="info" onClose={talk.decline} action={{ label: 'Yes, download', onClick: talk.install }}>
+          Speech needs a one-time English language pack from Google. It downloads once; after that, speech stays on this Mac. Download it now?
+        </Toast>
+      ) : null}
       {talk.on ? (
         <Flow direction="row" gap={12} align="center">
           <Sparkline form="bars" series={talk.levels.length > 1 ? talk.levels : [0, 0]} label="Your voice level" summary="The microphone is listening" table={false} caption="Voice level" />
@@ -755,7 +768,7 @@ export default function WorkDock({ needs: shared }) {
           title="Needs you"
           rows={
             <Flow as="ul" gap={4} aria-label="Needs you">
-              {needs.map((c) => dotRow(c.id, c.tone === 'strong' ? 'neutral' : c.tone, c.title, c.status ?? null, c.open ? go(() => setItem(c.open)) : undefined, { word: c.status ?? 'needs you' }))}
+              {needs.map((c) => dotRow(c.id, c.tone === 'strong' ? 'neutral' : c.tone, c.title, c.note ?? c.status ?? null, c.open ? go(() => setItem(c.open)) : undefined, { word: c.status ?? 'needs you' }))}
             </Flow>
           }
         />
@@ -768,7 +781,8 @@ export default function WorkDock({ needs: shared }) {
               {finished.slice(0, 5).map((r) => {
                 const row = activityRow(r, null);
                 const failed = row.state === 'failed';
-                return dotRow(r.id, failed ? 'danger' : 'success', row.title, failed ? plainStop(r.error).split(':')[0] : 'Done', go(() => setItem({ kind: 'run', id: r.id })), { word: failed ? 'did not land' : 'done' });
+                const none = r.status === 'nochange';
+                return dotRow(r.id, failed ? 'danger' : none ? 'neutral' : 'success', row.title, failed ? plainStop(r.error).split(':')[0] : none ? 'Nothing to change' : 'Done', go(() => setItem({ kind: 'run', id: r.id })), { word: failed ? 'did not land' : none ? 'nothing to change' : 'done' });
               })}
             </Flow>
           }
@@ -800,7 +814,7 @@ export default function WorkDock({ needs: shared }) {
 
   const toast = notice ? (
     <Toasts>
-      <Toast tone={notice.tone} onClose={() => setNotice(null)} action={notice.undo ? { label: 'Undo', onClick: () => (notice.undo(), setNotice(null)) } : undefined}>
+      <Toast key={notice.text ?? notice.message} tone={notice.tone} duration={notice.duration} onClose={() => setNotice(null)} action={notice.undo ? { label: 'Undo', onClick: () => (notice.undo(), setNotice(null)) } : notice.action ? { label: notice.action.label, onClick: () => (setNotice(null), notice.action.onClick()) } : undefined}>
         {notice.text ?? `${notice.title}. ${notice.message}`}
       </Toast>
     </Toasts>
@@ -828,7 +842,7 @@ export default function WorkDock({ needs: shared }) {
         {toast}
       </Drawer>
       {bellDrawer}
-      <WorkDrawer item={item} onFloat={setFloating} onClose={() => (setItem(null), setFloating(false))} onNotice={(n) => setNotice(n)} onChanged={reload} />
+      <WorkDrawer item={item} onOpen={setItem} onFloat={setFloating} onClose={() => (setItem(null), setFloating(false))} onNotice={(n) => setNotice(n)} onChanged={reload} />
       {open ? null : toast}
     </>
   );

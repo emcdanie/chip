@@ -6,18 +6,28 @@
 // verdict, then Accept (keep the branch to merge) or Undo (delete it). Claude
 // may edit and run the build in that worktree only; it never commits, pushes
 // or merges, and her BELLA checkout is never touched.
-import { plainError } from './plain-error.mjs';
+import { modelSide, plainError, runReason, said } from './plain-error.mjs';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { CHIP_CLAUDE_BIN, CHIP_CLAUDE_MODEL, DATA_DIR, plainEnv } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { landFix } from './fixes.mjs';
 import { BASE, prepare } from './checks.mjs';
 import { PROGRESS_DIR } from './lanes.mjs';
 import { logAction, portBusy, sh, strip, visualBlockers } from './review.mjs';
+import { folderPath } from './folders.mjs';
+import { gateLine, plainStep } from '../../app/src/runWords.js';
+import { DRIFT_REFUSED, DRIFT_TODAY, QUESTION_REFUSED, changedNothing, isScratch, jobKey, questionBrief, settledJobs, settledSays, staleDriftBrief } from '../../app/src/runRules.js';
+import { withFollowUp } from './run-questions.mjs';
+import { runOther } from './other-agent.mjs';
+import { blocked } from './outbound.mjs';
+import { capProblem, state as openrouterState } from './openrouter-settings.mjs';
+import { mayWrite } from './limited-tools.mjs';
+import { labelOf, placeOf, runModels } from './run-models.mjs';
+import { clientsRoot, privateInFiles, privateRefusal, privateTest } from './client-records.mjs';
 
 const RUNS_DIR = join(DATA_DIR, 'runs');
 const RUN_MS = 20 * 60 * 1000;
@@ -58,7 +68,7 @@ if (existsSync(RUNS_DIR)) {
   for (const f of readdirSync(RUNS_DIR).filter((x) => x.endsWith('.json')).sort()) {
     try {
       const r = JSON.parse(readFileSync(join(RUNS_DIR, f), 'utf8'));
-      if (ACTIVE.includes(r.status)) Object.assign(r, { status: 'failed', step: null, error: 'CHIP restarted while this run was going' });
+      if (ACTIVE.includes(r.status)) Object.assign(r, { status: 'failed', step: null, error: 'CHIP restarted while this run was going', todo: 'Run it again' });
       // runs saved before the end time was recorded: the last finished step is the best honest end
       if (!ACTIVE.includes(r.status) && !r.endedAt) {
         const last = r.steps?.at(-1)?.endedAt;
@@ -72,6 +82,20 @@ if (existsSync(RUNS_DIR)) {
 // the tools Claude may use in the worktree: read, edit, build, BELLA's scripts
 const ALLOW = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash(npm run build)', 'Bash(npm run build:*)', 'Bash(node scripts/*)', 'Bash(npx tsc:*)', 'Bash(npm run typecheck:*)', 'Bash(npm run lint:*)', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(ls:*)'];
 const DENY = ['Bash(git commit:*)', 'Bash(git push:*)', 'Bash(git merge:*)', 'Bash(git checkout:*)', 'Bash(git reset:*)', 'Bash(rm:*)', 'WebFetch', 'WebSearch'];
+
+// and never CHIP's client records, wherever they are kept
+export const denied = () => [...DENY, `Read(/${clientsRoot()}/**)`, 'Read(~/.chip/**)'];
+// what a run keeps of the agent's words, when they name a private client
+const HELD = 'CHIP held this back: it names a private client';
+
+/** Why a run may not start on this checkout (its agent could open a file naming a private client), or null. */
+export function privateFilesProblem(dir) {
+  const found = privateInFiles(dir);
+  if (!found) return null;
+  const { why, fix } = privateRefusal(found.hit);
+  return found.hit.kind === 'unreadable' ? { error: why, todo: fix, otherModel: false }
+    : { error: `${found.file ?? 'A file path in BELLA'} holds a private client’s ${found.hit.kind === 'folder' ? 'folder path' : 'name'}, so no model was called`, todo: 'Take it out of BELLA, or if it is an everyday word, remove that client and add it under a more exact name, then run again', otherModel: false };
+}
 
 /** Is Claude Code installed and signed in? { ok, why?, fix? } */
 export function claudeReady() {
@@ -105,7 +129,7 @@ const realBella = () => {
    bella-parts/node_modules is a symlink to bella-chip-theme/node_modules (one install for both checkouts), so a run's
    packages may resolve there and nowhere else. Anything else (a different checkout, another folder) stops the run
    before the model is called. Returns why not, or null. `bella` is a parameter for the test. */
-export const PACKAGES_EXCEPTION = join(homedir(), 'DEV', 'bella-chip-theme', 'node_modules');
+export const PACKAGES_EXCEPTION = join(folderPath('theme'), 'node_modules');
 export function packagesProblem(bella = BELLA, exception = PACKAGES_EXCEPTION) {
   try {
     const real = realpathSync(join(bella, 'node_modules'));
@@ -122,21 +146,24 @@ export function packagesProblem(bella = BELLA, exception = PACKAGES_EXCEPTION) {
    and packages, Claude signed in, the visual audit's port free, the hook's port capture giving a bare number in CHIP's
    own environment, and wait-on reaching a listener on that port. deep: also an empty commit through the full gate in
    a throwaway worktree (minutes). Nothing is pushed, and the branch and worktree are removed. */
-export async function gateReady({ deep = false } = {}) {
+export async function gateReady({ deep = false, claude: needsClaude = true } = {}) {
   const checks = [];
   const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail });
   const wrong = runBellaProblem({ dir: realBella(), base: BASE });
   add('BELLA checkout', !wrong, wrong ?? `${basename(realBella())} on ${BASE}`);
   const pk = packagesProblem();
   add('Packages', !pk, pk ?? 'bella-parts’ own (through the one allowed link)');
-  const ready = claudeReady();
-  add('Claude Code signed in', ready.ok, ready.ok ? ready.how : ready.why);
+  if (needsClaude) {
+    const ready = claudeReady();
+    add('Claude Code signed in', ready.ok, ready.ok ? ready.how : ready.why);
+  }
   const busy = await portBusy(6006);
   add('Port 6006 free', !busy, busy ? 'a Storybook is running there' : 'free');
   // the hook's own port capture, in CHIP's own environment
   let raw = null;
   try {
-    const hook = readFileSync(join(git(['rev-parse', '--git-common-dir']).trim(), 'hooks', 'pre-commit'), 'utf8');
+    // a main checkout answers ".git", a worktree an absolute path: both are read from BELLA
+    const hook = readFileSync(resolve(BELLA, git(['rev-parse', '--git-common-dir']).trim(), 'hooks', 'pre-commit'), 'utf8');
     const line = hook.match(/^BELLA_SB_PORT=\$\(.*\)$/m)?.[0];
     if (!line) add('Gate port', true, 'the hook does not capture a port');
     else {
@@ -181,7 +208,7 @@ export async function gateReady({ deep = false } = {}) {
 }
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'brief';
-const public_ = ({ child, ...r }) => r;
+const public_ = ({ child, abort, ...r }) => r;
 
 /* Open or closed (23 Nov 2026: Activity still listed runs "waiting for your Accept" that were long done, and failed
    runs a newer run had already replaced). A run asks her only while it is the newest of its kind and, if it passed,
@@ -301,8 +328,10 @@ const settleNow = () => {
   if (settling || Date.now() - settledAt < 10_000) return;
   settledAt = Date.now();
   const passed = [...runs.values()].filter((r) => r.status === 'passed');
+  const kept = [...runs.values()].filter((r) => r.status === 'kept');
   settling = Promise.all(passed.map(async (r) => [r.id, await bellaProbeAsync(r)]))
     .then((pairs) => settleWith(new Map(pairs)))
+    .then(() => Promise.all(kept.map(async (r) => landed.set(r.id, await landedAsync(r)))))
     .catch(() => {})
     .finally(() => (settling = null));
 };
@@ -312,25 +341,39 @@ const settleSync = () => {
   const facts = new Map([...runs.values()].filter((r) => r.status === 'passed').map((r) => [r.id, bellaProbe(r)]));
   settleWith(facts);
 };
+/* Is a kept run's change in BELLA yet (the checkout the counts read)? true, false, or undefined when git cannot say. */
+const landed = new Map(); // id -> true | false | undefined
+export async function landedAsync(run, { base = BASE, dir = BELLA } = {}) {
+  const f = await bellaProbeAsync(run, { base, dir });
+  if (f.ahead === 0 || f.same === true) return true;
+  if (f.branch === true) return f.ahead === null ? undefined : false;
+  // the branch is gone: only the commit itself being in the base says it landed
+  return run.sha && (await gitAsync(dir, ['merge-base', '--is-ancestor', run.sha, base])) !== null ? true : undefined;
+}
+/* what a page reads: each record with its questions, whether a merge was asked for, and whether it landed */
+const seen = () => {
+  const all = [...runs.values()].map((r) => ({ ...public_(r), ...(r.status === 'kept' && landed.get(r.id) !== undefined ? { landed: landed.get(r.id) } : {}), ...(['failed', 'login'].includes(r.status) ? { otherModel: r.otherModel ?? modelSide(r.error) } : {}) }));
+  return withFollowUp(all, answersNow());
+};
 export const getRun = (id) => {
   settleNow();
-  return runs.has(id) ? public_(runs.get(id)) : null;
+  return runs.has(id) ? seen().find((r) => r.id === id) : null;
 };
 export const listRuns = () => {
   settleNow();
-  return [...runs.values()].map(public_).reverse();
+  return seen().reverse();
 };
 /** What the header indicator reads: the runs going now, and how long runs usually take. */
 export const runClock = () => ({ now: Date.now(), usual: usualRange([...runs.values()]), active: [...runs.values()].filter((r) => ACTIVE.includes(r.status) || r.after?.startedAt && !r.after.endedAt && !r.afterError && r.status === 'kept').map(public_) });
 
 // one line per thing Claude does, in words
-function stepOf(tool) {
+function stepOf(tool, most = 80) {
   const i = tool.input ?? {};
   const f = (p) => String(p ?? '').replace(/^.*?chip-runs\/[^/]+\//, '');
   if (tool.name === 'Edit' || tool.name === 'MultiEdit') return `Edited ${f(i.file_path)}`;
   if (tool.name === 'Write') return `Wrote ${f(i.file_path)}`;
   if (tool.name === 'Read') return `Read ${f(i.file_path)}`;
-  if (tool.name === 'Bash') return `Ran ${String(i.command ?? '').slice(0, 80)}`;
+  if (tool.name === 'Bash') return `Ran ${String(i.command ?? '').slice(0, most)}`;
   if (tool.name === 'Grep' || tool.name === 'Glob') return `Searched for ${String(i.pattern ?? '').slice(0, 60)}`;
   return `Used ${tool.name}`;
 }
@@ -339,45 +382,141 @@ function stepOf(tool) {
  *  A run costs plan usage, so it starts only from its approved plan (click test 22 Nov: one
  *  click on Health started a paid run). The page's plan drawer (templates/RunPlan.jsx) is the
  *  one place that sends approved: true; anything else is refused before Claude is touched. */
-export async function startRun({ brief, title, from, approved, dryRun = false }) {
-  if (approved !== true) throw new Error('A run starts only from its approved plan. Open the plan, then Approve plan');
-  if (typeof brief !== 'string' || brief.trim().length < 10) throw new Error('No brief to run');
+/** Why this brief may not start, in words, or null: a question, a drift plan from before the drift fix, or a job whose
+ *  last run changed nothing (unless `again` names such a run of the same job: Start again on its record). */
+export function refusal(brief, list, again = null) {
+  if (questionBrief(brief)) return { why: QUESTION_REFUSED };
+  if (staleDriftBrief(brief)) return { why: DRIFT_REFUSED, open: DRIFT_TODAY };
+  const done = settledJobs(list).get(jobKey(brief));
+  const asked = again ? list.find((r) => r.id === again) : null;
+  if (done && !(asked && changedNothing(asked) && jobKey(asked.brief) === jobKey(brief))) return { why: settledSays(done), settled: done.id };
+  return null;
+}
+/** Why this brief may not go to this model, in words, or null. `local` and `ready`: what is installed and set up. */
+export function modelProblem(model, brief, { local = [], ready = openrouterState().ready, listed = [], terms } = {}) {
+  if (model === 'claude') return null;
+  const place = placeOf(model);
+  if (place === 'local') return local.includes(model) ? null : 'That model is not installed on this Mac, or Ollama is not running. Start Ollama, or pick another model.';
+  if (place !== 'openrouter' || !listed.includes(model)) return 'CHIP has no model by that name. Pick one from the plan’s list.';
+  if (!ready) return 'OpenRouter is not set up. Set it up in Connectors, with a spending cap, then approve the plan again.';
+  const why = blocked(brief, { brief: true, ...(terms === undefined ? {} : { terms }) });
+  return why ? `Not sent to OpenRouter: ${why}. Take it out of the brief, or run it on a model on this Mac.` : null;
+}
+export async function startRun({ brief, title, from, approved, dryRun = false, again = null, model = 'claude' }) {
+  if (approved !== true) throw said('A run starts only from its approved plan. Open the plan, then Approve plan.');
+  if (typeof brief !== 'string' || brief.trim().length < 10) throw said('There is no brief to run. Write what should change in the plan, then approve it.');
+  // the brief is kept with the run and sent to a model: neither may carry a private client
+  const priv = privateTest()([title, from, brief].filter(Boolean).join('\n'));
+  if (priv) throw said(privateRefusal(priv).error, { refusal: true });
+  const no = refusal(brief, [...runs.values()], again);
+  if (no) throw Object.assign(new Error(no.why), { refusal: true, settled: no.settled, open: no.open });
+  if (model !== 'claude') {
+    const { models } = await runModels();
+    const ids = (place) => models.filter((m) => m.place === place).map((m) => m.id);
+    // the title goes out with the brief (the commit message stays here), so it is read too
+    const cannot = modelProblem(model, `${title ?? ''}\n${brief}`, { local: ids('local'), listed: ids('openrouter') });
+    if (cannot) throw said(cannot, { refusal: true });
+    const noCap = placeOf(model) === 'openrouter' ? await capProblem() : null;
+    if (noCap) throw said(noCap, { refusal: true });
+  }
   const wrong = runBellaProblem({ dir: realBella(), base: BASE }) ?? packagesProblem();
-  if (wrong) throw new Error(wrong);
+  if (wrong) throw said(`The run did not start. ${wrong}. Fix that, then approve the plan again.`);
   const busy = [...runs.values()].find((r) => ACTIVE.includes(r.status));
-  if (busy) throw new Error(`Another run is still going: “${busy.title}”. It has to finish first (the gate needs port 6006).`);
+  // said as a refusal, so the plan offers "See that run" (with its Stop)
+  if (busy) throw said(`Another run is still going: “${busy.title}”. Only one runs at a time, because the gate needs port 6006. Wait for it or Stop it, then approve this plan again.`, { refusal: true, settled: busy.id });
   const at = new Date();
   const id = `${at.toISOString().slice(0, 10).replace(/-/g, '')}-${at.getTime().toString(36).slice(-5)}`;
   const name = title || brief.split('\n')[0].slice(0, 90);
   const branch = `chip/fix-run-${slug(name)}-${id.slice(-5)}`;
-  const run = { id, title: name, from: from || 'a page', brief, branch, base: BASE, status: 'starting', step: 'Checking Claude Code is signed in', steps: [], startedAt: at.toISOString(), summary: null, diff: null, files: [], gate: null, error: null, cost: null, dryRun: !!dryRun };
+  const run = { id, title: name, from: from || 'a page', brief, branch, base: BASE, status: 'starting', step: 'Checking Claude Code is signed in', steps: [], startedAt: at.toISOString(), summary: null, diff: null, files: [], gate: null, error: null, cost: null, dryRun: !!dryRun, ...(again ? { again } : {}) };
   runs.set(id, run);
   mkdirSync(RUNS_DIR, { recursive: true });
   run.briefFile = join(RUNS_DIR, `${id}.md`);
   writeFileSync(run.briefFile, brief);
   // the interactive fallback: the same brief, typed into claude in BELLA
   run.terminal = `claude "$(cat '${run.briefFile}')"`;
-  const ready = claudeReady();
+  run.model = model;
+  const ready = model === 'claude' ? claudeReady() : { ok: true };
   if (!ready.ok) {
-    Object.assign(run, { status: 'login', step: null, error: ready.why, fix: ready.fix });
+    Object.assign(run, { status: 'login', step: null, error: ready.why.replace(/\.$/, ''), todo: `Run it on another model, or type ${ready.fix} in the terminal and run it again`, fix: ready.fix, otherModel: true });
     save(run);
     return public_(run);
   }
   if (await portBusy(6006)) {
-    Object.assign(run, { status: 'failed', step: null, error: 'Port 6006 is in use (a Storybook is running). The gate needs it; stop that Storybook, then run again.' });
+    Object.assign(run, { status: 'failed', step: null, error: 'Port 6006 is in use (a Storybook is running), and the gate needs it', todo: 'Stop that Storybook, then run it again' });
     save(run);
     return public_(run);
   }
-  go(run).catch((e) => (Object.assign(run, { status: 'failed', step: null, error: plainError(e, { where: 'run' }).text }), save(run)));
+  go(run).catch((e) => (failed(run, e), save(run)));
   return public_(run);
 }
+
+/* How a run that stopped reads: her own Stop, or why it stopped and what to do. The raw words go to the server log. */
+function failed(run, e, at = run.step) {
+  plainError(e, { where: 'run' });
+  const why = run.stopped ? { error: 'Stopped by a maintainer', todo: 'Run it again when you want it', otherModel: false } : e.why ?? runReason(e.message, { step: at, model: run.model, ...e.run });
+  Object.assign(run, { status: 'failed', step: null, ...why });
+}
+/* Stop works at every step (click test 26 Nov): between two steps the run reads that she stopped it and goes no further. */
+const unlessStopped = (run) => {
+  if (run.stopped) throw new Error('Stopped by a maintainer');
+};
+const stopped = (message, run) => Object.assign(new Error(message), { run });
 
 const step = (run, s) => {
   if (run.step) run.steps.push({ step: run.step, endedAt: new Date().toISOString() });
   run.step = s;
+  run.now = null;
   run.lastStepAt = new Date().toISOString();
   save(run);
 };
+/* the live line: what the agent or the gate is doing now, in plain words (runWords.js) */
+const doing = (run, words, at = new Date().toISOString()) => {
+  run.now = words;
+  run.lastStepAt = at;
+};
+/** One event of Claude's stream, onto the run: each tool use is a step, and the live line follows what it does. */
+export function readEvent(run, m, at = new Date().toISOString()) {
+  if (m?.type === 'system' && m.subtype === 'init') return doing(run, 'Reading the brief', at);
+  if (m?.type !== 'assistant') return undefined;
+  for (const c of m.message?.content ?? []) {
+    if (c.type === 'tool_use' && privateTest()(JSON.stringify(c.input ?? {}))) {
+      run.steps.push({ step: HELD, words: HELD, endedAt: at, claude: true });
+      doing(run, HELD, at);
+    } else if (c.type === 'tool_use') {
+      // the words come from the whole event; the saved step stays the short record
+      const words = plainStep(stepOf(c, Infinity));
+      run.steps.push({ step: stepOf(c), words, endedAt: at, claude: true });
+      doing(run, words, at);
+    } else if (c.type === 'text' && String(c.text ?? '').trim()) doing(run, 'Writing up what it found', at);
+    else if (c.type === 'thinking') doing(run, 'Thinking about what it read', at);
+  }
+  return undefined;
+}
+
+/** What a run changed in its worktree: { changed, left }. A new throwaway file (scratch script, backup, log) is deleted
+ *  from the run's own temporary worktree and listed in `left`, so it is never committed. */
+export function changedFiles(dir) {
+  const lines = git(['status', '--porcelain', '--untracked-files=all'], dir).split('\n').filter(Boolean);
+  const changed = [];
+  const left = [];
+  for (const l of lines) {
+    const f = l.slice(3);
+    if (f === 'node_modules' || f.startsWith('node_modules/') || f.startsWith('storybook-static')) continue;
+    if (/^(\?\?|A )/.test(l) && isScratch(f)) {
+      // staged by the agent or not, it is new here: out of the index and off the disk
+      try {
+        git(['rm', '--cached', '-q', '--ignore-unmatch', '--', f], dir);
+      } catch {}
+      rmSync(join(dir, f), { force: true });
+      left.push(f);
+    } else changed.push(f);
+  }
+  return { changed, left };
+}
+
+/** Files in a run's change that its model may not write. Claude's runs are not narrowed. */
+export const outsideLimits = (model, changed) => ((model ?? 'claude') === 'claude' ? [] : changed.filter((f) => !mayWrite(f)));
 
 async function go(run) {
   const dir = join(tmpdir(), 'chip-runs', run.branch.replace(/\//g, '__'));
@@ -386,10 +525,15 @@ async function go(run) {
   try {
     step(run, `Making ${run.branch} from ${BASE}`);
     prepare(dir, { branch: run.branch, withStaged: false });
+    unlessStopped(run);
+    const priv = privateFilesProblem(dir);
+    if (priv) throw Object.assign(new Error(priv.error), { why: priv });
     // the gate's harness is checked before any model call: a run must not spend plan usage to find a broken harness
     step(run, 'Checking the gate is ready');
-    const ready = await gateReady();
-    if (!ready.ok) throw new Error(`The gate is not ready: ${ready.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join('; ')}`);
+    const ready = await gateReady({ claude: (run.model ?? 'claude') === 'claude' });
+    unlessStopped(run);
+    const bad = ready.checks.filter((c) => !c.ok);
+    if (!ready.ok) throw stopped(`The gate is not ready: ${bad.map((c) => `${c.name}: ${c.detail}`).join('; ')}`, { checks: bad });
     // a dry run (tests, the demo check) goes this far and stops before the paid model call
     if (run.dryRun) {
       step(run, null);
@@ -399,24 +543,39 @@ async function go(run) {
     }
     step(run, 'The agent is working on the brief');
     run.status = 'running';
-    const prompt = `${run.brief}\n\n---\nYou are running headless for CHIP. Nobody will answer questions: decide, using AGENTS.md. You are in a fresh worktree of BELLA on the local branch ${run.branch}, made from ${BASE}. Make the change here. Run npm run build if you change tokens, contracts or anything generated. Do not commit, push, merge or switch branches: CHIP commits your change through BELLA's gate afterwards. End with a short summary for Elleta: one line per file changed and why, then anything you could not do.`;
-    const r = await claude(run, prompt, dir);
-    run.summary = r.summary;
+    const prompt = `${run.brief}\n\n---\nYou are running headless for CHIP. Nobody will answer questions while you work: decide, using AGENTS.md, unless the brief says a point is hers. You are in a fresh worktree of BELLA on the local branch ${run.branch}, made from ${BASE}. Make the change here. Run npm run build if you change tokens, contracts or anything generated. Name any throwaway script scripts/_scratch-<what>.mjs: CHIP deletes those before it commits. Do not commit, push, merge or switch branches: CHIP commits your change through BELLA's gate afterwards. If nothing needs changing, change nothing and say why in your first sentence. End with a short summary for Elleta: one line per file changed and why, then anything you could not do. If something is hers to decide, end with a section headed "Questions", one line each: "- PartName (Check): the question. Recommended: your answer (the reference that settles it)."`;
+    const r = (run.model ?? 'claude') === 'claude' ? await claude(run, prompt, dir) : await other(run, dir);
+    run.summary = r.summary && privateTest()(r.summary) ? `${HELD}.` : r.summary;
     run.cost = r.cost;
-    if (r.error) throw new Error(r.error);
-    const changed = git(['status', '--porcelain'], dir).split('\n').filter(Boolean).map((l) => l.slice(3)).filter((f) => f !== 'node_modules' && !f.startsWith('storybook-static'));
+    unlessStopped(run);
+    if (r.error) throw stopped(privateTest()(r.error) ? HELD : r.error, { claude: !!r.said });
+    const { changed, left } = changedFiles(dir);
+    if (left.length) run.leftOut = left;
     if (!changed.length) {
       step(run, null);
       run.status = 'nochange';
       return;
     }
+    // the gate runs only after another model changed what it may write: nothing the gate would execute
+    const odd = outsideLimits(run.model, changed);
+    if (odd.length) throw stopped(`The change holds files this model may not write (${odd.join(', ')}), so the gate was not run`, {});
     git(['add', '--', ...changed], dir);
     run.files = changed;
     run.diff = git(['diff', '--cached'], dir).slice(0, 40000);
     step(run, 'Committing: BELLA’s hook runs the NDA scan and the full gate');
     run.status = 'gate';
-    const cm = await sh('git', ['-C', dir, 'commit', '-q', '-m', `fix: ${run.title}\n\nMade by Claude Code from a CHIP brief (headless), committed through BELLA's gate.`], dir);
+    // the live line follows the gate's own log while BELLA's hook runs
+    const logFile = join(git(['rev-parse', '--absolute-git-dir'], dir).trim(), 'pre-commit-gate.log');
+    const watch = setInterval(() => {
+      try {
+        const w = gateLine(readFileSync(logFile, 'utf8').slice(-4000));
+        if (w && w !== run.now) doing(run, w);
+      } catch {}
+    }, 2000);
+    const cm = await sh('git', ['-C', dir, 'commit', '-q', '-m', `fix: ${run.title}\n\nMade by ${run.model && run.model !== 'claude' ? `the model ${labelOf(run.model)}` : 'Claude Code'} from a CHIP brief (headless), committed through BELLA's gate.`], dir, {}, { onStart: (gate) => (run.child = gate) }).finally(() => (clearInterval(watch), (run.child = null)));
+    // a Stop that arrives after the commit landed is too late: the run passed, and Undo takes it back
     if (cm.code !== 0) {
+      unlessStopped(run);
       // the hook writes its log in the worktree's own git dir (BELLA pre-commit, 19 Nov), not /tmp
       let log = cm.out;
       try {
@@ -424,7 +583,7 @@ async function go(run) {
       } catch {}
       const blockers = visualBlockers(dir, log, run.branch);
       run.gate = { passed: false, log: strip(cm.out).slice(-3000), blockers };
-      throw new Error(blockers ? `The gate refused the commit: ${blockers.suites.join(', ')} no longer match their baselines` : 'BELLA’s gate refused the commit');
+      throw stopped(blockers ? `The gate refused the commit: ${blockers.suites.join(', ')} no longer match their baselines` : 'BELLA’s gate refused the commit', { gate: { out: cm.out, log, suites: blockers?.suites } });
     }
     run.sha = git(['rev-parse', '--short', 'HEAD'], dir).trim();
     run.gate = { passed: true };
@@ -433,9 +592,9 @@ async function go(run) {
     ok = true;
     logAction({ kind: 'run', title: run.title, branch: run.branch, sha: run.sha, base: BASE, files: changed, sentence: run.summary?.split('\n')[0] ?? '' });
   } catch (e) {
+    const at = run.step;
     step(run, null);
-    run.status = 'failed';
-    run.error = run.stopped ? 'Stopped by a maintainer' : plainError(e, { where: 'run' }).text;
+    failed(run, e, at);
     logAction({ kind: 'run-failed', title: run.title, branch: run.branch, error: e.message });
   } finally {
     // the end state goes to disk too, or a restart reads a finished run as cut off
@@ -455,10 +614,35 @@ async function go(run) {
   }
 }
 
+// a model on this Mac or on OpenRouter, with CHIP's limited tools; each tool call becomes a step. Its prompt names
+// nobody and no folder: it may leave this Mac.
+async function other(run, cwd) {
+  run.abort = new AbortController();
+  const timer = setTimeout(() => run.abort.abort(), RUN_MS);
+  const prompt = `${run.brief}\n\n---\nYou are in a fresh copy of the project. Make the change here. If nothing needs changing, change nothing and say why in your first sentence. End with a short summary: one line per file changed and why, then anything you could not do. If something is for a maintainer to decide, end with a section headed "Questions", one line each: "- PartName (Check): the question. Recommended: your answer (the reference that settles it)."`;
+  const names = { read_file: 'Read', edit_file: 'Edit', write_file: 'Write', search: 'Grep', list_files: 'Glob', run: 'Bash' };
+  try {
+    if (run.stopped) return { error: 'Stopped' };
+    const r = await runOther({
+      model: run.model,
+      prompt,
+      cwd,
+      signal: run.abort.signal,
+      onTool: ({ name, args }) => readEvent(run, { type: 'assistant', message: { content: [{ type: 'tool_use', name: names[name] ?? name, input: { file_path: args.path, command: args.command, pattern: args.pattern ?? args.path } }] } }),
+    });
+    return { summary: r.summary, cost: r.cost };
+  } catch (e) {
+    return { error: run.abort.signal.aborted && !run.stopped ? 'It took longer than 20 minutes and was stopped' : e.message };
+  } finally {
+    clearTimeout(timer);
+    run.abort = null;
+  }
+}
+
 // claude -p, streaming JSON: each tool use becomes a step she can read
 function claude(run, prompt, cwd) {
   return new Promise((resolve) => {
-    const args = ['-p', prompt, '--model', CHIP_CLAUDE_MODEL, '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOW, '--disallowedTools', ...DENY];
+    const args = ['-p', prompt, '--model', CHIP_CLAUDE_MODEL, '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOW, '--disallowedTools', ...denied()];
     const child = spawn(CHIP_CLAUDE_BIN, args, { cwd, env: plainEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     run.child = child;
     let buf = '';
@@ -477,7 +661,7 @@ function claude(run, prompt, cwd) {
         } catch {
           continue;
         }
-        if (m.type === 'assistant') for (const c of m.message?.content ?? []) if (c.type === 'tool_use') (run.steps.push({ step: stepOf(c), endedAt: (run.lastStepAt = new Date().toISOString()), claude: true }));
+        readEvent(run, m);
         if (m.type === 'result') result = m;
       }
     });
@@ -491,8 +675,9 @@ function claude(run, prompt, cwd) {
         run.fix = 'claude /login';
         return resolve({ error: 'Claude Code is not signed in.' });
       }
+      // `said` marks words Claude Code wrote for a person, which the run may quote
       if (!result) return resolve({ error: code === null ? 'Claude took longer than 20 minutes and was stopped.' : `Claude Code exited ${code}: ${strip(err).trim().slice(-300)}` });
-      resolve({ summary: result.result ?? null, cost: result.total_cost_usd ?? null, error: result.is_error ? `Claude stopped: ${String(result.result ?? result.subtype).slice(0, 300)}` : null });
+      resolve({ summary: result.result ?? null, cost: result.total_cost_usd ?? null, said: !!result.is_error && !!result.result, error: result.is_error ? `Claude stopped: ${String(result.result || result.subtype).slice(0, 300)}` : null });
     });
   });
 }
@@ -500,9 +685,12 @@ function claude(run, prompt, cwd) {
 /** POST /runs/:id/stop */
 export function stopRun(id) {
   const run = runs.get(id);
-  if (!run?.child) throw new Error('Nothing is running');
+  if (!run || !ACTIVE.includes(run.status)) throw said('Nothing is running: this run has already ended. Open it to see how it ended.');
   run.stopped = true; // so the end reads as a maintainer's stop, not the process's exit code
-  run.child.kill('SIGTERM');
+  // the agent or the gate, when one is going; between two steps the run reads `stopped` before its next one
+  run.child?.kill('SIGTERM');
+  run.abort?.abort();
+  doing(run, 'Stopping');
   return public_(run);
 }
 
@@ -510,8 +698,8 @@ export function stopRun(id) {
 export function keepRun(id) {
   settleSync();
   const run = runs.get(id);
-  if (run?.status === 'closed') throw new Error(`This run is closed: ${run.closedWhy}`);
-  if (run?.status !== 'passed') throw new Error('Only a run whose gate passed can be accepted');
+  if (run?.status === 'closed') throw said(`This run is closed: ${run.closedWhy}. Nothing here waits on you.`);
+  if (run?.status !== 'passed') throw said('Only a run whose gate passed can be accepted. Open the run to see where it stands.');
   run.status = 'kept';
   save(run);
   logAction({ kind: 'keep', title: run.title, branch: run.branch, sha: run.sha, base: BASE, files: run.files ?? [], sentence: run.summary?.split('\n')[0] ?? '' });
@@ -584,7 +772,7 @@ export async function afterKeep(run, { only = AFTER_STEPS } = {}) {
       done('Docs regenerated');
     }
     if (on('commit')) {
-      const changed = git(['status', '--porcelain'], dir).split('\n').filter(Boolean).map((l) => l.slice(3)).filter((f) => f !== 'node_modules' && !f.startsWith('storybook-static'));
+      const { changed } = changedFiles(dir);
       if (!changed.length) done('Specs and docs already matched the change');
       else {
         step(run, `Committing ${changed.length} spec and doc ${changed.length === 1 ? 'file' : 'files'} through BELLA's gate`);
@@ -627,8 +815,8 @@ export async function afterKeep(run, { only = AFTER_STEPS } = {}) {
  *  is deleted: the run leaves Needs you and Now, saying she closed it and when. A passed run is Undone instead. */
 export function closeRun(id, now = new Date(), { keep = true } = {}) {
   const run = runs.get(id);
-  if (!run) throw new Error('No such run');
-  if (!['failed', 'login', 'nochange'].includes(run.status)) throw new Error(run.status === 'passed' ? 'A run whose gate passed is kept or undone, not closed' : 'Only a run that stopped can be closed');
+  if (!run) throw said('CHIP has no record of that run. Reload the page to read the runs again.');
+  if (!['failed', 'login', 'nochange'].includes(run.status)) throw said(run.status === 'passed' ? 'A run whose gate passed is kept or undone, not closed. Use Accept or Undo.' : 'Only a run that stopped can be closed. Open the run to see where it stands.');
   Object.assign(run, { status: 'closed', closedFrom: run.status, closedWhy: `you closed it on ${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`, step: null });
   if (!keep) return public_(run); // tests: nothing written to data/runs or the action log
   save(run);
@@ -641,10 +829,10 @@ export const _putRun = (r) => runs.set(r.id, r);
 /** POST /runs/:id/undo: deletes the branch, only when it holds the run's one commit. */
 export function undoRun(id) {
   const run = runs.get(id);
-  if (!run || !['passed', 'kept'].includes(run.status)) throw new Error('Nothing to undo');
-  if (!hasBranch(run.branch)) throw new Error(`No local branch ${run.branch}`);
+  if (!run || !['passed', 'kept'].includes(run.status)) throw said('Nothing to undo: this run kept no change. Open it to see how it ended.');
+  if (!hasBranch(run.branch)) throw said(`Nothing to undo: the branch ${run.branch} is already gone.`);
   const ahead = Number(git(['rev-list', '--count', `${BASE}..${run.branch}`]).trim());
-  if (ahead !== 1) throw new Error(`${run.branch} has ${ahead} commits, not the run's one; delete it yourself if you mean to`);
+  if (ahead !== 1) throw said(`CHIP left ${run.branch}: it holds ${ahead} commits, not just this run’s one. Delete it in git if you mean to.`);
   git(['branch', '-D', run.branch]);
   run.status = 'undone';
   save(run);

@@ -1,4 +1,5 @@
-// Needs you as a page of decisions (Elleta, 24 Nov 2026 morning review: "a full page of decision cards, picture large, why
+// A board card's own detail drawer (the decision, why and what changes). The Needs you page itself is the review view now
+// (NeedsYouView.jsx, 25 Nov); this file kept the drawer. Earlier: Needs you as a page of decisions (Elleta, 24 Nov 2026 morning review: "a full page of decision cards, picture large, why
 // in one line, the action already written, Yes / No; she goes Yes, Yes, Yes down the list. Nothing sends her to GitHub or
 // another site; a pull request shows what it changes inside CHIP"). Replaces the Work board under the Needs you filter:
 // the breadcrumb stays, the board goes, the cards move up.
@@ -9,7 +10,6 @@
 import { useEffect, useState } from 'react';
 import Button from '@bella/components/Button/Button';
 import Card from '@bella/components/Card/Card';
-import EmptyState from '@bella/components/EmptyState/EmptyState';
 import FilterChip from '@bella/components/FilterChip/FilterChip';
 import Input from '@bella/components/Input/Input';
 import SegmentedControl from '@bella/components/SegmentedControl/SegmentedControl';
@@ -19,10 +19,12 @@ import Flow from '../templates/Flow.jsx';
 import PicturePins from '../templates/PicturePins.jsx';
 import { planRun } from '../templates/RunPlan.jsx';
 import ReadingDrawer from '../templates/ReadingDrawer.jsx';
-import { decisionOf, noQuotes, saveMove } from './workModel.js';
-import { answersUrl } from './needsYouModel.js';
+import { decisionOf, fixTitle, noQuotes, saveMove } from './workModel.js';
+import { ANSWERS_URL } from './needsYouModel.js';
 import Marker from '@bella/components/Marker/Marker';
 import Keyed from '../templates/Keyed.jsx';
+import { githubAndTell } from './githubActions.js';
+import { useRunFollowUp } from '../templates/RunFollowUp.jsx';
 
 /* when a picture was made or she answered: "24 Nov 14:12" */
 const stamp = (t) => {
@@ -65,7 +67,8 @@ function useDecisionView(card) {
       : d.picture?.kind === 'run' && change?.files?.length
         ? [partsOf(change.files).length ? `Parts it touches: ${partsOf(change.files).join(', ')}` : `${plural(change.files.length, 'file')} changed`, change.summary ? short(noQuotes(change.summary.split('\n')[0])) : null].filter(Boolean)
         : d.facts ?? [];
-  const why = d.picture?.kind === 'pr' && change?.why ? noQuotes(change.why) || d.why : d.why;
+  // into main, the one line about where it is merged is the answer: the pull request's own first line never replaces it
+  const why = d.picture?.kind === 'pr' && !d.note && change?.why ? noQuotes(change.why) || d.why : d.why;
   const src = d.picture?.kind === 'img' ? d.picture.src : change?.picture;
   const media = src ? <img src={src} alt={`What ${card.title} changes`} loading="lazy" /> : null;
   // what each answer does, written out before she presses it
@@ -124,7 +127,7 @@ const Bullets = ({ list }) => (
 
 /* A review-fix area (24 Nov 10:40, "everything waiting for her look is in Needs you"): the after picture large, the before of
    the same view one click away, each thing that changed as a chip, each width it was checked at, then Accept or Change with a
-   note. The answer goes to the review server's POST /answers in the review pages' own shape, so the builder reads it there.
+   note. The answer goes to CHIP's POST /answers in the review pages' own shape, so the builder reads it there.
    She comments on the picture like Figma (24 Nov 13:35, "can't comment on the review cards' pictures"): a click drops a pin with
    her initials and a field (templates/PicturePins.jsx, Comment.jsx), Enter keeps it, Esc cancels; the pins go with her answer,
    Accept or Change, in the same post: in the card's note as words, and as a pins list beside it. */
@@ -147,7 +150,7 @@ function FixesDecision({ card, onNotice, framed = true }) {
       const said = pins.filter((p) => (p.note ?? '').trim());
       const where = (p) => [p.topic, p.width ? String(p.width) : null, p.side === 'before' ? 'before' : null].filter(Boolean).join(' · ');
       const words = [note.trim() || null, ...said.map((p, i) => `pin ${i + 1}${where(p) ? ` (${where(p)})` : ''}: ${p.note.trim()}`)].filter(Boolean).join(' · ') || null;
-      const r = await fetch(answersUrl(a.url), {
+      const r = await fetch(ANSWERS_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -156,7 +159,7 @@ function FixesDecision({ card, onNotice, framed = true }) {
           cards: [{ from: path, title: a.title, answer, thumb: null, note: words, pins: said.length ? said.map((p, i) => ({ n: i + 1, note: p.note.trim(), x: p.x, y: p.y, picture: p.shot, topic: p.topic, width: p.width ?? null, side: p.side })) : undefined }],
         }),
       });
-      if (!r.ok) throw new Error('The review server did not take it');
+      if (!r.ok) throw new Error('CHIP’s server did not take it');
       setPins([]);
       setNote('');
       setNoting(false);
@@ -223,13 +226,13 @@ function FixesDecision({ card, onNotice, framed = true }) {
     <Flow gap={16}>
       <Flow gap={8}>
         {framed ? <StatusDot tone={card.tone === 'success' || card.tone === 'info' ? card.tone : 'attention'} label={card.status} /> : null}
-        {framed ? <TextStack title={`${a.title}: does it look right?`} titleAs="h2" subtitle={a.bullets?.length ? undefined : a.line} /> : null}
+        {framed ? <TextStack title={fixTitle(a)} titleAs="h2" subtitle={a.bullets?.length ? undefined : a.line} /> : null}
         {a.bullets?.length ? <Bullets list={a.bullets} /> : null}
         {said ? <TextStack subtitle={`You said ${said.answer === 'Change' ? 'Change' : 'Accept'}${said.sent ? `, ${stamp(said.sent)}` : ''}${said.note ? `: ${short(noQuotes(said.note), 140)}` : ''}`} /> : null}
         {a.topics.length > 1 ? (
           <Flow direction="row" gap={8} wrap aria-label="What changed">
             {a.topics.map((x, i) => (
-              <FilterChip key={x.topic} size="compact" pressed={i === t} onClick={() => (setT(i), setW(0), setSide('after'))}>
+              <FilterChip key={x.topic} size="sm" selected={i === t} onClick={() => (setT(i), setW(0), setSide('after'))}>
                 {x.topic}
               </FilterChip>
             ))}
@@ -260,36 +263,41 @@ function FixesDecision({ card, onNotice, framed = true }) {
 
 const dotTone = (card) => (card.tone === 'danger' ? 'danger' : card.tone === 'success' ? 'success' : card.tone === 'info' ? 'info' : card.tone === 'neutral' ? 'neutral' : 'attention');
 
-function Decision({ card, onDecide, busy }) {
-  const { d, why, media, does, body } = useDecisionView(card);
-  return (
-    <Card media={media ?? undefined}>
-      <Flow gap={16}>
-        <Flow gap={8}>
-          <StatusDot tone={dotTone(card)} label={card.status ?? 'Needs you'} />
-          <TextStack title={d.ask} titleAs="h2" subtitle={why} />
-          {body}
-        </Flow>
-        {/* what the answers do in reading type, then the answers at the right edge (in a card half the page wide the helper and
-            two buttons squeezed each other onto one row, so they stack; the drawer keeps them on one footer row) */}
-        {does ? <TextStack subtitle={does} /> : null}
-        <Answers card={card} d={d} onDecide={onDecide} busy={busy} />
-      </Flow>
-    </Card>
-  );
-}
-
 /** A board card's own detail (24 Nov: "every board card is clickable and opens its detail; she can change things inside
  *  it"): the same question, why and what changes as on Needs you, with what each answer does at the left of the footer and
  *  the answers at its right edge (the drawer footer rule). */
 export function CardDrawer({ card, onClose, handlers }) {
   if (card.kind === 'fixes') return <FixesDrawer card={card} onClose={onClose} onNotice={handlers.onNotice} />;
+  if (card.kind === 'question') return <QuestionDrawer card={card} onClose={onClose} handlers={handlers} />;
   return <DecisionDrawer card={card} onClose={onClose} handlers={handlers} />;
+}
+/* A run's question from its board card (26 Nov): the question, its recommendation and the answer, sent from the footer. */
+function QuestionDrawer({ card, onClose, handlers }) {
+  const follow = useRunFollowUp({ id: card.run.id, title: card.run.title, questions: [card.question] }, { only: card.question.key });
+  return (
+    <ReadingDrawer
+      open
+      onClose={onClose}
+      label="A run asks"
+      status={card.run.title}
+      footer={
+        <>
+          <Button variant="tertiary" onClick={() => handlers.onOpen(card, { kind: 'run', id: card.run.id })}>
+            Open the run
+          </Button>
+          {follow?.footer}
+        </>
+      }
+      footerNote={follow?.footerNote}
+    >
+      {follow?.body}
+    </ReadingDrawer>
+  );
 }
 function FixesDrawer({ card, onClose, onNotice }) {
   const { picture, body, helper, actions } = FixesDecision({ card, onNotice, framed: false });
   return (
-    <ReadingDrawer open onClose={onClose} label={`${card.title}: does it look right?`} status={card.status} answer={card.fixes.bullets?.length ? undefined : card.fixes.line} picture={picture} footer={actions} footerNote={helper}>
+    <ReadingDrawer open onClose={onClose} label={fixTitle(card.fixes)} status={card.status} answer={card.fixes.bullets?.length ? undefined : card.fixes.line} picture={picture} footer={actions} footerNote={helper}>
       <Flow gap={16} inset>
         {body}
       </Flow>
@@ -316,13 +324,20 @@ export function useDecide({ onOpen, onReview, onSession, onTerminal, onNotice, o
     if (call.review) return onReview(card);
     if (call.session) return onSession(card);
     if (call.terminal) return onTerminal(call.terminal);
-    if (call.merge) return onTerminal({ repo: String(call.merge.project).toLowerCase(), command: `gh pr merge ${call.merge.number} --merge`, title: `merge ${card.title}` });
+    // Push, Accept, Update or Close, from its own button (26 Nov): the server checks and scans first; Undo opens its View
+    if (call.github) {
+      setBusy({ id: card.id, which: label === decisionOf(card).no?.label ? 'no' : 'yes' });
+      const r = await githubAndTell(call.github, { onNotice, onOpen: (o) => onOpen(card, o) });
+      setBusy(null);
+      if (r.ok) onDone?.();
+      return undefined;
+    }
     if (call.again || call.start) {
       try {
-        const run = await planRun({ brief: call.again ? card.runBrief : card.brief, title: card.title, from: 'Work', subtitle: call.again ? 'Run again · the same brief, on a new branch' : 'Start it · edit the brief first if you like' });
+        const run = await planRun({ brief: call.again ? card.runBrief : card.brief, title: card.title, from: 'Work', after: call.after, subtitle: call.after ? 'Run it on another model · the same brief, on a new branch' : call.again ? 'Run again · the same brief, on a new branch' : 'Start it · edit the brief first if you like' });
         if (run) (window.dispatchEvent(new Event('chip:changed')), onDone?.());
       } catch (e) {
-        if (!e.shown) onNotice({ tone: 'danger', title: 'Not started', message: `${e.message}.` });
+        if (!e.shown) onNotice({ tone: 'danger', title: 'Not started', message: `${e.message.replace(/\.$/, '')}.` });
       }
       return undefined;
     }
@@ -339,7 +354,7 @@ export function useDecide({ onOpen, onReview, onSession, onTerminal, onNotice, o
         window.dispatchEvent(new Event('chip:changed'));
         onDone?.();
       } catch (e) {
-        onNotice({ tone: 'danger', title: 'Not done', message: `${e.message}.` });
+        onNotice({ tone: 'danger', title: 'Not done', message: `${e.message.replace(/\.$/, '')}.` });
       } finally {
         setBusy(null);
       }
@@ -347,46 +362,4 @@ export function useDecide({ onOpen, onReview, onSession, onTerminal, onNotice, o
     return undefined;
   };
   return { decide, busy };
-}
-
-/* The page's three views (her app review, 24 Nov 15:20, from the approved review design): what still needs her answer, what she
-   accepted, and what she asked to change (waiting on its builder). */
-const VIEWS = [
-  { id: 'open', label: 'Needs your answer', empty: { mark: '🍵', title: 'Nothing needs you', line: 'Every decision is made. New ones land here.' } },
-  { id: 'accepted', label: 'Answered', empty: { mark: '📭', title: 'Nothing answered yet', line: 'What you accept shows here until its builder hands it over.' } },
-  { id: 'change', label: 'Change asked', empty: { mark: '📭', title: 'No change asked', line: 'What you send back with Change waits here for its builder.' } },
-];
-
-/** cards: the board's cards that need her; answered: the review-fix areas she has answered. onOpen(card, open) opens a drawer
- *  or the review; onNotice({tone,title,message}). */
-export default function NeedsYouList({ cards, answered = [], onOpen, onReview, onSession, onTerminal, onNotice }) {
-  const { decide, busy } = useDecide({ onOpen, onReview, onSession, onTerminal, onNotice });
-  const [view, setView] = useState('open');
-  const lists = { open: cards, accepted: answered.filter((c) => c.answer?.answer !== 'Change'), change: answered.filter((c) => c.answer?.answer === 'Change') };
-  const v = VIEWS.find((x) => x.id === view);
-  const list = lists[view];
-  return (
-    <Flow gap={24}>
-      <Flow direction="row" gap={8} wrap role="group" aria-label="Show">
-        {VIEWS.map((x) => (
-          <FilterChip key={x.id} pressed={view === x.id} onClick={() => setView(x.id)}>
-            {`${x.label} · ${lists[x.id].length}`}
-          </FilterChip>
-        ))}
-      </Flow>
-      {!list.length ? (
-        <EmptyState size="page" mark={v.empty.mark} title={v.empty.title} line={v.empty.line} />
-      ) : (
-        // the page width (24 Nov: cards sat in the left 750 with the right half empty): two columns where two cards of a readable
-        // width fit, one on a phone; cards in a row the same height
-        <Flow as="ul" direction="row" wrap fill gap={24} aria-label={`${v.label}: ${plural(list.length, 'card')}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, calc(var(--spacing-64) * 8)), 1fr))' }}>
-          {list.map((c) => (
-            <li key={c.id}>
-              {c.kind === 'fixes' ? <FixesDecision card={c} onNotice={onNotice} /> : <Decision card={c} onDecide={decide} busy={busy?.id === c.id ? busy.which : null} />}
-            </li>
-          ))}
-        </Flow>
-      )}
-    </Flow>
-  );
 }

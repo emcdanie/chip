@@ -27,10 +27,8 @@ import useNarrow from '../templates/useNarrow.js';
 import PicturePins from '../templates/PicturePins.jsx';
 import SendBar from '../templates/SendBar.jsx';
 import { markOf } from '../templates/marks.js';
+import { ANSWERS_URL } from './needsYouModel.js';
 import Loading from '../templates/Loading.jsx';
-
-// The progress board server takes the notes (screens/progress/server.py).
-export const BOARD = 'http://localhost:3123';
 
 const WIDTHS = ['375', '768', '1024', '1440'].map((w) => ({ value: w, label: w }));
 
@@ -242,13 +240,13 @@ export default function PlaygroundContent({ project, onProject, route, onRoute, 
       })),
     };
     try {
-      const r = await fetch(`${BOARD}/answers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch(ANSWERS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error(String(r.status));
       const at = Date.now();
       setDrafts((all) => Object.fromEntries(Object.entries(all).map(([k, d]) => [k, { ...d, pins: d.pins.map((x) => (x.note.trim() ? { ...x, sent: true } : x)) }])));
       setBatch({ sending: false, result: { n: count, at: clock(at) }, failed: null });
     } catch {
-      setBatch({ sending: false, result: null, failed: `Not sent: the progress board doesn’t answer at ${BOARD}. Your notes are kept here.` });
+      setBatch({ sending: false, result: null, failed: 'Not sent: CHIP’s server didn’t answer. Your notes are kept here.' });
     }
   }
 

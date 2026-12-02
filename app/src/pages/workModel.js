@@ -2,7 +2,10 @@
 // read: Needs you, Agent, Gate, Ready. boardModel (further down) is the Work board itself in her
 // Notion lanes (22 Nov): Ideas, Next, Now, Shipped, Not doing.
 import { useEffect, useMemo, useState } from 'react';
-import useCached from '../templates/useCached.js';
+import useCached, { fetchCached } from '../templates/useCached.js';
+import { MAIN_LINE, intoMain } from './githubActions.js';
+import { DRIFT_TODAY, jobKey, openQuestions, questionBrief, settledJobs, staleDriftBrief } from '../runRules.js';
+import { nowLine } from '../runWords.js';
 
 const hhmm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -14,8 +17,9 @@ const branchIn = (t) => String(t).match(/\b(?:feat|fix|chip|chore|main|release)\
 
 /* What a card opens in the new shell's drawer (WorkDrawer): a check's fix to
    review, or a shell with its command typed; null when there is nothing to open. */
+// a GitHub card opens its View (26 Nov): what changes, why, the risk and the Undo
 const openOf = (n) =>
-  n.action?.type === 'review' && n.action.check ? { kind: 'review', check: n.action.check } : n.action?.type === 'push' ? { kind: 'push', repo: n.action.repo, title: n.title } : n.action?.type === 'terminal' ? { kind: 'terminal', repo: n.action.repo, command: n.action.command, title: n.title } : null;
+  n.action?.type === 'review' && n.action.check ? { kind: 'review', check: n.action.check } : n.action?.type === 'push' || n.action?.type === 'pull' ? { kind: 'github', act: n.action.type === 'push' ? 'push' : 'update', repo: n.action.repo, branch: n.action.branch, title: n.title } : n.action?.type === 'terminal' ? { kind: 'terminal', repo: n.action.repo, command: n.action.command, title: n.title } : null;
 
 /* A Needs-you item as a card: the check's own name, not the raw error. */
 function needCard(n) {
@@ -24,9 +28,10 @@ function needCard(n) {
   // The line is short meta in the subtext face: what kind and how risky.
   // The long detail is the same paragraph on every gate item, so it stays in
   // the review, never repeated on the board (19 Nov audit).
+  // a GitHub card's own click opens its View, so a link to it says View, never Push (Push is the button that pushes)
   // an agent can take a failed check (b21, rule A); pull, merge and push stay hers ("Push and merge: never moves up, always asks")
   const fixable = failed && (n.kind === 'Gate' || n.kind === 'Check') && n.action?.type === 'review';
-  return { id: n.id, title: name, branch: branchIn(`${n.title} ${n.what ?? ''}`), who: WHO_ACTS[n.kind] ?? 'maintainer', line: [n.kind, n.risk ? `${n.risk} risk` : null].filter(Boolean).join(' · ') || undefined, status: n.status, tone: failed ? 'danger' : 'attention', failed, at: n.at, action: n.action?.label, fixable, check: n.action?.check, open: openOf(n) };
+  return { id: n.id, title: name, branch: branchIn(`${n.title} ${n.what ?? ''}`), who: WHO_ACTS[n.kind] ?? 'maintainer', line: [n.kind, n.risk ? `${n.risk} risk` : null].filter(Boolean).join(' · ') || undefined, status: n.status, tone: failed ? 'danger' : 'attention', failed, at: n.at, action: n.action?.type === 'push' || n.action?.type === 'pull' ? 'View' : n.action?.label, fixable, check: n.action?.check, open: openOf(n) };
 }
 
 /* An agent run as a card, by where it is. */
@@ -77,7 +82,7 @@ export function workModel({ needs = [], runs = [], agents = [], runBase = null, 
   const needsYou = needs.map(needCard).filter((c) => !(c.fixable && working.has(c.title))).sort((a, b) => Number(b.failed) - Number(a.failed) || (a.at ?? 0) - (b.at ?? 0));
   const by = (...s) => runs.filter((r) => s.includes(r.status));
   const lanes = [
-    { id: 'needs', name: 'Needs you', cards: [...by('failed', 'login').map((r) => ({ ...runCard(r, runBase), status: 'Failed', tone: 'danger', who: 'developer', runBrief: r.brief ?? null })), ...needsYou] },
+    { id: 'needs', name: 'Needs you', cards: [...by('failed', 'login').map((r) => ({ ...runCard(r, runBase), status: 'Failed', tone: 'danger', who: 'developer', runBrief: r.brief ?? null, todo: r.todo ?? null, model: r.model ?? 'claude', otherModel: !!r.otherModel })), ...needsYou] },
     { id: 'agent', name: 'Agent', cards: [...by('starting', 'running').map((r) => ({ ...runCard(r, runBase), status: 'Working', tone: 'info', who: 'agent' })), ...agents.filter((l) => laneState(l) === 'working').map(laneCard), ...(extra?.sessions ?? []).map(sessionCard)] },
     { id: 'gate', name: 'At the gate', cards: [...by('gate').map((r) => ({ ...runCard(r, runBase), status: 'Checking', tone: 'info', who: 'gate' })), ...(extra?.prs ?? []).filter((p) => p.lane === 'gate').map(prCard)] },
     { id: 'ready', name: 'Ready', cards: [...by('passed').map((r) => ({ ...runCard(r, runBase), status: 'Gate passed', tone: 'success', who: 'reviewer' })), ...(extra?.prs ?? []).filter((p) => p.lane === 'ready').map(prCard)] },
@@ -190,7 +195,8 @@ function runProgress(r) {
   if (r.status === 'kept') return { ...p, state: 'done', now: 'Kept' };
   if (r.status === 'failed' || r.status === 'login') return { ...p, state: 'error', now: r.error ?? RUN_STEPS[at] };
   if (r.status === 'passed') return { ...p, state: 'waiting', now: RUN_STEPS[3] };
-  return { ...p, state: 'working', now: r.status === 'running' && r.step ? r.step : RUN_STEPS[at] };
+  // while it works, the step line says what it is doing now, from the run's own events (runWords.js)
+  return { ...p, state: 'working', now: ['starting', 'running', 'gate'].includes(r.status) ? nowLine(r) : RUN_STEPS[at] };
 }
 
 /* The card's line: what it is, then how far along ("2 of 5", the step now). */
@@ -231,7 +237,30 @@ function bSession(s, now) {
   };
 }
 
+/* A run that changed nothing is finished work, not a failure (26 Nov): it sits with what is shipped, marked, with no
+   bar and no Run again; its record, which says why, opens from the card. */
+const bNothing = (r) => ({
+  id: r.id,
+  kind: 'run',
+  nothing: true,
+  title: r.title ?? 'Fix',
+  // one line carries the mark (BELLA TaskCard draws no state word without progress); the why is in its record
+  line: ['Nothing to change', r.startedAt ? when(r.startedAt) : null].filter(Boolean).join(' · '),
+  status: 'Nothing to change',
+  tone: 'neutral',
+  needs: false,
+  home: 'shipped',
+  branch: null,
+  startedAt: r.startedAt ? Date.parse(r.startedAt) : null,
+  open: { kind: 'run', id: r.id },
+  runBrief: null,
+  who: 'agent',
+  area: 'Tooling & gate',
+  project: 'BELLA',
+});
+
 function bRun(r, base) {
+  if (r.status === 'nochange') return bNothing(r);
   const p = runProgress(r);
   const what = [afterSteps(r)?.state === 'working' ? 'Accepted, finishing' : afterSteps(r)?.state === 'error' ? 'Accepted, then stopped' : 'Started by you', r.startedAt ? when(r.startedAt) : null, base && r.base && r.base !== base ? `from ${r.base}` : null].filter(Boolean).join(' · ');
   // a run whose after-Accept steps stopped needs her again
@@ -251,7 +280,10 @@ function bRun(r, base) {
     startedAt: r.startedAt ? Date.parse(r.startedAt) : null,
     lastStepAt: r.lastStepAt ?? r.steps?.at(-1)?.endedAt ?? null,
     open: { kind: 'run', id: r.id },
-    runBrief: r.status === 'failed' ? (r.brief ?? null) : null,
+    todo: r.todo ?? null,
+    model: r.model ?? 'claude',
+    otherModel: !!r.otherModel,
+    runBrief: ['failed', 'login'].includes(r.status) ? (r.brief ?? null) : null,
     who: needs ? 'reviewer' : 'agent',
     area: 'Tooling & gate',
     project: 'BELLA', // CHIP's runs change BELLA, in its own checkout
@@ -260,12 +292,16 @@ function bRun(r, base) {
 
 const bNeed = (n) => ({ ...needCard(n), kind: 'need', line: ['CHIP check', needCard(n).line].filter(Boolean).join(' · '), needs: true, home: 'now', area: 'Tooling & gate', project: 'CHIP' });
 
+const prKey = (p) => String(p.projectId ?? p.project).toLowerCase();
+// a pull request into main says so on the card: main is merged on GitHub, so the card has no Accept
+const prLine = (p) => ['Pull request', p.project, p.lane === 'gate' ? 'CI running' : intoMain(p.base) ? 'CI passed' : 'CI passed, yours to merge', intoMain(p.base) ? MAIN_LINE : null, p.draft ? 'draft' : null].filter(Boolean).join(' · ');
 const bPr = (p) => ({
   id: p.id,
   kind: 'pr',
-  pr: { project: p.project, number: p.number },
+  pr: { project: p.project, number: p.number, id: prKey(p), base: p.base },
+  note: intoMain(p.base) ? MAIN_LINE : undefined,
   title: p.title,
-  line: ['Pull request', p.project, p.lane === 'gate' ? 'CI running' : 'CI passed, yours to merge', p.draft ? 'draft' : null].filter(Boolean).join(' · '),
+  line: prLine(p),
   status: p.lane === 'gate' ? 'CI running' : 'Yours to merge',
   tone: p.lane === 'gate' ? 'info' : 'attention',
   needs: p.lane !== 'gate',
@@ -273,16 +309,32 @@ const bPr = (p) => ({
   branch: p.branch,
   startedAt: Date.parse(p.updatedAt),
   who: p.lane === 'gate' ? 'gate' : 'maintainer',
-  open: { kind: 'link', href: p.url },
+  open: { kind: 'github', act: 'accept', project: prKey(p), numbers: [p.number], title: p.title },
   area: p.area ?? null, // read from the files it changes (server/lib/lanes.mjs prArea); Not set when unknown
   project: p.project,
 });
 
+// a review-fix card's title is her words for the decision: the page's question (A/B, yes / no), else its h1 line (25 Nov).
+// A question that does not name the thing ("Looks right?", "Apply this to every page?") leads with the card's plain name
+// (26 Nov: a strip of "Looks right?" cards said nothing about what each one is): "Part fixes built: looks right?"
+const TITLE_STOP = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'on', 'in', 'to', 'for', 'with', 'is', 'it', 'this', 'that', 'every', 'your', 'right', 'look', 'looks']);
+const titleWords = (t) => new Set(String(t ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length > 1 && !TITLE_STOP.has(w)).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
+export function fixTitle(a) {
+  const q = a.choice && a.choice.kind !== 'look' ? a.choice.question : null;
+  if (!q) return a.heading || `${a.title}: does it look right?`;
+  const name = a.title;
+  if (!name) return q;
+  const said = titleWords(q);
+  if ([...titleWords(name)].some((w) => said.has(w))) return q;
+  const lead = /^[A-Z][a-z]+(?=[\s,.:;?!]|$)/.test(q) ? q[0].toLowerCase() + q.slice(1) : q;
+  return `${name}: ${lead}`;
+}
 const bFixes = (a) => ({
   id: a.id,
   kind: 'fixes',
-  title: a.title,
-  line: a.changedSinceAnswer ? 'Review fixes · changed since your answer' : `Review fixes · ${a.topics.length} ${a.topics.length === 1 ? 'thing' : 'things'} to look at`,
+  title: fixTitle(a),
+  // a card back after her Change says so first (25 Nov): "Round 2, after your note: …"
+  line: a.round >= 2 && a.line ? a.line : a.changedSinceAnswer ? 'Review fixes · changed since your answer' : `Review fixes · ${a.topics.length} ${a.topics.length === 1 ? 'thing' : 'things'} to look at`,
   status: 'Your look',
   tone: 'attention',
   needs: true,
@@ -336,6 +388,7 @@ function prsOf(prs) {
       prs: list.map((p) => ({ number: p.number, title: p.title })),
       by: list[0].replacedBy,
       repo: String(list[0].projectId ?? project).toLowerCase(),
+      open: { kind: 'github', act: 'close', project: String(list[0].projectId ?? project).toLowerCase(), numbers: list.map((p) => p.number) },
       startedAt: Math.max(...list.map((p) => Date.parse(p.updatedAt) || 0)),
       who: 'maintainer',
       area: 'Tooling & gate',
@@ -385,12 +438,44 @@ const bComponent = (c) => ({
   project: 'BELLA',
 });
 
+/* A run's question that waits on her (26 Nov, "a run's questions reach her"): one card each, in Now, answerable on it. */
+const bQuestion = (run, q) => ({
+  id: `q-${run.id}-${q.key}`,
+  kind: 'question',
+  title: `${q.about.length ? `${q.about.join(', ')}: ` : ''}${q.text}`,
+  line: q.recommended ? `A run asks · Recommended: ${q.recommended.text}` : 'A run asks · No reference settles it',
+  status: 'Your answer',
+  tone: 'attention',
+  needs: true,
+  home: 'now',
+  question: q,
+  run: { id: run.id, title: run.title },
+  startedAt: run.startedAt ? Date.parse(run.startedAt) : null,
+  who: 'you',
+  area: 'Your call',
+  project: 'BELLA',
+});
+
+/* An idea whose brief may not start as it is (26 Nov): a job that found nothing to change leaves the board; a drift plan
+   from before the drift fix, or a brief made from a question, keeps its card but offers no start. */
+function startable(c, settled) {
+  if (!c.brief || !['idea', 'item', 'component'].includes(c.kind)) return c;
+  if (settled.has(jobKey(c.brief))) return null;
+  if (staleDriftBrief(c.brief)) return { ...c, brief: undefined, line: 'Out of date · written before the drift fix; today’s plan is on Health', status: 'Out of date', open: { kind: 'hash', href: DRIFT_TODAY } };
+  if (questionBrief(c.brief)) return { ...c, brief: undefined, line: 'A question, so there is nothing to run', status: 'Question' };
+  return c;
+}
+
 const hers = (c) => c.kind === 'run' || !!c.moved;
 export function boardModel({ needs = [], runs = [], runBase = null, lanes: extra = null, board = null, gaps = null, now = Date.now() }) {
   const parts = componentsOf(gaps ?? {});
+  const settled = settledJobs(runs);
+  // of the runs that changed nothing, one card per job, and only while that is how the job stands
+  const shownRuns = runs.filter((r) => r.status !== 'nochange' || settled.get(jobKey(r.brief))?.id === r.id || !r.brief);
   const all = [
     ...needs.map(bNeed),
-    ...runs.map((r) => bRun(r, runBase)).map((c, i, a) => (a.filter((o) => o.title === c.title).length > 1 && c.startedAt ? { ...c, title: `${c.title} · ${when(c.startedAt)}` } : c)),
+    ...shownRuns.map((r) => bRun(r, runBase)).map((c, i, a) => (a.filter((o) => o.title === c.title).length > 1 && c.startedAt ? { ...c, title: `${c.title} · ${when(c.startedAt)}` } : c)),
+    ...runs.flatMap((r) => openQuestions(r).map((q) => bQuestion(r, q))),
     ...prsOf(extra?.prs ?? []),
     // everything waiting for her look (24 Nov 10:40): one card per review-fix area she has not answered, one per A/B page
     ...(board?.reviews?.areas ?? []).filter((a) => !a.answered).map(bFixes),
@@ -401,7 +486,7 @@ export function boardModel({ needs = [], runs = [], runBase = null, lanes: extra
     ...(board?.landed ?? []).map(bLanded),
     ...(board?.board?.ideas ?? []).map((i) => ({ id: i.id, kind: 'idea', title: i.title, line: 'Idea · from Talk', status: 'Idea', tone: 'neutral', home: 'ideas', brief: i.brief, area: 'Your call' })),
     ...parts.map(bComponent),
-  ].filter((c) => c.home);
+  ].map((c) => startable(c, settled)).filter((c) => c?.home);
   // a check or idea an agent is already working on leaves its lane: its run shows in Now
   const busy = new Set(runs.filter((r) => ['starting', 'running', 'gate', 'passed'].includes(r.status)).map((r) => r.title));
   const place = board?.board?.place ?? {};
@@ -434,7 +519,16 @@ export function boardModel({ needs = [], runs = [], runBase = null, lanes: extra
   const checks = needs.map(bNeed);
   // the review-fix areas she has answered stay findable on Needs you under Answered and Change asked (her app review, 24 Nov
   // 15:20), never on the board: an answered area waits on its builder, not on her
-  const answered = (board?.reviews?.areas ?? []).filter((a) => a.answered).map((a) => ({ ...bFixes(a), needs: false, answer: a.answered, status: a.answered.answer === 'Change' ? 'Change asked' : 'Accepted', tone: a.answered.answer === 'Change' ? 'info' : 'success' }));
+  // an A or B, Yes or No reads as what she said ("Picked A", "Said Yes"), an Accept as Accepted
+  const saidWord = (a) => {
+    const x = a.answered.answer ?? '';
+    if (x === 'Change') return 'Change asked';
+    const letter = x.match(/^([A-E]) ·/)?.[1];
+    if (letter) return `Picked ${letter}`;
+    if (/^(Yes|No)$/.test(x)) return `Said ${x}`;
+    return 'Accepted';
+  };
+  const answered = (board?.reviews?.areas ?? []).filter((a) => a.answered).map((a) => ({ ...bFixes(a), needs: false, answer: a.answered, status: saidWord(a), tone: a.answered.answer === 'Change' ? 'info' : 'success' }));
   return { lanes, total: lanes.reduce((s, l) => s + l.cards.length, 0), brief: boardBrief(checks), why: boardWhy(board, extra), components: parts.length, answered };
 }
 
@@ -456,36 +550,35 @@ function boardWhy(board, extra) {
   };
 }
 
+/** What the board reads again every 15 seconds (the server answers from its own short-lived copies). */
+export const LIVE_READS = ['/work/board', '/runs', '/needs', '/work/lanes'];
 /** Reads the board's data (kept between pages); it is read again every 15 seconds, so progress moves on its own. */
 export function useWork() {
   const { data, error, at, loading, reload, last } = useCached(['/needs', '/runs', '/gaps']);
   const { data: extra, error: extraError, reload: reloadExtra } = useCached(['/work/lanes']);
   const { data: boardData, error: boardError, reload: reloadBoard } = useCached(['/work/board']);
   const [live, setLive] = useState(null);
-  const [runsLive, setRunsLive] = useState(null);
   useEffect(() => setLive(null), [boardData]);
-  useEffect(() => setRunsLive(null), [data]);
   useEffect(() => {
     const again = () => (reload(), reloadExtra(), reloadBoard());
     window.addEventListener('chip:changed', again);
     // a move shows at once: the server's answer to the save stands in until the board is read again
     const moved = (e) => setLive((b) => ({ ...(b ?? boardData?.[0] ?? {}), board: e.detail }));
     window.addEventListener('chip:board', moved);
-    const read = (u, set) =>
-      fetch(u)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d && set(d))
-        .catch(() => {});
-    const tick = setInterval(() => document.hidden || (read('/work/board', setLive), read('/runs', setRunsLive)), 15e3);
+    // the 15-second read goes through the shared cache, so the side menu's Needs you and every other view read the same
+    // answer as the board (26 Nov: the menu said 21 while the review view said 2)
+    // what needs her and the pull requests are read on the tick too (26 Nov: after a push and a close from elsewhere the
+    // "Save BELLA" and "old pull requests" cards stayed until a restart, because only the cards and runs were read again)
+    const tick = setInterval(() => document.hidden || LIVE_READS.forEach((u) => fetchCached(u).catch(() => {})), 15e3);
     return () => (window.removeEventListener('chip:changed', again), window.removeEventListener('chip:board', moved), clearInterval(tick));
   }, [reload, reloadExtra, reloadBoard, boardData]);
   const board = live ?? boardData?.[0] ?? null;
-  const runs = runsLive ?? data?.[1] ?? null;
+  const runs = data?.[1] ?? null;
   // while a run is going, or finishing after her Accept, its card is read every 3 seconds
   const busy = (runs?.runs ?? []).some((r) => ['starting', 'running', 'gate'].includes(r.status) || afterSteps(r)?.state === 'working');
   useEffect(() => {
     if (!busy) return undefined;
-    const t = setInterval(() => document.hidden || fetch('/runs').then((r) => (r.ok ? r.json() : null)).then((r) => r && setRunsLive(r)).catch(() => {}), 3000);
+    const t = setInterval(() => document.hidden || fetchCached('/runs').catch(() => {}), 3000);
     return () => clearInterval(t);
   }, [busy]);
   // the board is drawn only once everything it is made of has answered or failed: lanes drawn from some of it read as empty (24 Nov: "Shipped 0" while /work/board was still loading)
@@ -516,7 +609,8 @@ export function projectStats(model, project = null) {
   const inLane = (id) => (model?.lanes.find((l) => l.id === id)?.cards ?? []).filter(mine);
   const now = inLane('now');
   const waiting = now.filter((c) => c.needs).length;
-  const shipped = inLane('shipped').length;
+  // a run that changed nothing sits with finished work but shipped nothing
+  const shipped = inLane('shipped').filter((c) => !c.nothing).length;
   const atWork = now.length - waiting;
   const cards = (model?.lanes ?? []).reduce((n, l) => n + l.cards.filter(mine).length, 0);
   return { shipped, now: atWork, waiting, total: shipped + atWork + waiting, cards };
@@ -549,7 +643,7 @@ export async function workStatus() {
   const m = boardModel({ needs: needs.items ?? [], runs: runs.runs ?? [], runBase: runs.base ?? null, board, gaps: gaps?.gaps ?? null, lanes });
   const now = m.lanes.find((l) => l.id === 'now').cards;
   const atWork = now.filter((c) => !c.needs && (c.kind === 'session' || c.kind === 'run' || c.kind === 'pr'));
-  const waiting = now.filter((c) => c.needs).length;
+  const waiting = needsYouCards(m).length;
   const next = m.lanes.find((l) => l.id === 'next').cards.length;
   const at = new Date(board.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const verdict = atWork.length
@@ -593,18 +687,32 @@ function decide(c) {
   if (c.kind === 'run' && c.status === 'Your Accept')
     return { ask: `Keep ${c.title}?`, why: 'The agent made the change and BELLA’s gate passed it.', yes: { label: 'Yes, keep it', does: 'keeps the change on its branch and rebuilds its spec and docs', call: { post: `/runs/${c.id}/keep` } }, no: { label: 'No, undo it', does: 'deletes the branch; nothing else changes', call: { post: `/runs/${c.id}/undo` } }, picture: { kind: 'run', id: c.id } };
   if (c.kind === 'run' && (c.status === 'Failed' || c.status === 'Sign in'))
-    return { ask: `Run ${c.title} again?`, why: c.progress?.now ? `It stopped: ${c.progress.now}` : 'It stopped before it finished; nothing was kept.', yes: c.runBrief ? { label: 'Yes, run it again', does: 'opens its plan first, then starts a new run on a new branch', call: { again: true } } : { label: 'See why it stopped', does: 'opens the run with what it did and where it stopped', call: { open: c.open } }, no: { label: 'No, close it', does: 'closes it here; nothing is deleted', call: { post: `/runs/${c.id}/close` } }, picture: { kind: 'run', id: c.id } };
+    return { ask: `Run ${c.title} again?`, why: c.progress?.now ? `It stopped: ${c.progress.now}` : 'It stopped before it finished; nothing was kept.', yes: c.runBrief && c.otherModel ? { label: 'Run on another model', does: 'opens its plan with another model picked, then starts a new run on a new branch', call: { again: true, after: c.model ?? 'claude' } } : c.runBrief ? { label: 'Yes, run it again', does: 'opens its plan first, then starts a new run on a new branch', call: { again: true } } : { label: 'See why it stopped', does: 'opens the run with what it did and where it stopped', call: { open: c.open } }, no: { label: 'No, close it', does: 'closes it here; nothing is deleted', call: { post: `/runs/${c.id}/close` } }, picture: { kind: 'run', id: c.id } };
+  if (c.kind === 'question') {
+    const q = c.question;
+    return { ask: c.title, why: q.recommended ? `Recommended: ${q.recommended.text}` : 'No reference settles it, so it is yours.', facts: [q.recommended ? `From ${q.recommended.source}` : null, `Asked by the run “${c.run.title}”`].filter(Boolean), yes: { label: 'Answer it', does: 'opens the run with the question and its recommendation', call: { open: { kind: 'run', id: c.run.id } } }, no: later('the question'), picture: null };
+  }
   if (c.kind === 'fixes')
-    return { ask: `${c.title}: does it look right?`, why: c.fixes.line, yes: { label: 'Accept', does: 'says it looks right; the builder hands it over', call: { fixAnswer: 'Accept' } }, no: { label: 'Change', does: 'sends your note on what to change to the builder', call: { fixAnswer: 'Change', note: true } }, picture: null };
+    return { ask: fixTitle(c.fixes), why: c.fixes.line, yes: { label: 'Accept', does: 'says it looks right; the builder hands it over', call: { fixAnswer: 'Accept' } }, no: { label: 'Change', does: 'sends your note on what to change to the builder', call: { fixAnswer: 'Change', note: true } }, picture: null };
   if (c.kind === 'pr-old') {
     const landed = typeof c.by !== 'number';
-    const cmd = c.prs.map((p) => `gh pr close ${p.number} --comment "${landed ? `Already in ${c.by}` : `Replaced by #${c.by}`}"`).join(' && ');
-    return { ask: `${c.title}: close ${c.prs.length === 1 ? 'it' : 'them'}?`, why: landed ? `Everything ${c.prs.length === 1 ? 'it' : 'they'} changed is already in ${c.project}'s ${c.by} on GitHub.` : `The newest ${c.project} pull request already holds everything ${c.prs.length === 1 ? 'it' : 'they'} changed.`, facts: c.prs.map((p) => p.title), yes: { label: 'Yes, close them', does: 'opens a terminal with the close commands typed; they run when you press Return', call: { terminal: { repo: c.repo, command: cmd, title: 'close the old pull requests' } } }, no: { label: 'No, keep them', does: 'puts this card in Next and leaves them open', call: { move: 'next' } }, picture: null };
+    const them = c.prs.length === 1 ? 'it' : 'them';
+    const gh = { project: c.repo, numbers: c.prs.map((p) => p.number) };
+    return { ask: `${c.title}: close ${them}?`, why: landed ? `Everything ${c.prs.length === 1 ? 'it' : 'they'} changed is already in ${c.project}'s ${c.by} on GitHub.` : `The newest ${c.project} pull request already holds everything ${c.prs.length === 1 ? 'it' : 'they'} changed.`, facts: c.prs.map((p) => p.title), yes: { label: 'Close', does: `closes ${them} on GitHub with a note; Undo opens ${them} again`, call: { github: { act: 'close', ...gh } } }, no: { label: 'View', does: 'shows what closing changes and how to undo it', call: { open: { kind: 'github', act: 'close', ...gh, title: c.title } } }, picture: null };
   }
-  if (c.kind === 'pr')
-    return { ask: `Merge “${c.title}”?`, why: c.status === 'Yours to merge' ? `Every check passed on this ${c.project} pull request.` : `Its checks are still running.`, yes: { label: 'Yes, merge it', does: 'opens a terminal with the merge typed; it runs when you press Return', call: { merge: c.pr } }, no: later('the pull request'), picture: { kind: 'pr', ...c.pr } };
-  if (c.kind === 'need' && c.open?.kind === 'push')
-    return { ask: c.title, why: 'These changes are only on this Mac; GitHub runs its checks once they are there.', yes: { label: 'See what would be saved', does: 'shows each change; you save it to GitHub yourself', call: { open: c.open } }, no: later(), picture: null };
+  if (c.kind === 'pr') {
+    const gh = { project: c.pr.id ?? String(c.pr.project).toLowerCase(), numbers: [c.pr.number] };
+    const view = { label: 'View', does: 'shows what changes, why, the risk and how to undo it', call: { open: { kind: 'github', act: 'accept', ...gh, title: c.title } } };
+    const picture = { kind: 'pr', ...c.pr };
+    // into main: View and Close only
+    if (intoMain(c.pr.base)) return { ask: c.title, why: `${MAIN_LINE}.`, note: MAIN_LINE, yes: view, no: { label: 'Close', does: 'closes it on GitHub without merging; Undo opens it again', call: { github: { act: 'close', ...gh } } }, picture };
+    if (c.status !== 'Yours to merge') return { ask: c.title, why: `Its checks are still running; Accept comes once they pass.`, yes: view, no: later('the pull request'), picture };
+    return { ask: `Accept “${c.title}”?`, why: `Every check passed on this ${c.project} pull request.`, yes: { label: 'Accept', does: 'scans it, then merges it on GitHub; Undo opens a pull request that takes it back', call: { github: { act: 'accept', ...gh } } }, no: view, picture };
+  }
+  if (c.kind === 'need' && c.open?.kind === 'github') {
+    const push = c.open.act === 'push';
+    return { ask: c.title, why: push ? 'These changes are only on this Mac; GitHub runs its checks once they are there.' : 'GitHub has changes this Mac has not got, so the checks ran on an older version.', yes: { label: push ? 'Push' : 'Update', does: push ? 'scans for private words and keys, then saves to GitHub on this branch only; Undo takes it back' : 'adds GitHub’s changes here, only when nothing on this Mac would be mixed or overwritten', call: { github: { act: c.open.act, repo: c.open.repo, branch: c.open.branch } } }, no: { label: 'View', does: 'shows what changes, why, the risk and how to undo it', call: { open: c.open } }, picture: null };
+  }
   if (c.kind === 'need')
     return { ask: c.title, why: c.line ?? 'One of CHIP’s checks needs you.', yes: { label: c.action ?? 'Open it', does: 'opens it here with what to do next', call: { open: c.open } }, no: later(), picture: null };
   if (c.kind === 'review')
@@ -623,8 +731,22 @@ function decide(c) {
 /* The order of Needs you while she reviews (24 Nov): what waits on her look first (review-fix areas, newest picture first,
    then the A/B pages), then her runs, then the rest in the board's own order. */
 export function needsOrder(cards) {
-  const rank = (c) => (c.kind === 'fixes' ? 0 : c.kind === 'review' ? 1 : c.kind === 'run' ? 2 : 3);
+  const rank = (c) => (c.kind === 'fixes' ? 0 : c.kind === 'review' ? 1 : c.kind === 'question' || c.kind === 'run' ? 2 : 3);
   return cards.map((c, i) => [c, i]).sort(([a, i], [b, j]) => rank(a) - rank(b) || (rank(a) === 0 ? (b.startedAt ?? 0) - (a.startedAt ?? 0) : i - j)).map(([c]) => c);
+}
+
+/* Needs you, ONE list (26 Nov: the review view said 21 while GET /needs/reviews listed 19 open folders; the other two were
+   a CHIP check and a pull-request card, which need her too). Every Needs you number reads this list: the side menu, the
+   review view's "Needs your answer" chip and its footer, and the feed's needsYou block. The cards in Now that need her, in
+   the review order; the app then drops what she answered here and has not sent (needsYouModel.js waitingOnHer). */
+export const needsYouCards = (model) => needsOrder((model?.lanes?.find((l) => l.id === 'now')?.cards ?? []).filter((c) => c.needs));
+/** The feed's count, by kind, from the same list: review folders and A/B pages, CHIP checks, pull requests, runs, the rest. */
+export function needsYouSummary(model) {
+  const cards = needsYouCards(model);
+  const KIND = { fixes: 'reviews', review: 'reviews', need: 'checks', pr: 'pullRequests', 'pr-old': 'pullRequests', run: 'runs', question: 'runs' };
+  const byKind = { reviews: 0, checks: 0, pullRequests: 0, runs: 0, other: 0 };
+  for (const c of cards) byKind[KIND[c.kind] ?? 'other'] += 1;
+  return { total: cards.length, byKind, cards: cards.map((c) => ({ id: c.id, kind: c.kind, title: c.title })) };
 }
 
 /* The Table says each thing once (24 Nov, her screenshot: a shipped row said "Shipped" three times): the lane as a status
@@ -633,6 +755,9 @@ export function needsOrder(cards) {
 /* the lane's own colour, as BoardLane's count plate draws it: Ideas ochre, Next navy, Now blue, Shipped green, Not doing pink */
 export const LANE_TAG = { ideas: 'ochre', next: 'navy', now: 'info', shipped: 'success', 'not-doing': 'pink' };
 export function tableStatus(c) {
+  if (c.nothing) return 'Nothing to change';
+  // a pull request into main: the table says where it is merged
+  if (c.kind === 'pr' && c.note) return c.note;
   const p = c.progress;
   if (p?.state === 'working' && p.total) return `Running · step ${Math.min(p.total, p.done + 1)} of ${p.total}`;
   if (c.tone === 'danger' || p?.state === 'error') return 'Did not land';

@@ -76,6 +76,39 @@ function moved(hash) {
   return `#/${to}${query}`;
 }
 
+// A part's sections on System > Components (26 Nov, her yes to the right panel: the six tabs became one-line sections in a
+// panel beside the stage, like Figma's). The address names the section opened last (#/system/components/Button/quality);
+// several can be open on screen, and a part with none named opens Accessibility, as the approved panel does.
+export const PART_SECTIONS = ['properties', 'accessibility', 'anatomy', 'quality', 'checks', 'use-it-for', 'do-and-dont', 'hand-off', 'contract', 'changes', 'decisions'];
+export const DEFAULT_SECTION = 'accessibility';
+// the old tabs, and the ids before the tab moved into the path (?tab=access, ?tab=history), open the section that holds
+// what they showed: Inspect's first section was Accessibility, Fix lives in Quality
+const OLD_TAB = { access: 'accessibility', history: 'changes', inspect: 'accessibility', fix: 'quality' };
+
+const rawSection = (hash) => {
+  const [path, query = ''] = canon(hash).split('?');
+  return (path.split('/')[4] ?? new URLSearchParams(query).get('tab') ?? '').toLowerCase();
+};
+
+/** The section open on System > Components: the path's fourth part (#/system/components/Button/quality), else an old
+ *  ?tab= link, else Accessibility. */
+export function sectionFromHash(hash = window.location.hash) {
+  const raw = rawSection(hash);
+  const id = OLD_TAB[raw] ?? raw;
+  return PART_SECTIONS.includes(id) ? id : DEFAULT_SECTION;
+}
+
+/** Whether the address was an old Fix tab link, whose fixes now open over the stage from Quality. */
+export function fixFromHash(hash = window.location.hash) {
+  return rawSection(hash) === 'fix';
+}
+
+/** The address of a part and its open section, with what else the view keeps (filter, search, variant) as its query. */
+export function partHash(part, section = DEFAULT_SECTION, query = '') {
+  const qs = String(query).replace(/^\?/, '');
+  return `#/system/components/${encodeURIComponent(part)}/${PART_SECTIONS.includes(section) ? section : DEFAULT_SECTION}${qs ? `?${qs}` : ''}`;
+}
+
 /** The part open on System > Components, from either address form. */
 export function partFromHash(hash = window.location.hash) {
   const id = canon(hash).split('?')[0].split('/')[3];

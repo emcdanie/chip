@@ -151,7 +151,6 @@ export function ReadingGroups({ groups, single = true, openFirst = false, label 
                 {items.map((it, k) => (
                   <ListRow
                     key={it.key ?? it.title}
-                    as="div"
                     layout="inline"
                     title={it.title}
                     description={it.line}
@@ -197,7 +196,7 @@ export function ReadingTable({ caption, rows, columns, rowKey = 'key', filters, 
       {chips.length > 1 ? (
         <Flow direction="row" gap={8} swipe align="center" role="group" aria-label={`Filter: ${caption}`}>
           {chips.map((x) => (
-            <FilterChip key={x.value} size="compact" pressed={f === x.value} onClick={() => (setF(x.value), setOpen(false))}>
+            <FilterChip key={x.value} size="sm" selected={f === x.value} onClick={() => (setF(x.value), setOpen(false))}>
               {`${x.label} ${x.test ? rows.filter(x.test).length : rows.length}`}
             </FilterChip>
           ))}

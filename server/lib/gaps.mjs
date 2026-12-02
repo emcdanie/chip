@@ -12,6 +12,8 @@ import { BELLA, keepBellaFresh } from './bella-work.mjs';
 import { BASE, readResult } from './checks.mjs';
 import { lastLint } from './spec-lint.mjs';
 import { bellaPairs, declaredLists } from '../../scripts/lib/bella-pairs.mjs';
+import { noColourBy } from '../../app/src/noColour.js';
+import { A11Y_DECIDED, NO_COLOUR_DECIDED } from '../../app/src/a11yDecisions.js';
 
 const read = (rel) => readFileSync(join(BELLA, rel), 'utf8');
 // A file another session is writing right now reads as half a JSON for a moment (23 Nov: Health said "CHIP's server isn't
@@ -129,6 +131,18 @@ function similar(c, comps, keep) {
     .sort((a, b) => b.score - a.score || a.o.name.localeCompare(b.o.name));
 }
 
+/* A part with no colour of its own needs no pair (CHIP rules, 26 Nov): 'contract' when its contract records
+   "a11y.contrast": "none", 'css' when CHIP measures none in its stylesheets and markup, else null. Only for a part no
+   declared pair reads: a part with a pair, passing or failing, is measured by the pair. */
+export function noColourOf(c, ctx, dir = BELLA) {
+  if (c.health.contrast.status !== 'not-covered') return null;
+  const at = join(dir, 'src/components', c.name);
+  if (!existsSync(at)) return null;
+  const files = readdirSync(at).filter((f) => !/\.(stories|test)\./.test(f));
+  const text = (re) => files.filter((f) => re.test(f)).map((f) => readFileSync(join(at, f), 'utf8')).join('\n');
+  return noColourBy({ ext: ctx.contracts[kebab(c.name)]?.$extensions?.bella, css: text(/\.css$/), markup: text(/\.tsx?$/) });
+}
+
 /* ---------- one suggester per gap ---------- */
 function contrastGap(c, ctx) {
   const where = [{ file: 'scripts/contrast-pairs.mjs', field: 'PAIRS' }];
@@ -151,18 +165,18 @@ function contrastGap(c, ctx) {
   const colourTokens = c.tokens.list.filter((t) => ['light', 'dark'].some((th) => isHex(resolve(ctx.T[th], t))));
   if (!colourTokens.length) {
     const own = c.tokens.list.filter((t) => t !== '--icon-');
-    const current = /currentColor/.test(srcOf(c.name));
+    // it paints without a colour token (a part with no colour at all never reaches here: noColourOf counts it covered)
     return {
       ...base,
       missing: `No pair in scripts/contrast-pairs.mjs reads ${c.name}’s tokens, so its contrast is unchecked.`,
       suggest: null,
       noSuggest: {
-        why: `${c.name} has no colour tokens of its own${own.length ? ` (it reads ${own.join(', ')})` : ''}${current ? ' and draws in currentColor, so it takes the colour of the text around it' : ''}. There is nothing to pair.`,
-        needed: 'BELLA has no way to record “no colours of its own”, so this gap stays open. Needed: a contract field saying so, which CHIP’s Contrast column would read. That is a contract change, so it is yours to decide.',
+        why: `${c.name} sets a colour without a colour token${own.length ? ` (it reads ${own.join(', ')})` : ''}, so CHIP cannot tell what to pair.`,
+        needed: 'Name the colour as a token in the contract, then a pair can be measured.',
       },
-      change: 'Nothing until that field exists.',
+      change: '—',
       undo: '—',
-      brief: `${c.name}: has no colour tokens (${own.join(', ') || 'none'}), so no contrast pair applies. Propose a way to record that in its contract; don't add a pair.`,
+      brief: `${c.name}: its CSS sets a colour without a colour token. Name that colour as a token in its contract, then add its pair to PAIRS in scripts/contrast-pairs.mjs. Ask before changing a value.`,
     };
   }
   // roles by the token's last word, as BELLA names them
@@ -301,7 +315,7 @@ function a11yGap(c, ctx) {
   const where = [{ file: 'tokens/contracts.json', field: `component.${key}.$extensions.bella.a11y` }];
   const base = { why: RULES.a11y, where };
   if (!ctx.contracts[key]) {
-    return { ...base, missing: `${c.name} has no contract to hold a11y notes.`, suggest: null, noSuggest: { why: 'The notes live in the contract.', needed: `A contract for ${c.name} first.` }, change: '—', undo: '—', brief: `${c.name}: write its contract first.` };
+    return { ...base, missing: `${c.name} has no contract to hold an accessibility record.`, suggest: null, noSuggest: { why: 'The notes live in the contract.', needed: `A contract for ${c.name} first.` }, change: '—', undo: '—', brief: `${c.name}: write its contract first.` };
   }
   // what the source does for assistive tech, read from the component itself
   const src = srcOf(c.name);
@@ -327,10 +341,63 @@ function a11yGap(c, ctx) {
       model: note ? { name: sib.o.name, text: note.length > 260 ? `${note.slice(0, 257).replace(/\s+\S*$/, '')}…` : note } : null,
       caveat: 'The facts come from the source; the note itself needs a real screen-reader check before it says “Verified”.',
     },
-    change: `${c.name}’s contract gains an a11y note; on npm run build, bella.dsds.yaml records it as reviewed, so commit the regenerated file.`,
+    change: `${c.name}’s contract gains an accessibility record; on npm run build, bella.dsds.yaml records it as reviewed, so commit the regenerated file.`,
     undo: 'Remove the a11y field and run npm run build again.',
     brief: `${c.name}: add $extensions.bella.a11y to component.${key} in tokens/contracts.json. Source facts: ${facts.join(', ') || 'none found'}${props.length ? `; props ${props.join(', ')}` : ''}.${sib ? ` Follow ${sib.o.name}'s note.` : ''} Check with a screen reader before writing "Verified".`,
   };
+}
+
+/* ---------- the accessibility plan: who closes each gap, and how (26 Nov) ----------
+   Health's Accessibility and Contrast counts open one plan. Each part is put in one group: an agent drafts its record from
+   the code and measurement, it needs her judgement first, it needs a contract first, or it is on the way out of BELLA (its
+   gap closes when the part is deleted, so the count's total drops instead of leaving a "missing" part). The two lists below
+   are decisions, each with its reason; everything else is read from the part's source and contract. */
+const RETIRING = {
+  PatternField: 'Deleted from BELLA after the demo, decided 24 Nov',
+  StatusSquare: 'One status mark is the status dot; only TreeItem borrows its type',
+  ProjectPanel: 'Nothing in CHIP or BELLA shows it',
+};
+export function planOf(gap, c, it, src = srcOf(c.name)) {
+  if (RETIRING[c.name]) return { group: 'remove', who: 'you', need: `Remove the part: ${RETIRING[c.name]}`, size: 'S' };
+  if (gap === 'contrast') {
+    if (it.suggest?.pairs) return { group: 'draft', who: 'agent', need: 'Pairs from its own colour tokens', size: 'S', how: it.brief };
+    if (!it.noSuggest) return { group: 'draft', who: 'agent', need: 'Fix its failing pair', size: 'S', how: it.brief };
+    // colours CHIP cannot pair: which is text and on which surface is a question (a part with no colour at all is covered)
+    return { group: 'decide', who: 'you', need: 'Which of its colours is text, and on which surface?', size: 'S' };
+  }
+  if (!c.hasContract) return { group: 'contract', who: 'agent', need: 'A contract first, then its record', size: 'M' };
+  // she has answered these (a11yDecisions.js): an agent writes the decided record, and nobody is asked again
+  const decided = A11Y_DECIDED[c.name];
+  if (decided) return { group: 'draft', who: 'agent', need: `Its decided record: ${decided.answer[0].toLowerCase()}${decided.answer.slice(1)}`, size: 'S', how: `- ${c.name}: draft $extensions.bella.a11y in tokens/contracts.json as decided on 26 Nov: ${decided.answer}` };
+  const interactive = /onClick|onKeyDown|<button\b|<a\b|<input\b|tabIndex/.test(src);
+  return { group: 'draft', who: 'agent', need: interactive ? 'Role and name, keys, focus ring, 44 target, ratios' : 'Role, text ratios, not a tab stop', size: 'S' };
+}
+
+/* Why the Accessibility count is short (rule "A score says why it moved"), measured from BELLA's git history, never typed:
+   the day the newest part still without a record was added, and how many parts added since then came with one.
+   dates: { Name: 'YYYY-MM-DD' }. null when a date is unknown or no part is newer, so nothing is claimed. */
+export function recordSince(components, dates) {
+  const without = components.filter((c) => !c.hasA11yNotes);
+  if (!without.length || without.some((c) => !dates[c.name])) return null;
+  const after = without.map((c) => dates[c.name]).sort().at(-1);
+  const parts = components.filter((c) => dates[c.name] > after).length;
+  return parts ? { after, parts } : null;
+}
+/* The day each part's .tsx first entered BELLA's history (git log is newest first, so the last one read is the first). */
+function partDates() {
+  const dates = {};
+  try {
+    const log = execFileSync('git', ['-C', BELLA, 'log', '--diff-filter=A', '--name-only', '--format=@%cs', '--', 'src/components'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+    let day = null;
+    for (const line of log.split('\n')) {
+      if (line.startsWith('@')) day = line.slice(1);
+      else {
+        const m = /^src\/components\/([^/]+)\/\1\.tsx$/.exec(line);
+        if (m) dates[m[1]] = day;
+      }
+    }
+  } catch {}
+  return dates;
 }
 
 function noSuggester(gap, c) {
@@ -371,7 +438,7 @@ function alternativesFor(gap, c, item) {
       { text: `Mark ${c.name} as checked another way and leave PAIRS alone. BELLA has no field for that yet, so it is a contract change.`, can: CAN.you },
     ];
   }
-  if (gap === 'contrast') return [{ text: 'Add a contract field saying it has no colours of its own, which the Contrast column would read.', can: CAN.you }, { text: 'Leave it unchecked and Skip it here.', can: CAN.you }];
+  if (gap === 'contrast') return [{ text: `If it has no colour of its own, its contract records "a11y.contrast": "none" and it counts as covered. ${NO_COLOUR_DECIDED.source}.`, can: CAN.claude }, { text: 'Leave it unchecked and Skip it here.', can: CAN.you }];
   if (gap === 'dsds') return [{ text: 'Leave it out of the spec on purpose (an internal or experimental component) and Skip it here.', can: CAN.you }];
   if (gap === 'story') return [{ text: 'Copy the model story by hand in Storybook.', can: CAN.you }, { text: 'Skip it: a component without a story is never rendered by the gate’s visual audit.', can: CAN.you }];
   if (gap === 'a11y') return [{ text: 'Let a Claude session draft the note from the source facts; you check it with a screen reader before it says “Verified”.', can: CAN.claude }];
@@ -463,7 +530,7 @@ export function gapFix(gap, key) {
 }
 
 /* ---------- the report behind "Review the fix" ---------- */
-const GAP_TITLE = { story: 'Story', docs: 'Docs page', contract: 'Token contract', dsds: 'DSDS entry', contrast: 'Contrast pairs', a11y: 'A11y note' };
+const GAP_TITLE = { story: 'Story', docs: 'Docs page', contract: 'Token contract', dsds: 'DSDS entry', contrast: 'Contrast pairs', a11y: 'Accessibility record' };
 /** pairs: [[gap, Name], …] -> one item per pair, with evidence, the fix and who can make it. */
 export function gapReport(pairs) {
   const all = gapFixes();
@@ -538,13 +605,17 @@ function measurePairs() {
 export function gapFixes() {
   const ctx = load();
   const out = { story: {}, docs: {}, contract: {}, dsds: {}, contrast: {}, a11y: {} };
+  const noColour = {};
   for (const c of ctx.bella.components) {
     if (!c.hasStory) out.story[c.name] = storyGap(c, ctx);
     if (!c.hasDocs) out.docs[c.name] = noSuggester('docs', c);
     if (!c.hasContract) out.contract[c.name] = noSuggester('contract', c);
     if (!c.inDsds) out.dsds[c.name] = dsdsGap(c, ctx);
-    // a part is a contrast gap when no declared pair reads its tokens, or one of them fails
-    if (c.health.contrast.status !== 'pass') out.contrast[c.name] = contrastGap(c, ctx);
+    // a part is a contrast gap when no declared pair reads its tokens, or one of them fails; one with no colour of its
+    // own is covered, and `noColour` says how CHIP knows
+    const none = noColourOf(c, ctx);
+    if (none) noColour[c.name] = none;
+    else if (c.health.contrast.status !== 'pass') out.contrast[c.name] = contrastGap(c, ctx);
     if (!c.hasA11yNotes) out.a11y[c.name] = a11yGap(c, ctx);
   }
   // who can fix each one, said on the card before anything opens; and a
@@ -552,6 +623,7 @@ export function gapFixes() {
   for (const [gap, byName] of Object.entries(out))
     for (const [name, it] of Object.entries(byName)) {
       it.can = canFor(gap, it);
+      if (gap === 'a11y' || gap === 'contrast') it.plan = planOf(gap, ctx.bella.components.find((c) => c.name === name), it);
       it.brief = [
         `${name} in BELLA: ${GAP_TITLE[gap] ?? gap}.`,
         `Missing: ${it.missing}`,
@@ -564,5 +636,5 @@ export function gapFixes() {
         'Leave every other component alone.',
       ].filter(Boolean).join('\n');
     }
-  return { at: new Date().toISOString(), bellaVersion: ctx.bella.source?.version, gaps: out, decisions: readDecisions() };
+  return { at: new Date().toISOString(), bellaVersion: ctx.bella.source?.version, gaps: out, noColour, recordSince: recordSince(ctx.bella.components, partDates()), decisions: readDecisions() };
 }

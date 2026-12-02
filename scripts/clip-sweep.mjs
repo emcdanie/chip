@@ -31,6 +31,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -38,7 +39,10 @@ const arg = (name, fallback) => {
 };
 const APP = arg('app', 'http://localhost:3160');
 const OUT = arg('out', join(tmpdir(), 'chip-clip-sweep'));
-const PAGES = arg('pages', 'work,health,components,foundations,history,playground,not-again,team,system-map,connectors').split(',');
+const PAGES = arg('pages', 'work,health,components,components-accessibility,foundations,history,playground,not-again,team,system-map,connectors').split(',');
+// a page in a given state, by name (the name goes into picture file names, so no slashes): Components on a part's
+// Accessibility tab, whose panel card is taller than its column (25 Nov: its cut shadow was never measured)
+const ROUTES = { 'components-accessibility': 'system/components/SearchField/accessibility' };
 const WIDTHS = arg('widths', '320,768,1024,1100,1440').split(',').map(Number);
 const THEMES = arg('themes', 'light,dark').split(',');
 const DRAWER = arg('drawer', 'closed,open').split(',');
@@ -50,6 +54,7 @@ const { chromium } = createRequire(join(bellaDir(), 'package.json'))('playwright
 // runs in the page: every clipped thing, measured
 function measure() {
   const RING = 8; // focus ring 4 wide + 4 gap, outside (READ FIRST: focus ring)
+  const MARGIN = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--spacing-16")) || 16; // the page margin at phone width
   const hits = [];
   const vis = (el) => {
     const s = getComputedStyle(el);
@@ -78,8 +83,11 @@ function measure() {
     const s = getComputedStyle(a);
     // overflow: clip paints up to overflow-clip-margin past the padding box (Stage, 82b6301)
     const m = s.overflowX === 'clip' && s.overflowY === 'clip' ? parseFloat(s.overflowClipMargin) || 0 : 0;
-    const l = r.left + parseFloat(s.borderLeftWidth), t = r.top + parseFloat(s.borderTopWidth);
-    return { l: l - m, t: t - m, r: l + a.clientWidth + m, b: t + a.clientHeight + m };
+    // a scaled box (the Components stage zooms its part) draws its client box scaled too: clientWidth is the unscaled
+    // layout size, so measure in the scale the box is drawn at (F27 was the stage's Button, 22 layout px drawn as 40)
+    const sx = a.offsetWidth ? r.width / a.offsetWidth : 1, sy = a.offsetHeight ? r.height / a.offsetHeight : 1;
+    const l = r.left + parseFloat(s.borderLeftWidth) * sx, t = r.top + parseFloat(s.borderTopWidth) * sy;
+    return { l: l - m * sx, t: t - m * sy, r: l + (a.clientWidth + m) * sx, b: t + (a.clientHeight + m) * sy };
   };
   const ancestorsClipping = (el) => {
     const out = [];
@@ -147,6 +155,12 @@ function measure() {
       if (clipAt && clipAt[k] >= 0) continue;
       if ((k === 'l' || k === 'r') && !c.x) continue;
       if ((k === 't' || k === 'b') && !c.y) continue;
+      // only this case is let through (coordinator, 25 Nov): the clip line is the window's own edge and the element
+      // sits inside the page's 16 margin from it, so its shadow reaches past the screen's edge, which would end it with
+      // no clipping box at all (F28, F29: a card 16 from the edge at 320, BELLA's phone padding). A shadow cut by any
+      // element's box inside the window still fails.
+      const onEdge = (k === 'l' && b.l <= 0.5) || (k === 'r' && b.r >= innerWidth - 0.5) || (k === 't' && b.t <= 0.5) || (k === 'b' && b.b >= innerHeight - 0.5);
+      if (onEdge && gap >= 0 && gap <= MARGIN + 0.5) continue;
       // a side the box can still scroll toward is a fold, not a clip: more content waits past it, as at the
       // window's own fold (the page content scrolls in its own box since 22 Nov, not the window)
       if (c.scrolls) {
@@ -175,8 +189,12 @@ function measure() {
     const ls = layers(el);
     if (ls.length) for (const { a, x, y, scrolls } of anc) {
       const b = clipBox(a);
-      if (!inside(r, b)) break; // scrolled out or itself cut: content check covers it
-      const o = shadowCut(ls, r, b, { x, y, scrolls }, el, a);
+      // a card taller than the column it scrolls in is still judged at its sides (25 Nov: the Components panel's card
+      // ran past the column's foot, so its cut right edge was never measured); only an axis it fits inside is judged
+      const inX = r.left >= b.l - 0.5 && r.right <= b.r + 0.5;
+      const inY = r.top >= b.t - 0.5 && r.bottom <= b.b + 0.5;
+      if (!inX && !inY) break; // scrolled out or itself cut: content check covers it
+      const o = shadowCut(ls, r, b, { x: x && inX, y: y && inY, scrolls }, el, a);
       if (o) { hits.push({ kind: 'shadow', el: path(el), by: name(a), over: `gap and ink at the cut: ${o}`, box: [r.left, r.top, r.width, r.height], clip: [b.l, b.t, b.r - b.l, b.b - b.t] }); break; }
     }
     // content cut by a clip that does not scroll
@@ -244,7 +262,7 @@ function measure() {
   return hits;
 }
 
-const browser = await chromium.launch();
+const guard = createGuard({ chromium, name: 'clip-sweep', pageBudgetMs: 60000, runBudgetMs: 45 * 60000 });
 mkdirSync(OUT, { recursive: true });
 
 // Self-test: real clips must stay hits, faded or scrolled-clear ones must not.
@@ -264,79 +282,97 @@ button:focus-visible{outline:4px solid #2b8fd0;outline-offset:4px}
 <div class="f f4-ring-room ring" style="left:780px;scroll-padding-block:16px"><div class="spacer"></div><button>Room</button><div class="after"></div></div>
 <div class="f f5-ring-no-room ring" style="left:1040px"><div class="spacer"></div><button>No room</button><div class="after"></div></div>
 <div class="f f6-shadow-fold" style="left:0;top:200px;height:100px;overflow:auto"><div class="card"></div><div class="after"></div></div>
-<div class="f f7-shadow-scroll-end" style="left:260px;top:200px;height:100px;overflow:auto"><div class="card"></div></div>`;
-// f6: a card at a scroller's fold, more to scroll to: not a cut; f7: the scroller's real end cuts it: a cut
-const EXPECT = { 'f1-shadow-cut': 'shadow', 'f2-shadow-faded': null, 'f3-ring-cut': 'ring', 'f4-ring-room': null, 'f5-ring-no-room': 'ring', 'f6-shadow-fold': null, 'f7-shadow-scroll-end': 'shadow' };
+<div class="f f7-shadow-scroll-end" style="left:260px;top:200px;height:100px;overflow:auto"><div class="card"></div></div>
+<div class="f f8-shadow-tall-side" style="left:520px;top:200px;height:100px;overflow:auto;padding:8px"><div class="card" style="margin:0;height:300px;box-shadow:0 12px 28px rgba(0,0,0,.1)"></div></div>`;
+// f6: a card at a scroller's fold, more to scroll to: not a cut; f7: the scroller's real end cuts it: a cut; f8: a card
+// taller than its scroll column, 8 from the column's side: its side shadow is cut (the Components panel, 25 Nov)
+const EXPECT = { 'f1-shadow-cut': 'shadow', 'f2-shadow-faded': null, 'f3-ring-cut': 'ring', 'f4-ring-room': null, 'f5-ring-no-room': 'ring', 'f6-shadow-fold': null, 'f7-shadow-scroll-end': 'shadow', 'f8-shadow-tall-side': 'shadow' };
 {
-  const p = await browser.newPage({ viewport: { width: 1300, height: 400 } });
-  await p.setContent(FIXTURE);
-  await p.keyboard.press('Tab'); // so focus() draws :focus-visible rings
-  const hits = await p.evaluate(measure);
-  await p.screenshot({ path: join(OUT, 'self-test-fixtures.png') });
-  await p.close();
+  const st = await guard.page('self-test fixtures', { context: { viewport: { width: 1300, height: 400 } } }, async (p) => {
+    await p.setContent(FIXTURE);
+    await p.keyboard.press('Tab'); // so focus() draws :focus-visible rings
+    const hits = await p.evaluate(measure);
+    await p.screenshot({ path: join(OUT, 'self-test-fixtures.png'), timeout: 15000 });
+    return hits;
+  });
+  if (!st.ok) {
+    console.log(`clip-sweep self-test: could not run (${st.error})`);
+    await guard.close();
+    process.exit(2);
+  }
+  const hits = st.value;
   const bad = Object.entries(EXPECT).filter(([f, kind]) => {
     const got = hits.filter((h) => h.by.includes(f) && (h.kind === 'shadow' || h.kind === 'ring')).map((h) => h.kind);
     return kind ? !got.includes(kind) : got.length > 0;
   });
   console.log(`clip-sweep self-test: ${Object.keys(EXPECT).length - bad.length} of ${Object.keys(EXPECT).length} fixtures as expected${bad.length ? `; WRONG: ${bad.map(([f]) => f).join(', ')}` : ''}`);
   if (bad.length) {
-    await browser.close();
+    await guard.close();
     process.exit(2);
   }
   if (process.argv.includes('--self-test')) {
-    await browser.close();
+    await guard.close();
     process.exit(0);
   }
 }
 const found = new Map(); // one entry per page + kind + element + ancestor
+let unmeasured = 0;
 for (const page of PAGES) {
   for (const theme of THEMES) {
     for (const w of WIDTHS) {
       for (const drawer of DRAWER) {
-        const p = await browser.newPage({ viewport: { width: w, height: 900 } });
-        if (MARKUP) await p.addInitScript(() => { try { sessionStorage.setItem('chip.markup.on', '1'); } catch {} });
-        await p.goto(`${APP}/#/${page}`);
-        await p.waitForTimeout(2500);
-        if (theme === 'dark') await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'chip-dark'));
-        if (drawer === 'open') {
-          await p.keyboard.press('Meta+j');
-          await p.getByRole('dialog').first().waitFor({ timeout: 5000 }).catch(() => {});
-        }
-        await p.waitForTimeout(500); // past the 150 ms transitions
-        const hits = await p.evaluate(measure);
-        for (const h of hits) {
-          const key = `${page}|${h.kind}|${h.el}|${h.by}`;
-          const at = `${w} ${theme}${drawer === 'open' ? ' drawer' : ''}`;
-          if (found.has(key)) {
-            found.get(key).at.push(at);
-            continue;
+        const at = `${w} ${theme}${drawer === 'open' ? ' drawer' : ''}`;
+        // one budgeted unit per page, theme, width and drawer; it returns its hits and they are merged once, after it ends
+        const unit = await guard.page(`${page} ${at}`, { context: { viewport: { width: w, height: 900 } }, init: MARKUP ? (ctx) => ctx.addInitScript(() => { try { sessionStorage.setItem('chip.markup.on', '1'); } catch {} }) : undefined }, async (p) => {
+          await p.goto(`${APP}/#/${ROUTES[page] ?? page}`, { timeout: 30000 });
+          await p.waitForTimeout(2500);
+          if (theme === 'dark') await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'chip-dark'));
+          if (drawer === 'open') {
+            await p.keyboard.press('Meta+j');
+            await p.getByRole('dialog').first().waitFor({ timeout: 5000 }).catch(() => {});
           }
-          const file = `${String(found.size + 1).padStart(3, '0')}-${page}-${h.kind}-${w}-${theme}${drawer === 'open' ? '-drawer' : ''}.png`;
-          // 100% picture: the clipping box with room round it, the element outlined
-          await p.evaluate(([x, y, wd, ht]) => {
-            const o = document.createElement('div');
-            o.id = '__clip_mark';
-            Object.assign(o.style, { position: 'fixed', left: `${x - 2}px`, top: `${y - 2}px`, width: `${wd + 4}px`, height: `${ht + 4}px`, outline: '2px dashed magenta', zIndex: 2147483647, pointerEvents: 'none' });
-            document.body.appendChild(o);
-          }, h.box);
-          const [cx, cy, cw, ch] = h.clip;
-          const clip = { x: Math.max(0, cx - 24), y: Math.max(0, cy - 24), width: Math.min(w, cw + 48), height: Math.min(900, ch + 48) };
-          clip.width = Math.min(clip.width, w - clip.x);
-          clip.height = Math.min(clip.height, 900 - clip.y);
-          if (clip.width > 0 && clip.height > 0) await p.screenshot({ path: join(OUT, file), clip }).catch(() => {});
-          await p.evaluate(() => document.getElementById('__clip_mark')?.remove());
-          found.set(key, { page, ...h, box: h.box.map(Math.round), clip: h.clip.map(Math.round), at: [at], picture: file });
+          await p.waitForTimeout(500); // past the 150 ms transitions
+          const hits = await p.evaluate(measure);
+          const seen = new Set();
+          let fresh = 0;
+          const out = [];
+          for (const h of hits) {
+            const key = `${page}|${h.kind}|${h.el}|${h.by}`;
+            if (found.has(key) || seen.has(key)) { out.push({ key, h, file: null }); continue; }
+            seen.add(key);
+            fresh += 1;
+            const file = `${String(found.size + fresh).padStart(3, '0')}-${page}-${h.kind}-${w}-${theme}${drawer === 'open' ? '-drawer' : ''}.png`;
+            // 100% picture: the clipping box with room round it, the element outlined
+            await p.evaluate(([x, y, wd, ht]) => {
+              const o = document.createElement('div');
+              o.id = '__clip_mark';
+              Object.assign(o.style, { position: 'fixed', left: `${x - 2}px`, top: `${y - 2}px`, width: `${wd + 4}px`, height: `${ht + 4}px`, outline: '2px dashed magenta', zIndex: 2147483647, pointerEvents: 'none' });
+              document.body.appendChild(o);
+            }, h.box);
+            const [cx, cy, cw, ch] = h.clip;
+            const clip = { x: Math.max(0, cx - 24), y: Math.max(0, cy - 24), width: Math.min(w, cw + 48), height: Math.min(900, ch + 48) };
+            clip.width = Math.min(clip.width, w - clip.x);
+            clip.height = Math.min(900 - clip.y, clip.height);
+            if (clip.width > 0 && clip.height > 0) await p.screenshot({ path: join(OUT, file), clip, timeout: 15000 }).catch(() => {});
+            await p.evaluate(() => document.getElementById('__clip_mark')?.remove());
+            out.push({ key, h, file });
+          }
+          return out;
+        });
+        if (!unit.ok) { unmeasured += 1; console.log(`FAIL ${page} ${at}: ${unit.error}: this page was not measured`); continue; }
+        for (const { key, h, file } of unit.value) {
+          if (found.has(key)) found.get(key).at.push(at);
+          else found.set(key, { page, ...h, box: h.box.map(Math.round), clip: h.clip.map(Math.round), at: [at], picture: file });
         }
-        await p.close();
       }
     }
   }
 }
-await browser.close();
+await guard.close();
 const list = [...found.values()];
 writeFileSync(join(OUT, 'hits.json'), JSON.stringify(list, null, 2));
 const by = (k) => list.reduce((m, h) => ((m[h[k]] = (m[h[k]] ?? 0) + 1), m), {});
 console.log(`clip-sweep: ${list.length} hits`, JSON.stringify(by('kind')), JSON.stringify(by('page')));
 for (const h of list) console.log(`${h.page} ${h.kind} ${h.el}  ⟂ ${h.by}  ${h.over}  [${h.at.length}× e.g. ${h.at[0]}]  ${h.picture}`);
 console.log(`pictures and hits.json: ${OUT}`);
-process.exitCode = list.length ? 1 : 0;
+process.exitCode = guard.finish(list.length + unmeasured);

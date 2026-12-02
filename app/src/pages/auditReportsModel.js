@@ -13,6 +13,10 @@ export const FILTERS = [
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-11-12" as "12 Nov", read as text so no time zone can move the day. */
 export const dayWords = (d) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
+/** Two days as one short span that never breaks inside a day: "13–21 Nov" in one month, "28 Oct to 3 Nov" across two (25
+ *  Nov: "13 Nov to 21 Nov" wrapped three letters a line in the chart's table at 320). Non-breaking spaces keep a day whole. */
+const NB = '\u00a0';
+export const spanWords = (a, b) => (a.slice(0, 7) === b.slice(0, 7) ? `${Number(a.slice(8, 10))}\u2013\u2060${dayWords(b).replace(' ', NB)}` : `${dayWords(a).replace(' ', NB)} to ${dayWords(b).replace(' ', NB)}`);
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
 export const sgn = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
 const r1 = (n) => Math.round(n * 10) / 10;

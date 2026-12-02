@@ -13,7 +13,7 @@ export default function ResultsBar({ applied, shown, total, onClearAll, extra })
   return (
     <Flow direction="row" gap={8} wrap align="center" role="group" aria-label="What is on">
       {applied.map((a) => (
-        <FilterChip key={a.key} pressed onClick={a.onRemove} ariaLabel={a.removeLabel ?? `Remove ${a.label}`}>
+        <FilterChip key={a.key} selected onClick={a.onRemove} ariaLabel={a.removeLabel ?? `Remove ${a.label}`}>
           {a.label} <Icon name="Xmark" size="sm" />
         </FilterChip>
       ))}

@@ -3,9 +3,9 @@
 // ChatThread as Ask BELLA, same bubbles, thinking list and composer; only the
 // content differs (her 20 Nov "i just want one please"). Her messages are her
 // pink bubbles on the right; BELLA answers in a bubble on the left, from CHIP's
-// data first, with its pins; "Send it to the agent" hands the last answer to an
-// agent run (POST /runs) and the agent's steps come back as its bubbles, read
-// from the run (/runs/:id). Reactions are the coloured bar on any reply.
+// data first, with its pins; a request for work ("See the plan", or "send it to
+// the agent") becomes an agent run (POST /runs) and the agent's steps come back
+// as its bubbles, read from the run (/runs/:id). A question never becomes a run. Reactions are the coloured bar on any reply.
 // A real shell still opens from New shell, in its own drawer (the plain text
 // fallback, never the chat itself).
 // Talk (Work board, section 8, 22 Nov): "Send it to the agent" brings the plan back in the chat, its
@@ -27,6 +27,8 @@ import Flow from './Flow.jsx';
 import { AnswerLines, NotAnswered, Reply, Ticks, briefOf, shapeReply, useCitations } from './useAsk.jsx';
 import { DataAnswer } from './AskField.jsx';
 import { STATUS_Q, workStatus } from '../pages/workModel.js';
+import { QUESTION_REFUSED } from '../runRules.js';
+import { modelName } from './modelName.js';
 
 // Team draws its replies with the same bubble
 export { Reply };
@@ -134,10 +136,10 @@ function StatusTurn({ t, last }) {
       {a.status === 'thinking' ? <TypingDots name="BELLA" /> : null}
       {a.status === 'answer' ? (
         <Flow gap={4}>
-          <Reply who="CHIP · Work board, no model" disc="C">
+          <Reply who={a.who ?? 'CHIP · Work board, no model'} disc="C">
             <AnswerLines shaped={{ verdict: a.verdict, bullets: a.bullets }} onPin={() => {}} />
           </Reply>
-          <TextStack subtitle={a.line} />
+          {a.line ? <TextStack subtitle={a.line} /> : null}
         </Flow>
       ) : null}
       {a.status === 'error' ? <Reply who="CHIP · no model" disc="C">{`I can’t say what is being worked on: ${a.error}. Nothing is made up, so there is no answer.`}</Reply> : null}
@@ -173,7 +175,8 @@ function Turn({ turn, last, sent, onAgent, onRetry, onStop }) {
         </Flow>
       ) : null}
       {a?.status === 'answer' ? (
-        <Reply who={a.model ? `BELLA · ${a.model}` : 'BELLA'} disc="B" extra={!sent && !a.needsConfirm ? <ActionChip onClick={() => onAgent(turn)}>{a.offerPlan ? 'See the plan' : a.needsAgent ? 'Ask an agent' : 'Send it to the agent'}</ActionChip> : null}>
+        // only a request for work gets a plan: a question and its answer are never turned into a run (26 Nov)
+        <Reply who={a.model ? `BELLA · ${modelName(a.model)}` : 'BELLA'} disc="B" extra={!sent && !a.needsConfirm && a.offerPlan ? <ActionChip onClick={() => onAgent(turn)}>See the plan</ActionChip> : null}>
           <Flow gap={12}>
             <AnswerLines shaped={shaped} onPin={openPin} />
             {a.data?.length ? <DataAnswer data={a.data} /> : null}
@@ -194,7 +197,8 @@ function Turn({ turn, last, sent, onAgent, onRetry, onStop }) {
       ) : null}
       {a?.status === 'answer' && !a.data?.length ? citation : null}
       {a?.status === 'answer' && !a.data?.length ? sourcesFold : null}
-      {a?.status === 'weak' || a?.status === 'error' || a?.status === 'stopped' ? <NotAnswered a={a} onRetry={onRetry} onAgent={a.plain ? () => onAgent({ ...turn, answer: { ...a, reply: `Look into this error: ${a.plain.what} ${a.plain.why}.${a.plain.file ? ` File: ${a.plain.file}.` : ''}` } }) : undefined} /> : null}
+      {/* an error's fix is work: its brief is the fix to make, never her question */}
+      {a?.status === 'weak' || a?.status === 'error' || a?.status === 'stopped' ? <NotAnswered a={a} onRetry={onRetry} onAgent={a.plain ? () => onAgent({ ...turn, answer: { ...a, offerPlan: true, q: `Fix this error: ${a.plain.what} Why: ${a.plain.why}.${a.plain.file ? ` File: ${a.plain.file}.` : ''}` } }) : undefined} /> : null}
     </Flow>
   );
 }
@@ -208,7 +212,7 @@ export default function TermChat({ asker, turns, setTurns, provider, onOpen, say
   // tabs keeps the chat (audit 21 Nov); BELLA's answers come from asker
   const end = useRef(null);
   const answers = [...asker.past, asker.answer].filter(Boolean);
-  // "Send it to the agent": the plan comes back in the chat; Start runs it, Later keeps it in Next
+  // a request for work: the plan comes back in the chat; Start runs it, Later keeps it in Next
   const patch = (agentFor, p) => setTurns((t) => t.map((x) => (x.agentFor === agentFor && !x.run ? { ...x, ...p } : x)));
   const startRun = async (turn) => {
     const at = hhmm();
@@ -263,7 +267,12 @@ export default function TermChat({ asker, turns, setTurns, provider, onOpen, say
   // the composer's words: "send it to the agent" sends the last answer on; anything else asks BELLA
   sayRef.current = (text) => {
     const lastAsked = turns.filter((t) => t.agentFor == null && !t.local).length - 1;
-    if (SEND.test(text) && answers[lastAsked]?.status === 'answer') return startRun({ i: lastAsked, answer: answers[lastAsked] });
+    if (SEND.test(text) && answers[lastAsked]?.status === 'answer') {
+      if (answers[lastAsked].offerPlan) return startRun({ i: lastAsked, answer: answers[lastAsked] });
+      // her last message was a question: nothing to run, and how to ask for work instead
+      const at = hhmm();
+      return setTurns((t) => [...t, { text, at, local: { status: 'answer', who: 'CHIP · no model', verdict: QUESTION_REFUSED, bullets: [] } }]);
+    }
     if (STATUS_Q.test(text)) return status(text);
     setTurns((t) => [...t, { text, at: hhmm() }]);
     asker.ask(text, window.location.hash || '#/work', undefined, undefined, provider);

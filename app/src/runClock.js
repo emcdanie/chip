@@ -82,7 +82,7 @@ export function activityRow(r, usual) {
   const going = isGoing(r);
   const s = standing(r);
   const failed = r.status === 'failed' || r.status === 'login';
-  const state = going ? 'running' : failed || r.status === 'nochange' ? 'failed' : 'done';
+  const state = going ? 'running' : failed ? 'failed' : 'done';
   // closed: it no longer asks anything of her (server/lib/runs.mjs closedWhy), so it never reads "waiting for your Accept"
   const line = going
     ? [`${clock(s.since)} to now`, `step ${Math.min(s.total, s.done + 1)} of ${s.total}`, usually(usual)].filter(Boolean).join(' · ')
@@ -91,7 +91,7 @@ export function activityRow(r, usual) {
     : failed
       ? [clock(r.startedAt), plainStop(r.error)].join(' · ')
       : r.status === 'nochange'
-        ? [clock(r.startedAt), r.durationMs != null ? took(r.durationMs) : null, 'Did not land: it changed nothing'].filter(Boolean).join(' · ')
+        ? [clock(r.startedAt), r.durationMs != null ? took(r.durationMs) : null, 'Nothing to change'].filter(Boolean).join(' · ')
         : [clock(r.startedAt), r.durationMs != null ? took(r.durationMs) : null, { passed: 'waiting for your Accept', kept: 'kept, not merged', undone: 'undone', dry: 'stopped before the agent' }[r.status] ?? r.status].filter(Boolean).join(' · ');
   return { id: r.id, title: r.title ?? 'Run', state, line, stepDone: s.done, stepTotal: s.total, startedAt: r.startedAt };
 }

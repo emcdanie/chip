@@ -4,6 +4,7 @@
 // Notion is now synced into the index, so retrieval replaces tool calls.
 import { randomUUID } from 'node:crypto';
 import { search } from './index.mjs';
+import { privateTest } from './client-records.mjs';
 import { chat, warmModel } from './llm.js';
 import { resolve, providers, listAll } from '../providers/index.mjs';
 import { claudeLabel } from '../providers/claude.js';
@@ -19,9 +20,11 @@ import { defaultCtx, gather, dataPrompt, shapeData, numbersHeld, plainReply, DAT
 // The Cowork context pack opens every local-model prompt (background on
 // BELLA, CHIP and how Elleta works). Read fresh each time: it is small and
 // her reviewer edits it. Local only: never sent to the cloud this way.
+// A paragraph naming a private client stays out of every prompt.
 export function contextPack() {
   if (!existsSync(CONTEXT_PACK)) return '';
-  return readFileSync(CONTEXT_PACK, 'utf8').trim();
+  const priv = privateTest();
+  return readFileSync(CONTEXT_PACK, 'utf8').split(/\n{2,}/).filter((p) => !priv(p)).join('\n\n').trim();
 }
 // Does a local reply quote the pack? Any run of 8 words in common counts.
 const words = (t) => t.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
@@ -163,7 +166,8 @@ async function prepare(message, sessionId, page, { cloud = false, includePrivate
   // the answer says how many were left out. Pairs carry place and private.
   const stored = sessions.get(id) || [];
   const keep = (m) => !cloud || m.place !== 'local' || !m.private;
-  const history = stored.filter(keep).map(({ role, content }) => ({ role, content }));
+  const priv = privateTest(); // an earlier turn or a source naming a private client never goes to a model
+  const history = stored.filter((m) => keep(m) && !priv(m.content)).map(({ role, content }) => ({ role, content }));
   const keptLocal = cloud ? stored.filter((m) => m.role === 'assistant' && !keep(m)).length : 0;
   const withPage = pointsAt(message, page);
   // asked about one record (History): that record is the only source, so the answer comes from
@@ -191,6 +195,7 @@ async function prepare(message, sessionId, page, { cloud = false, includePrivate
       found = [checksChunk(), ...found].slice(0, TOP_K);
     } catch {}
   }
+  found = found.filter((c) => ![`${c.title}\n${c.text}`, c.path, c.url].some((t) => t && priv(t)));
   const top = found[0]?.score ?? 0;
   if (top < WEAK_SCORE) {
     return { id, weak: true, top, heldBack, keptLocal, closest: [...numbered(found.slice(0, 3)).values()] };
@@ -377,7 +382,7 @@ export function verdictFirst(reply) {
 // Anything else goes to the model. The answer is in the answer shape, its one source is
 // data/bella.json with a mark per part, and its follow-ups are questions this router answers.
 const CHECKS = [
-  { key: 'hasA11yNotes', words: /\b(a11y|accessibility)( notes?)?\b/i, noun: 'a11y notes' },
+  { key: 'hasA11yNotes', words: /\b(a11y|accessibility)( notes?)?\b/i, noun: 'an accessibility record' },
   { key: 'hasStory', words: /\bstor(y|ies)\b/i, noun: 'a story' },
   { key: 'hasDocs', words: /\bdoc(s|umentation| pages?)?\b/i, noun: 'a doc page' },
   { key: 'inDsds', words: /\b(spec|dsds)\b/i, noun: 'a spec entry' },
@@ -431,17 +436,17 @@ export function dataAnswer(message) {
         const cp = d.gates?.contrastPairs;
         // said truly (audit 21 Nov): checks across pairs, never "N pairs pass" (429 checks are 105 pairs in 4 themes)
         const contrast = cp ? contrastWords(cp) : null;
-        const findings = [...without.slice(0, 8).map((n) => ({ text: `${n} has no a11y notes`, ok: false })), ...(without.length > 8 ? [{ text: `${without.length - 8} more without a11y notes`, ok: false }] : []), { text: `**${parts.length - without.length} others** have a11y notes`, ok: true }, ...(cp ? [{ text: `Contrast pairs: ${contrast}`, ok: cp.ok !== false }] : [])];
-        const a11yLine = `- **A11y:** ${st.score}%${/^(\d+)\/(\d+)/.test(st.basis) ? `, ${st.basis.match(/^(\d+)\/(\d+)/)[1]} of ${st.basis.match(/^(\d+)\/(\d+)/)[2]} parts have a11y notes and no failing contrast pair` : ''} [1].`;
+        const findings = [...without.slice(0, 8).map((n) => ({ text: `${n} has no accessibility record`, ok: false })), ...(without.length > 8 ? [{ text: `${without.length - 8} more without an accessibility record`, ok: false }] : []), { text: `**${parts.length - without.length} others** have an accessibility record`, ok: true }, ...(cp ? [{ text: `Contrast pairs: ${contrast}`, ok: cp.ok !== false }] : [])];
+        const a11yLine = `- **Accessibility:** ${st.score}%${/^(\d+)\/(\d+)/.test(st.basis) ? `, ${st.basis.match(/^(\d+)\/(\d+)/)[1]} of ${st.basis.match(/^(\d+)\/(\d+)/)[2]} parts have an accessibility record and no failing contrast pair` : ''} [1].`;
         const contrastLine = cp ? `- **Contrast:** ${contrast} [1].` : null;
-        const reply = [without.length ? `**Add a11y notes** to the ${without.length} parts without them [1].` : `**Every part has a11y notes** [1].`, a11yLine, without.length ? `- **Without notes:** ${list(without)} [1].` : null, contrastLine].filter(Boolean).join('\n');
-        const backsFor = [{ claim: claimOf(a11yLine), line: `A11y station: ${st.score}% (${st.assessment}). ${st.basis}.`, ok: st.score >= 90 }, ...(cp ? [{ claim: claimOf(contrastLine), line: `Contrast pairs: ${contrastWords(cp)}${/exempt/i.test(cp.summary ?? '') ? `; ${String(cp.summary).split(';').slice(1).join(';').trim()}` : ''}`, ok: cp.ok !== false }] : [])];
-        return { reply, sources: [source(findings, `A11y station: ${st.score}% (${st.assessment}). ${st.basis}.`, backsFor)], next: ['Which parts lack a11y notes?', 'Which gates fail?'] };
+        const reply = [without.length ? `**Add an accessibility record** to the ${without.length} parts without one [1].` : `**Every part has an accessibility record** [1].`, a11yLine, without.length ? `- **Without a record:** ${list(without)} [1].` : null, contrastLine].filter(Boolean).join('\n');
+        const backsFor = [{ claim: claimOf(a11yLine), line: `Accessibility station: ${st.score}% (${st.assessment}). ${st.basis}.`, ok: st.score >= 90 }, ...(cp ? [{ claim: claimOf(contrastLine), line: `Contrast pairs: ${contrastWords(cp)}${/exempt/i.test(cp.summary ?? '') ? `; ${String(cp.summary).split(';').slice(1).join(';').trim()}` : ''}`, ok: cp.ok !== false }] : [])];
+        return { reply, sources: [source(findings, `Accessibility station: ${st.score}% (${st.assessment}). ${st.basis}.`, backsFor)], next: ['Which parts lack an accessibility record?', 'Which gates fail?'] };
       }
       const reply = st.score == null
         ? `${st.name} has **no score**: it is ${st.assessment} [1].\n- **Why:** ${st.basis} [1].`
         : `${st.name} is at **${st.score}%** [1].\n- **Measured:** ${st.basis} [1].`;
-      return { reply, sources: [source([{ text: `${st.name}: **${st.score == null ? 'no score' : `${st.score}%`}** (${st.assessment})`, ok: st.score != null && st.score >= 90 }, { text: st.basis }], `${st.name}: ${st.basis}.`)], next: ['How could BELLA raise its A11y score?', 'Which gates fail?'] };
+      return { reply, sources: [source([{ text: `${st.name}: **${st.score == null ? 'no score' : `${st.score}%`}** (${st.assessment})`, ok: st.score != null && st.score >= 90 }, { text: st.basis }], `${st.name}: ${st.basis}.`)], next: ['How could BELLA raise its Accessibility score?', 'Which gates fail?'] };
     }
   }
   // the contrast gate: how many, does it pass (the model once said "429 pairs pass"; it is 429 checks across 105 pairs)
@@ -449,7 +454,7 @@ export function dataAnswer(message) {
     const cp = d.gates.contrastPairs;
     const exempt = String(cp.summary ?? '').match(/(\d+) exempt/)?.[1];
     const reply = [`**${contrastWords(cp)}** [1].`, exempt ? `- **Exempt:** ${exempt} by the inset rule, every consumer classified [1].` : null].filter(Boolean).join('\n');
-    return { reply, sources: [source([{ text: `**Contrast pairs:** ${contrastWords(cp)}`, ok: cp.ok !== false }, ...(exempt ? [{ text: `${exempt} exempt by the inset rule` }] : [])], String(cp.summary ?? ''))], next: ['Which gates fail?', 'How could BELLA raise its A11y score?'] };
+    return { reply, sources: [source([{ text: `**Contrast pairs:** ${contrastWords(cp)}`, ok: cp.ok !== false }, ...(exempt ? [{ text: `${exempt} exempt by the inset rule` }] : [])], String(cp.summary ?? ''))], next: ['Which gates fail?', 'How could BELLA raise its Accessibility score?'] };
   }
   if (!/\b(which|what|how many|list|count)\b/i.test(q)) return null;
   // which gates fail: CHIP's own checks, the one source Health's Gate card reads (audit 21 Nov:
@@ -474,7 +479,7 @@ export function dataAnswer(message) {
         ? `**${g.counts.passed} of ${of}** gate checks pass; ${notRun.length} not run yet [1].\n- **Not run yet:** ${list(notRun.map((m) => m.name))} [1].`
         : `**All ${of}** gate checks pass [1].\n- **Checks:** ${list(members.map((m) => m.name))} [1].`;
     const src = { n: 1, title: 'CHIP checks (the gate)', path: 'Health · Gate card', when: g.ranAt ?? when, passage: findings.map((f) => f.text).join(' · '), findings, score: 1 };
-    return { reply, sources: [src], next: ['Which parts lack a11y notes?', 'How many parts lack a story?'] };
+    return { reply, sources: [src], next: ['Which parts lack an accessibility record?', 'How many parts lack a story?'] };
   }
   if (!PARTS.test(q)) return null;
   const check = CHECKS.find((c) => c.words.test(q));
@@ -550,7 +555,7 @@ let dataDeps = {};
 export const setChipDataDeps = (d) => { dataDeps = d; };
 // a question that is about code or design, not about what CHIP measures: only an agent can read it
 const AGENT_WORK = /\b(built|written|implemented|coded) (correctly|right|properly)\b|\bfrom the (stories|story|figma|design)\b|\b(matches?|follows?|same as) (the )?(figma|design|stories|story)\b/i;
-const AGENT_LINE = 'Whether the code is built that way is not something CHIP measures: an agent has to read it.';
+const AGENT_LINE = 'Whether the code is built that way is not something CHIP measures. To have an agent change it, say what to change, starting with a verb.';
 export async function* dataStream(message, sessionId, opts = {}) {
   const id = sessionId || randomUUID();
   const ctx = opts.ctx ?? defaultCtx(dataDeps);
@@ -564,7 +569,7 @@ export async function* dataStream(message, sessionId, opts = {}) {
   if (!results.length) {
     const none = noDataReply(message);
     yield { type: 'provider', id: 'data', place: 'data', model: 'CHIP’s data' };
-    yield { type: 'done', reply: toAgent ? AGENT_LINE : none.reply, sessionId: id, sources: [], data: [], needsAgent: toAgent || none.offerPlan, offerPlan: toAgent || none.offerPlan, next: none.offerPlan ? [] : ['What is running?', 'What landed today?'], provider: 'data', place: 'data', model: 'CHIP’s data', route: opts.routed ? { why: opts.routed.why } : { why: 'Answered from CHIP’s data, no model' }, tokens: { prompt: 0, output: 0 } };
+    yield { type: 'done', reply: toAgent && !none.offerPlan ? AGENT_LINE : none.reply, sessionId: id, sources: [], data: [], needsAgent: none.offerPlan, offerPlan: none.offerPlan, next: none.offerPlan ? [] : ['What is running?', 'What landed today?'], provider: 'data', place: 'data', model: 'CHIP’s data', route: opts.routed ? { why: opts.routed.why } : { why: 'Answered from CHIP’s data, no model' }, tokens: { prompt: 0, output: 0 } };
     return;
   }
   // the record answers itself (how it was built, where to improve, the work): written from the facts, no model, so it can't drift
@@ -595,7 +600,7 @@ export async function* dataStream(message, sessionId, opts = {}) {
   if (own) reply = own;
   else if (!reply || !numbersHeld(reply, results) || SAYS_NO_DATA.test(reply)) reply = plainReply(results);
   if (toAgent) reply = `${reply}\n${AGENT_LINE}`;
-  yield { type: 'done', reply, sessionId: id, sources: shaped.sources, data: shaped.data, needsAgent: toAgent, next: [], provider: own ? 'data' : 'local', place: 'data', model: own ? 'CHIP’s data' : slow?.to ?? modelName, route: own ? { why: 'Answered from the record, no model, free' } : opts.routed ? { why: slow ? `${opts.routed.why}; ${slow.from} did not start in ${Math.round(FIRST_MS() / 1000)} seconds, so ${slow.to} answered` : opts.routed.why, id: opts.routed.id, alt: opts.routed.alt ?? null } : { why: `Local ${modelName} says it from CHIP’s data, free` }, tokens: { prompt: stats.prompt ?? 0, output: stats.output ?? 0 } };
+  yield { type: 'done', reply, sessionId: id, sources: shaped.sources, data: shaped.data, needsAgent: false, next: [], provider: own ? 'data' : 'local', place: 'data', model: own ? 'CHIP’s data' : slow?.to ?? modelName, route: own ? { why: 'Answered from the record, no model, free' } : opts.routed ? { why: slow ? `${opts.routed.why}; ${slow.from} did not start in ${Math.round(FIRST_MS() / 1000)} seconds, so ${slow.to} answered` : opts.routed.why, id: opts.routed.id, alt: opts.routed.alt ?? null } : { why: `Local ${modelName} says it from CHIP’s data, free` }, tokens: { prompt: stats.prompt ?? 0, output: stats.output ?? 0 } };
 }
 
 // questions the data router answers in any scope: how it was built, where the gaps are and how to improve
@@ -723,13 +728,13 @@ async function* askStreamInner(message, sessionId, page, opts = {}) {
     .filter((q) => dataAnswer(q));
   // none left: the data router's own questions on what was asked
   const TOPICS = [
-    [/\b(a11y|accessib\w*)\b/i, 'Which parts lack a11y notes?'],
+    [/\b(a11y|accessib\w*)\b/i, 'Which parts lack an accessibility record?'],
     [/\bcontrast\b/i, 'Which gates fail?'],
     [/\bstor(y|ies)\b/i, 'Which parts lack a story?'],
     [/\bdocs?\b/i, 'Which parts lack a doc page?'],
     [/\bcontracts?\b/i, 'Which parts lack a contract?'],
     [/\b(spec|dsds)\b/i, 'Which parts lack a spec entry?'],
-    [/\b(score|station|readiness)\b/i, 'How could BELLA raise its A11y score?'],
+    [/\b(score|station|readiness)\b/i, 'How could BELLA raise its Accessibility score?'],
   ];
   for (const [re, q] of TOPICS) if (next.length < 2 && re.test(`${message} ${reply}`) && !next.includes(q) && q.toLowerCase() !== String(message).trim().toLowerCase()) next.push(q);
   next.splice(2);

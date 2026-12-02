@@ -4,9 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { homedir } from 'node:os';
 import dotenv from 'dotenv';
 import { bellaDir } from '../../scripts/lib/bella-dir.mjs';
+import { folderPath } from './folders.mjs';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 dotenv.config({ path: join(ROOT, 'server', '.env'), quiet: true });
@@ -44,26 +44,19 @@ export const BELLA_DIR = bellaDir();
 
 export const DATA_DIR = join(ROOT, 'data');
 export const NOTION_DIR = join(DATA_DIR, 'notion');
-export const INDEX_FILE = join(DATA_DIR, 'index', 'chunks.json');
+// CHIP_INDEX_FILE and CHIP_CONTEXT_PACK: a test builds its index and reads its pack in a temporary folder
+export const INDEX_FILE = env.CHIP_INDEX_FILE || join(DATA_DIR, 'index', 'chunks.json');
 export const BELLA_JSON = join(DATA_DIR, 'bella.json');
 
 // Cowork exports (local only, gitignored): every .md is indexed as
 // "Cowork · <title>"; context-pack.md also opens every local-model prompt.
 export const COWORK_DIR = join(ROOT, 'docs', 'reference', 'cowork');
-export const CONTEXT_PACK = join(COWORK_DIR, 'context-pack.md');
+export const CONTEXT_PACK = env.CHIP_CONTEXT_PACK || join(COWORK_DIR, 'context-pack.md');
 export const CONTEXT_PACK_MAX_TOKENS = 1500;
 
-// OBI Docs: private markdown notes, outside the public repo. The folder comes
-// from chip.config.local.json ("notesDir"); never committed, never sent to the
-// cloud without the per-session yes.
-function notesDir() {
-  try {
-    const d = JSON.parse(readFileSync(join(ROOT, 'chip.config.local.json'), 'utf8')).notesDir;
-    if (typeof d === 'string' && d) return d.replace(/^~\//, `${homedir()}/`);
-  } catch {}
-  return join(homedir(), 'DEV', 'obi-notes');
-}
-export const NOTES_DIR = notesDir();
+// OBI Docs: private markdown notes, outside the public repo. The folder is a setting (server/lib/folders.mjs: Connect,
+// or the older "notesDir" in chip.config.local.json); never committed, never sent to the cloud without the per-session yes.
+export const NOTES_DIR = folderPath('notes');
 export const INBOX_DIR = join(ROOT, 'docs', 'reference', 'inbox');
 
 /* The environment for any process CHIP starts that may run BELLA's commit hook or its gate. CHIP's own server runs

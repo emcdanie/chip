@@ -1,17 +1,17 @@
 // Needs you (The Bar, phase 6, 3 Nov late): only what waits on Elleta, from
 // the checks, the fix branches, git state in the three repos and the lane
 // reports, ranked by risk (High, Medium, Low), newest first within a level.
-// Every item says what its button will do and how to undo it. CHIP never
-// pushes: a push item shows what would be pushed (the commits, the files); she types
-// git push herself in a plain shell. CHIP never types a push (click test, 22 Nov).
+// Every item says what its button will do and how to undo it. A GitHub card says so on
+// its buttons (26 Nov): Push or Update, and View; the write itself is server/lib/github-actions.mjs
+// (scan first, named branch only, never main, never force, Undo kept).
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
 import { ROOT } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { BASE, listChecks } from './checks.mjs';
 import { fixableChecks, reviewCard, waitingChecks } from './review.mjs';
 import { laneState } from './bar.mjs';
+import { folderPath } from './folders.mjs';
 
 const RANK = { High: 3, Medium: 2, Low: 1 };
 const FRESH_DAYS = 7; // lane notes older than this are history, not a request
@@ -47,32 +47,11 @@ function failureTitle(c) {
   return `${prefix}: ${short(f.replace(`${c.name}: `, ''), 56)}`;
 }
 
-const reposOf = () => [
+export const reposOf = () => [
     { id: 'bella', name: 'BELLA', dir: BELLA, branch: BASE },
     { id: 'chip', name: 'CHIP', dir: ROOT, branch: git(ROOT, ['rev-parse', '--abbrev-ref', 'HEAD']) },
-    { id: 'site', name: 'the site', dir: join(homedir(), 'DEV', 'ctrl-alt-design'), branch: null },
+    { id: 'site', name: 'the site', dir: folderPath('site'), branch: null },
 ];
-
-/** GET /push/:repo: what a push would send, read only: the branch, where it goes, and each
- *  commit GitHub hasn't seen with the files it touches. Nothing here pushes, and no command is
- *  typed anywhere: the push stays hers to type (needs you, push item). */
-export function pushPreview(id, repos = reposOf()) {
-  const r = repos.find((x) => x.id === id);
-  if (!r) throw new Error(`No repo called ${id}`);
-  const branch = r.branch ?? git(r.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  const up = branch && git(r.dir, ['rev-parse', '--abbrev-ref', `${branch}@{upstream}`]);
-  if (!up) return { repo: r.id, name: r.name, branch, upstream: null, commits: [], files: 0 };
-  // what GitHub holds now, not this machine's last fetched copy
-  const tip = remoteTip(r.dir, up);
-  const base = tip && git(r.dir, ['cat-file', '-e', `${tip}^{commit}`]) !== null ? tip : up;
-  const log = git(r.dir, ['log', '--format=%h%x09%cI%x09%s', `${base}..${branch}`]) ?? '';
-  const commits = log.split('\n').filter(Boolean).map((l) => {
-    const [sha, date, subject] = l.split('\t');
-    return { sha, date, subject };
-  });
-  const files = (git(r.dir, ['diff', '--name-only', `${base}...${branch}`]) ?? '').split('\n').filter(Boolean);
-  return { repo: r.id, name: r.name, branch, upstream: up, commits, files: files.length, sample: files.slice(0, 8) };
-}
 
 /** What GitHub itself holds for this branch right now (git ls-remote), not the copy of it this machine last fetched:
  *  the fetched copy goes stale the moment someone pushes from another checkout (the 23 Nov "Push chip/parts-dev?" card
@@ -86,6 +65,16 @@ function remoteTip(dir, up) {
     return null;
   }
 }
+
+/** Where each card's branch and its GitHub copy stand on this Mac (local, milliseconds). A push or an update, from CHIP,
+ *  a terminal or another session, moves one of these, so the kept Needs you is read again at once and the card goes. */
+export const refStamp = (repos = reposOf()) =>
+  repos
+    .map((r) => {
+      const branch = r.branch ?? git(r.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+      return `${r.id} ${branch} ${branch && git(r.dir, ['rev-parse', branch, `${branch}@{upstream}`])}`;
+    })
+    .join('\n');
 
 // The cards speak in her words (23 Nov: no branch names, no git verbs): "Save BELLA to GitHub", "Get BELLA's latest".
 export function gitItems(repos = reposOf()) {
@@ -109,9 +98,9 @@ export function gitItems(repos = reposOf()) {
         what: `GitHub has ${n} that ${r.name} on this machine does not`,
         detail: `${subj ? `GitHub has "${subj}" that this machine hasn't got, so ` : 'GitHub has work this machine hasn\'t got, so '}the checks ran on the older version.`,
         riskWhy: 'Medium: the checks may be answering for a version that is no longer the latest.',
-        thisWill: `open a terminal in ${r.name} with the update typed, not run`,
-        undo: 'nothing runs until you press Return',
-        action: { type: 'terminal', repo: r.id, command: 'git pull --ff-only', label: 'Open a terminal to update' },
+        thisWill: `add GitHub's ${n} to ${r.name} on this Mac, only when it can simply add them (never mixes or overwrites)`,
+        undo: 'nothing on GitHub changes; a developer can move this Mac back',
+        action: { type: 'pull', repo: r.id, branch, label: 'Update' },
       });
     }
     if (ahead) {
@@ -121,9 +110,9 @@ export function gitItems(repos = reposOf()) {
         what: `${ahead} ${ahead === 1 ? 'change' : 'changes'} in ${r.name} that GitHub doesn't have yet`,
         detail: `${r.name} has ${ahead} ${ahead === 1 ? 'change' : 'changes'} that GitHub hasn't seen. The checks ran here; GitHub's haven't.`,
         riskWhy: 'High: saving to GitHub is outward-facing and other people see it.',
-        thisWill: `show the ${ahead === 1 ? 'change' : 'changes'} that would go to GitHub; nothing is sent until you do it yourself`,
-        undo: 'looking changes nothing; after saving, a revert',
-        action: { type: 'push', repo: r.id, label: 'See what would be saved' },
+        thisWill: `scan the ${ahead === 1 ? 'change' : 'changes'} for private words and keys, then save ${ahead === 1 ? 'it' : 'them'} to GitHub on this branch only`,
+        undo: 'Undo takes the save back in one new change',
+        action: { type: 'push', repo: r.id, branch, label: 'Push' },
       });
     }
   }
@@ -156,7 +145,7 @@ function checkItems() {
         riskWhy: 'Low: it only reads BELLA, but it spends plan usage, so it waits for your yes.',
         thisWill: 'open a terminal in the bench folder with the run command typed, not run',
         undo: 'nothing runs until you press Return',
-        action: { type: 'terminal', repo: 'chip', command: `cd ~/DEV/tools/odsb && npx tsx src/cli.ts run --profile medium --label ${new Date().toLocaleString('en', { month: 'short' }).toLowerCase()}`, label: 'Open a terminal to run it' },
+        action: { type: 'terminal', repo: 'chip', command: `cd ${JSON.stringify(folderPath('bench'))} && npx tsx src/cli.ts run --profile medium --label ${new Date().toLocaleString('en', { month: 'short' }).toLowerCase()}`, label: 'Open a terminal to run it' },
       });
     } else if (c.status === 'waiting') {
       const card = reviewCard(c.id);

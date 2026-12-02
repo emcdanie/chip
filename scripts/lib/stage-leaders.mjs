@@ -54,6 +54,49 @@ export const PAGE_ROUTES = [
   [/NotAgain/, '#/not-again'],
 ];
 export const ALL_ROUTES = PAGE_ROUTES.map(([, r]) => r);
+// The states a page is in when an overlay or a view over it is open (25 Nov 2026: the Needs you review view's toolbar
+// broke at 320 and no check had ever opened it). The responsive check opens each one: a route, then what opens the
+// state, then the element that proves it is open (no element: the state FAILS, so the check never passes on nothing).
+// A '+name' key is a state of the route before it.
+export const STATE_ROUTES = [
+  [/NeedsYou|needsYouModel|PicturePins|Workbench|WorkContent|workModel/, '#/work?filter=needs'],
+  [/ReadingDrawer|HealthContent|FixPlan/, '#/health?drawer=contrast'],
+  [/WorkDock|TermChat|WorkPanel|RunStatus/, '#/work+panel'],
+  [/MarkUp/, '#/work+markup'],
+];
+export const STATES = {
+  '#/work?filter=needs': { proof: '[data-review-footer], [aria-label^="Your answer for"]' },
+  '#/health?drawer=contrast': { proof: 'dialog[open]' },
+  '#/work+panel': { open: 'event:chip:work', proof: 'dialog[open]' },
+  '#/work+markup': { open: 'click:role=button[name="Mark up"]', proof: '[role="toolbar"][aria-label="Mark up"]' },
+};
+// every route and state the responsive check measures
+export const RESPONSIVE_ROUTES = [...new Set([...ALL_ROUTES, ...STATE_ROUTES.map(([, r]) => r)])];
+// the files the responsive record watches: the card check's files and the views and overlays drawn over the pages
+export const RESPONSIVE_EXTRA = [
+  'app/src/pages/NeedsYouView.jsx', 'app/src/pages/NeedsYouList.jsx', 'app/src/pages/needsYouModel.js', 'app/src/pages/workModel.js', 'app/src/pages/WorkDrawer.jsx',
+  'app/src/templates/PicturePins.jsx', 'app/src/templates/Workbench.jsx', 'app/src/templates/MarkUp.jsx', 'app/src/templates/WorkDock.jsx',
+  'app/src/templates/ReadingDrawer.jsx', 'app/src/templates/FixPlan.jsx', 'app/src/templates/RunStatus.jsx', 'app/src/templates/TermChat.jsx',
+];
+export const responsiveWatched = () => [...new Set([...cardWatched(), ...RESPONSIVE_EXTRA])];
+/** The routes and states a file draws for the responsive check: a template every one, a page its own pages and states. */
+export const responsiveRoutesOfFile = (f) => {
+  if (f.includes('/templates/')) return RESPONSIVE_ROUTES;
+  const own = [...PAGE_ROUTES, ...STATE_ROUTES].filter(([re]) => re.test(f)).map(([, r]) => r);
+  return own.length ? [...new Set(own)] : RESPONSIVE_ROUTES;
+};
+/** Why a commit of `staged` may not pass on the responsive record, or null when it may. */
+export const responsiveWhy = (rec, staged, now) => {
+  const mine = responsiveWatched().filter((f) => staged.includes(f));
+  if (!mine.length) return null;
+  if (!rec) return 'it has not been run';
+  for (const f of mine) {
+    if (rec.files?.[f] !== now[f]) return `it ran on another version of ${f}`;
+    const bad = responsiveRoutesOfFile(f).filter((r) => rec.routes?.[r] !== true);
+    if (bad.length) return `${f} is not clean on ${bad.join(', ')}`;
+  }
+  return null;
+};
 // the routes a file draws: a page file its own, a shared template (or a file no page owns) every route
 export const routesOfFile = (f) => {
   if (f.includes('/templates/')) return ALL_ROUTES;
@@ -74,11 +117,11 @@ export const routeWhy = (rec, staged, now) => {
   }
   return null;
 };
-export const fileHashes = () => Object.fromEntries(cardWatched().map((f) => [f, createHash('sha1').update(existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f)) : '').digest('hex')]));
+export const fileHashes = () => Object.fromEntries(responsiveWatched().map((f) => [f, createHash('sha1').update(existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f)) : '').digest('hex')]));
 
 // A scroll box passes its scroll to the page at its end (scripts/scroll-chain-check.mjs; her bug, 22 Nov: "you scroll
 // inside and get to the bottom then it just stops")
-export const SCROLL_WATCHED = ['app/src/templates/Screen.css', 'app/src/templates/Flow.jsx', 'app/src/kit/kit.css', 'app/src/atlas.css'];
+export const SCROLL_WATCHED = ['app/src/templates/Screen.css', 'app/src/templates/Flow.jsx', 'app/src/kit/kit.css'];
 export const SCROLL_RECORD = join(ROOT, 'data', 'scroll-chain.json');
 export const scrollInputsHash = () => {
   const h = createHash('sha1');
@@ -113,6 +156,7 @@ export const DRAWER_WATCHED = [
   'app/src/templates/FigmaSetup.jsx', 'app/src/pages/HealthContent.jsx', 'app/src/pages/AuditReading.jsx', 'app/src/pages/WorkDrawer.jsx',
   'app/src/pages/DocReader.jsx', 'app/src/pages/StepPanel.jsx', 'app/src/pages/HistoryContent.jsx', 'app/src/pages/ConnectorsContent.jsx',
   'app/src/pages/ComponentsContent.jsx', 'app/src/pages/PlaygroundContent.jsx', 'app/src/pages/AuditReportsContent.jsx',
+  'app/src/pages/ConnectorsSetup.jsx',
 ];
 export const DRAWER_RECORD = join(ROOT, 'data', 'drawer-footer.json');
 export const drawerInputsHash = () => {

@@ -22,6 +22,7 @@ import TextStack from '@bella/components/TextStack/TextStack';
 import ListRow, { ListRowGroup } from '@bella/components/ListRow/ListRow';
 import { glide } from '../templates/glide.js';
 import { planRun } from '../templates/RunPlan.jsx';
+import { driftBatch, driftLine, driftPlan } from './driftPlan.js';
 import { markLead, measuredMinutes, useFixPlan } from '../templates/FixPlan.jsx';
 import AuditReading from './AuditReading.jsx';
 import ReadingDrawer, { Facts, Inset, ReadingGroups, ReadingTable, drawerOf, setDrawerUrl, useDrawerUrl } from '../templates/ReadingDrawer.jsx';
@@ -33,6 +34,7 @@ import Flow from '../templates/Flow.jsx';
 import useCached from '../templates/useCached.js';
 import useNarrow from '../templates/useNarrow.js';
 import { TARGET, handOff } from './healthModel.js';
+import { accessibilityPlan, onePartPlan } from './accessibilityPlan.js';
 import { explainRun, gateAnswer, gateSlots } from './gateSlots.js';
 import BarChart from '@bella/components/BarChart/BarChart';
 import Toast from '@bella/components/Toast/Toast';
@@ -41,6 +43,9 @@ import { clockWords, tookWords } from '../runClock.js';
 import Toasts from '../templates/Toasts.jsx';
 import { markOf } from '../templates/marks.js';
 import Loading from '../templates/Loading.jsx';
+import { useRunFollowUp } from '../templates/RunFollowUp.jsx';
+import { stillToDo } from '../runRules.js';
+import { openRun } from '../Runs.jsx';
 
 export const GATE_RUNS = ['none', 'running', 'passed', 'failed'];
 
@@ -175,7 +180,7 @@ function howOf(id, { model, audits }) {
     checks: { title: 'Checks', n: g ? `${g.ok} of ${g.of}` : null, source: "CHIP's gate check results and their log, written each time a check runs.", how: 'The gate is the set of checks BELLA must pass before a commit. A check shows its last recorded result; a check that has not run says so.' },
     drift: { title: 'Drift from BELLA', n: null, source: "Each part's spec file in BELLA, which lists where Figma, the spec and the code differ.", how: 'A part differs when its spec lists a mismatch or is behind its code. Parts whose spec was never read from Figma are counted separately, not as matching.' },
     gaps: { title: 'Gaps', n: null, source: "BELLA's own brief of what is specified and not yet in code.", how: 'A part is a gap when its brief says something is specified and missing. CHIP adds nothing to the list.' },
-    contrast: { title: 'Contrast coverage', n: model?.contrast ? `${model.contrast.pass} of ${model.contrast.of}` : null, source: "BELLA's declared contrast pairs for each part.", how: 'A part counts once it declares the pairs of text and background colours it uses.' },
+    contrast: { title: 'Contrast coverage', n: model?.contrast ? `${model.contrast.pass} of ${model.contrast.of}` : null, source: `BELLA's declared contrast pairs, each part's contract and its CSS.${model?.contrast?.says ? ` ${model.contrast.says}.` : ''}`, how: 'A part counts once it declares the pairs of text and background colours it uses, or has no colour of its own: its contract records "a11y.contrast": "none", or its CSS sets none.' },
     lowest: { title: 'Lowest contrast', n: model?.lowest?.ratio != null ? `${model.lowest.ratio}:1` : null, source: "BELLA's own pairs check, run against every declared pair in every theme.", how: `For each pair CHIP works out the contrast ratio of text on its background and shows the lowest, against the ${model?.lowest?.bar ?? 7}:1 target${model?.lowest?.checked ? ` (${model.lowest.checked} checks${model.lowest.declared ? ` across ${model.lowest.declared} pairs in 4 themes` : ''})` : ''}.` },
     'gate-runs': { title: 'Gate runs', n: null, source: "GitHub's CI runs for BELLA's repository and CHIP's own gate log.", how: 'Every finished run is counted once, in the half hour, day or month it ran. A cancelled run is neither a pass nor a failure and is left out.' },
   }[id] ?? null;
@@ -225,12 +230,12 @@ function ContrastCoverage({ contrast }) {
   const plan = {
     title: `Declare contrast pairs for ${names.length} ${names.length === 1 ? 'part' : 'parts'}`,
     // what is true once it lands, said in the drawer and the toast (her review, 24 Nov)
-    doneSays: `all ${contrast.of} parts have a contrast pair`,
+    doneSays: `all ${contrast.of} parts are covered for contrast`,
     from: 'Health · Contrast coverage',
-    summary: names.length ? `${contrast.pass} of ${contrast.of} parts declare the contrast pairs they use. Declaring the other ${names.length} takes coverage to 100%.` : 'Every part declares its pairs: coverage is 100%.',
-    // the brief names the file and the check (24 Nov: a run on four colourless parts changed nothing, rightly; a pair
-    // lives in PAIRS in scripts/contrast-pairs.mjs and only a part with colour tokens of its own has one)
-    brief: [`Add the missing contrast pairs for ${names.length} parts in BELLA, one commit. A pair is a line in PAIRS in scripts/contrast-pairs.mjs: [label, text token, surface token, minimum ratio].`, ...names.map((n) => `- ${n}: if src/components/${n}/${n}.module.css sets a text colour and a background of its own, add that text-on-surface pair to PAIRS; if it sets none (layout only, currentColor, or decorative), add nothing.`), 'Then run node scripts/contrast-pairs.mjs; it must pass in all four themes.', 'Follow BELLA AGENTS.md; no new tokens. Say in your summary which parts had no colours.'].join('\n'),
+    summary: names.length ? `${contrast.pass} of ${contrast.of} parts are covered. Declaring pairs for the other ${names.length} takes coverage to 100%.` : 'Every part is covered: coverage is 100%.',
+    // the brief names the file and the check; only a part that paints is ever here (one with no colour of its own is
+    // covered, noColour.js)
+    brief: [`Add the missing contrast pairs for ${names.length} ${names.length === 1 ? 'part' : 'parts'} in BELLA, one commit. A pair is a line in PAIRS in scripts/contrast-pairs.mjs: [label, text token, surface token, minimum ratio].`, ...names.map((n) => `- ${n}: add the text-on-surface pairs it draws (read src/components/${n}/) to PAIRS; if it sets no colour of its own, record "a11y.contrast": "none" in its contract instead.`), 'Then run node scripts/contrast-pairs.mjs; it must pass in all four themes.', 'Follow BELLA AGENTS.md; no new tokens.'].join('\n'),
     minutes: measuredMinutes(runs),
     expect: 'a card on Work; works on a copy of BELLA; the pairs check runs first; nothing is pushed.',
   };
@@ -245,18 +250,18 @@ function ContrastCoverage({ contrast }) {
         unit="%"
         chart="bar"
         meter={{ fill: contrast.pct, target: TARGET, showTargetLabel: false }}
-        context={`${contrast.pass} of ${contrast.of} have pairs${contrast.toGo ? ` · ${contrast.toGo} to go` : ''}`}
-        caption={names.length ? `Without pairs: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}` : undefined}
+        context={`${contrast.pass} of ${contrast.of} covered${contrast.toGo ? ` · ${contrast.toGo} to go` : ''}`}
+        caption={names.length ? `Without pairs: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}` : Object.keys(contrast.noColour ?? {}).length ? `${Object.keys(contrast.noColour).length} need none: no colour of their own` : undefined}
         onOpen={() => setOpen(true)}
       />
       <ReadingDrawer
         open={open}
         onClose={() => setOpen(false)}
         label="Contrast coverage"
-        status={`${contrast.pass} of ${contrast.of} parts declare their pairs`}
-        answer={names.length ? <><Marker>{`${names.length} of ${contrast.of} parts`}</Marker>{` still need their pairs declared; that takes coverage from ${contrast.pct}% to 100%.`}</> : 'Every part declares its pairs: coverage is 100%.'}
-        picture={<Progress label="Parts that declare their contrast pairs" value={`${contrast.pass} of ${contrast.of}`} fill={contrast.pct} target={TARGET} targetLabel={`${TARGET}% target`} tone={contrast.pct >= TARGET ? 'success' : 'attention'} />}
-        source={{ from: "BELLA's declared contrast pairs for each part" }}
+        status={`${contrast.pass} of ${contrast.of} parts covered`}
+        answer={names.length ? <><Marker>{`${names.length} of ${contrast.of} parts`}</Marker>{` still need their pairs declared; that takes coverage from ${contrast.pct}% to 100%.`}</> : <><Marker>Every part is covered</Marker>{': nothing to run.'}</>}
+        picture={<Progress label="Parts covered for contrast" value={`${contrast.pass} of ${contrast.of}`} fill={contrast.pct} target={TARGET} targetLabel={`${TARGET}% target`} tone={contrast.pct >= TARGET ? 'success' : 'attention'} />}
+        source={{ from: `BELLA's declared pairs, contracts and CSS${contrast.says ? `: ${contrast.says}` : ''}` }}
         footer={fix.footer}
         footerNote={fix.footerNote}
         notice={fix.notice}
@@ -283,15 +288,11 @@ function NoData({ title, icon, context, caption, button }) {
 /* Drift from BELLA, in one place (her note, 22 Nov: "we have drift in two places"; her whole presentation):
    every code part, what differs between Figma, its spec and its code, read from BELLA's own files (/drift), so
    it needs no Figma key. Figma: the spec's own Figma-vs-code mismatches (a token name with the same value in
-   Chip is not counted). Spec: props the spec is behind on. A part with no spec is named too. The card counts;
-   ↗ opens every part, the most differences first, each opening its part. */
+   Chip is not counted). Spec: props the spec is behind on. A part with no spec is named too. A part never read from
+   Figma is unknown: its own count in words, never added to the parts that differ. The card counts; ↗ opens every
+   part, the most differences first, each opening its part. The plans (driftPlan.js) bring Figma level with the code. */
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const driftLine = (p) =>
-  p.noSpec
-    ? 'No spec yet'
-    : [p.differ ? plural(p.differ, 'Figma difference') : p.compared ? 'Matches Figma' : 'Not read from Figma', p.specBehind.length ? `spec behind on ${plural(p.specBehind.length, 'prop')}` : null].filter(Boolean).join(' · ');
-/* The plan for one part's drift: the code is the truth for its spec (rebuild it); a Figma difference is fixed in
-   code where the code is behind Figma, and listed for the parts session where Figma is behind the code. */
+
 /* Why the count is what it is and why it moved (Elleta, 23 Nov: "the score is worse than before, why?"): the first and the last
    snapshots CHIP kept of the specs, in words. Only what the snapshots hold; nothing is typed. */
 const when = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -299,49 +300,11 @@ function whyMoved(hist, d) {
   // the end of the story is what the specs say now, not the last snapshot kept; one line, each number saying of what
   const first = hist[0];
   const now = <Marker>{`${d.differing} of ${d.total} parts`}</Marker>;
-  if (!first || !d.at || first.at === d.at || first.differing === d.differing) return <>{now}{' differ now. The plan to close them is below.'}</>;
+  const unknown = d.unread ? ` ${d.unread} more are not read from Figma: unknown, counted apart.` : '';
+  if (!first || !d.at || first.differing === d.differing) return <>{now}{` differ now.${unknown}`}</>;
   const day = new Date(first.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const grew = first.total && first.total < d.total ? ` BELLA grew from ${first.total} parts, and a new part with no spec counts as differing.` : '';
-  return <>{`${first.differing}${first.total ? ` of ${first.total}` : ''} parts differed on ${day}; `}{now}{` differ now.${grew}`}</>;
-}
-
-/* The one plan for Drift: what the scope covers, the brief for the agent, and the facts she asked for. */
-function driftBatch(d, scope, setScope, runs) {
-  const noSpec = d.parts.filter((p) => p.noSpec);
-  const behind = d.parts.filter((p) => !p.noSpec && p.specBehind.length);
-  const figma = d.parts.filter((p) => p.compared && p.differ);
-  const pick = { nospec: noSpec, behind, figma, all: [...new Map([...noSpec, ...behind, ...figma].map((p) => [p.name, p])).values()] }[scope] ?? [];
-  const lines = pick.map((p) => (scope === 'figma' ? `- ${p.name}: Figma and code differ on ${p.fields.join('; ')}. Change the code where Figma is the decided look; where the code is right, list it under "For the parts session".` : p.noSpec ? `- ${p.name}: no spec. Run node scripts/spec-build.mjs ${p.name} and keep the generated file.` : p.specBehind.length ? `- ${p.name}: the spec is behind the code (${p.specBehind.join('; ')}). Rebuild it with node scripts/spec-build.mjs ${p.name}.` : `- ${p.name}: Figma and code differ on ${p.fields.join('; ')}. Change the code where Figma is the decided look; where the code is right, list it under "For the parts session".`));
-  const what = { nospec: 'have no spec', behind: 'have a spec behind their code', figma: 'differ from Figma', all: 'drift in one way or another' }[scope];
-  return {
-    title: `Close the drift of ${pick.length} ${pick.length === 1 ? 'part' : 'parts'}`,
-    from: 'Health · Drift',
-    summary: `${pick.length} of ${scope === 'figma' ? `${d.compared} parts read from Figma` : `${d.total} parts`} ${what}. One agent run on one branch can close them all, and the gate must pass before anything is kept.`,
-    scope: { value: scope, onChange: setScope, options: [{ value: 'nospec', label: `No spec ${noSpec.length}`, n: noSpec.length }, { value: 'behind', label: `Spec behind ${behind.length}`, n: behind.length }, { value: 'figma', label: `Differ from Figma ${figma.length}`, n: figma.length }, { value: 'all', label: 'All', n: 1 }].filter((o) => o.n) },
-    brief: [`Close the drift of ${pick.length} parts in BELLA, one commit:`, ...lines, 'Follow BELLA AGENTS.md; no new tokens; ask before changing a public API.'].join('\n'),
-    // one line per part to read; the brief above lists every field and is what runs
-    outline: [
-      ...pick.map((p) => (scope === 'figma' || (!p.noSpec && !p.specBehind.length) ? `${p.name}: bring the code in line with Figma on ${plural(p.fields.length, 'field')}` : p.noSpec ? `${p.name}: write its spec from the code` : `${p.name}: rebuild its spec, behind on ${plural(p.specBehind.length, 'prop')}`)),
-      'Follow BELLA AGENTS.md; no new tokens; ask before changing a public API.',
-    ],
-    minutes: measuredMinutes(runs),
-    expect: 'a card on Work; works on a copy of BELLA; the gate runs first; nothing is pushed.',
-  };
-}
-
-function driftPlan(p) {
-  const steps = [];
-  if (p.noSpec) steps.push({ id: 'spec', title: `Write ${p.name}'s spec from its code (node scripts/spec-build.mjs ${p.name})` });
-  else if (p.specBehind.length) steps.push({ id: 'spec', title: `Rebuild ${p.name}'s spec: it is behind on ${plural(p.specBehind.length, 'prop')}` });
-  if (p.differ) steps.push({ id: 'figma', title: `Bring ${p.name}'s code in line with Figma on ${plural(p.differ, 'difference')}; list any that Figma should change for the parts session` });
-  const brief = [
-    `Close ${p.name}'s drift in BELLA. For each:`,
-    ...(p.noSpec ? [`- ${p.name} has no spec: run node scripts/spec-build.mjs ${p.name} and keep the generated file.`] : []),
-    ...(p.specBehind.length ? [`- The spec is behind the code: ${p.specBehind.join('; ')}. Rebuild it with node scripts/spec-build.mjs ${p.name}.`] : []),
-    ...(p.differ ? [`- Figma and code differ on: ${p.fields.join('; ')}. Change the code where Figma is the decided look (Figma first); where the code is right, list the field under "For the parts session" in your summary and leave it.`] : []),
-    'Follow BELLA AGENTS.md; no new tokens; ask before changing a public API.',
-  ].join('\n');
-  return { title: `Fix ${p.name}'s drift`, from: 'Health · Drift', brief, steps };
+  return <>{`${first.differing}${first.total ? ` of ${first.total}` : ''} parts differed on ${day}; `}{now}{` differ now.${grew}${unknown}`}</>;
 }
 
 /* The recorded checks that changed the count (the first, each change, the last), labelled short: the day where the day
@@ -368,7 +331,7 @@ function DriftCard({ components, d }) {
   const hist = d?.history ?? [];
   const prev = hist.length > 1 ? hist.at(-2) : null;
   // the headline counts every part that differs; the rows below split it, each against what it can be counted against
-  const unread = d?.parts?.filter((p) => !p.noSpec && !p.compared).length ?? 0;
+  const unread = d?.unread ?? 0;
   // one base scale for every bar, all of BELLA's parts (second-pass review: the bars mixed "of 43" and "of 102"); not read
   // from Figma is unknown, so it is grey (Progress neutral), never the yellow of a warning
   const kinds = d?.total
@@ -381,12 +344,14 @@ function DriftCard({ components, d }) {
     : [];
   // the plan opens on a group that has parts: the largest of the three kinds, never an empty one
   const scope = picked ?? ['behind', 'figma', 'nospec'].map((k) => [k, k === 'behind' ? d?.specBehind : k === 'figma' ? d?.drifting : d?.noSpec]).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'all';
-  const fix = useFixPlan(d?.total && view === 'summary' ? driftBatch(d, scope, setScope, runs) : null, closed);
+  const batch = d?.total && d.differing ? driftBatch(d, scope) : null;
+  const fix = useFixPlan(batch && view === 'summary' ? { ...batch, scope: { value: scope, onChange: setScope, options: batch.options }, minutes: measuredMinutes(runs) } : null, closed);
   if (!d?.total) return <NoData title="Drift from BELLA" icon="Activity" context="Parts that differ from Figma, spec or code" caption={d ? 'No parts found' : 'Reading the specs'} />;
   const idOf = (name) => components.find((c) => c.name === name)?.id ?? name.replace(/(?<=[a-z])(?=[A-Z])/g, '-').toLowerCase();
   const day = d.at ? new Date(d.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
-  const differs = (p) => p.noSpec || p.specBehind.length || (p.compared ? p.differ : true);
-  const rows = d.parts.filter(differs).map((p) => ({ name: p.name, figma: p.differ ?? 0, behind: p.specBehind?.length ?? 0, p }));
+  // every part that differs, and every part not read from Figma (its own filter): unknown is listed, never counted
+  const differs = (p) => p.noSpec || p.specBehind.length || (p.compared && p.differ);
+  const rows = d.parts.filter((p) => differs(p) || !p.compared).map((p) => ({ name: p.name, figma: p.differ ?? 0, behind: p.specBehind?.length ?? 0, p }));
   const diffCount = (p) => (p.compared ? p.differ : 0) + p.specBehind.length + (p.noSpec ? 1 : 0);
   const tenMost = d.parts.map((p) => ({ p, n: diffCount(p) })).filter((x) => x.n).sort((a, b) => b.n - a.n).slice(0, 10);
   return (
@@ -402,7 +367,7 @@ function DriftCard({ components, d }) {
         caption={
           <>
             {day ? `Specs from ${day} · ` : ''}
-            {`${d.total - d.compared} not read from Figma`}
+            {`${unread} not read from Figma`}
           </>
         }
         onOpen={() => setOpen(true)}
@@ -412,7 +377,7 @@ function DriftCard({ components, d }) {
       <ReadingDrawer
         open={open}
         onClose={closed}
-        label={view === 'summary' ? 'Drift from BELLA' : view === 'table' ? 'Parts that differ' : view.name}
+        label={view === 'summary' ? 'Drift from BELLA' : view === 'table' ? 'Drift by part' : view.name}
         status={view === 'summary' || view === 'table' ? `${d.differing} of ${d.total} parts differ` : driftLine(view)}
         onBack={view === 'summary' ? undefined : () => setView(view === 'table' ? 'summary' : 'table')}
         backLabel={view === 'table' ? 'Back to the summary' : 'Back to all parts'}
@@ -435,13 +400,16 @@ function DriftCard({ components, d }) {
               <Button variant="secondary" onClick={() => ((window.location.hash = `#/system/components/${encodeURIComponent(idOf(view.name))}`), closed())}>
                 Open the part
               </Button>
-              <Button variant="primary" onClick={() => (closed(), setTimeout(() => planRun(driftPlan(view)).catch(() => {}), 150))}>
-                Plan this fix
-              </Button>
+              {/* a part that is only unread has nothing to fix yet */}
+              {view.noSpec || view.specBehind.length || (view.compared && view.differ) ? (
+                <Button variant="primary" onClick={() => (closed(), setTimeout(() => planRun(driftPlan(view)).catch(() => {}), 150))}>
+                  Plan this fix
+                </Button>
+              ) : null}
             </>
           ) : view === 'summary' ? fix.footer : undefined
         }
-        footerNote={typeof view === 'object' ? 'Opens the plan; nothing runs until you approve it.' : view === 'summary' ? fix.footerNote : undefined}
+        footerNote={typeof view === 'object' ? (view.noSpec || view.specBehind.length || (view.compared && view.differ) ? 'Opens the plan; nothing runs until you approve it.' : 'Nothing to plan until it is read from Figma.') : view === 'summary' ? fix.footerNote : undefined}
         notice={view === 'summary' ? fix.notice : undefined}
       >
         {view === 'summary' ? (
@@ -453,7 +421,7 @@ function DriftCard({ components, d }) {
                 Under the plan, so the plan stays at the top (second-pass review D4); every part is in the table behind See all */}
             {tenMost.length ? (
               <Inset gap={12}>
-                <SectionHead size="card" titleLevel={3} title="Parts with the most differences" description={`The ten most, of ${rows.length} that differ`} showDescription showInfo={false} />
+                <SectionHead size="card" titleLevel={3} title="Parts with the most differences" description={`The ten most, of ${d.differing} that differ${unread ? `; ${unread} not read from Figma` : ''}`} showDescription showInfo={false} />
                 <Flow gap={12} as="ul" aria-label="Parts with the most differences">
                   {tenMost.map(({ p, n: c }) => (
                     <li key={p.name}>
@@ -470,7 +438,7 @@ function DriftCard({ components, d }) {
         ) : view === 'table' ? (
           <ReadingTable
             unit="parts"
-            caption="Every part that differs: its Figma differences, and the props its spec is behind on"
+            caption="Every part that differs or is not read from Figma: its Figma differences, and the props its spec is behind on"
             rowKey="name"
             rows={rows}
             defaultSort={{ key: 'figma', direction: 'descending' }}
@@ -493,7 +461,7 @@ function DriftCard({ components, d }) {
             <Facts
               label={`What differs in ${view.name}`}
               facts={[
-                { label: 'Figma', value: markLead(view.noSpec ? 'No spec, so nothing to compare yet.' : !view.compared ? 'Not read from Figma yet: it counts as differing until it is.' : view.differ ? `${plural(view.differ, 'field')} differ: ${view.fields.slice(0, 7).join('; ')}${view.fields.length > 7 ? `; and ${view.fields.length - 7} more` : ''}.` : 'Matches Figma.') },
+                { label: 'Figma', value: markLead(view.noSpec ? 'No spec, so nothing to compare yet.' : !view.compared ? 'Not read from Figma yet: unknown, so it is not counted as differing.' : view.differ ? `${plural(view.differ, 'field')} differ: ${view.fields.slice(0, 7).join('; ')}${view.fields.length > 7 ? `; and ${view.fields.length - 7} more` : ''}.` : 'Matches Figma.') },
                 { label: 'Spec', value: markLead(view.noSpec ? 'No spec yet: CHIP can write it from the code.' : view.specBehind.length ? (() => {
                   // "labelPosition (in code, not in the spec)" said once for the list, not after every prop
                   const NOT = ' (in code, not in the spec)';
@@ -722,7 +690,7 @@ function AuditCard({ a }) {
 function AuditsSection() {
   const { data } = useCached(['/audits'], { live: true });
   const audits = data?.[0] ?? null;
-  if (!audits) return <Loading title="Reading the audits" sources={[{ url: '/audits', label: "each audit's saved report" }]} />;
+  if (!audits) return <Loading place="section" title="Reading the audits" sources={[{ url: '/audits', label: "each audit's saved report" }]} />;
   const runAll = () =>
     planRun({
       title: `Run all ${audits.length} audits`,
@@ -766,6 +734,8 @@ function AuditsSection() {
 
 export default function HealthContent({ model, run, checked, last, note, stale, onCheck, loading, view: startView = 'coverage' }) {
   const narrow = useNarrow();
+  // on a phone a check row's count moves into its line (26 Nov, 320 look)
+  const phone = useNarrow(480);
   const [view, setView] = useState(startView);
   // the Component checks row whose fixes are open in the drawer
   const [check, setCheck] = useState(null);
@@ -902,8 +872,11 @@ export default function HealthContent({ model, run, checked, last, note, stale, 
                   as="div"
                   layout="inline"
                   title={r.short ?? r.title}
-                  value={`${r.pass} of ${n}`}
-                  progress={<Progress label={r.short ?? r.title} showLabel={false} fill={r.fill} tone={r.fill >= TARGET ? 'success' : 'danger'} target={TARGET} showTarget showTargetLabel={false} />}
+                  // the state word in the sentence, never a colour (chart rules, 26 Nov): "Failing: 30 parts to go" beside "80 of 110";
+                  // on a phone the count joins the line ("Failing · 80 of 110") so "Accessibility" fits beside its arrow at 320
+                  description={phone ? `${r.state} · ${r.pass} of ${n}` : r.missing.length ? `${r.state}: ${r.missing.length} ${r.missing.length === 1 ? 'part' : 'parts'} to go` : `${r.state}: all ${n} parts pass`}
+                  value={phone ? undefined : `${r.pass} of ${n}`}
+                  progress={<Progress label={`${r.short ?? r.title}: ${r.pass} of ${n} parts, ${r.state}`} showLabel={false} fill={r.fill} tone={r.fill >= TARGET ? 'success' : 'danger'} target={TARGET} showTarget showTargetLabel={false} />}
                   onClick={r.missing.length ? () => setCheck(r) : undefined}
                   trailing={r.missing.length ? true : undefined}
                 />
@@ -912,9 +885,121 @@ export default function HealthContent({ model, run, checked, last, note, stale, 
           )}
         </Flow>
       </Card>
-      <CheckDrawer row={check} n={n} onClose={() => setCheck(null)} />
+      {/* Accessibility and Contrast open one plan (26 Nov); the other checks keep their own drawer */}
+      {check && (check.id === 'a11y' || check.id === 'contrast') ? <AccessibilityDrawer rows={rows} n={n} onClose={() => setCheck(null)} /> : <CheckDrawer row={check} n={n} onClose={() => setCheck(null)} />}
       <AuditsSection />
     </>
+  );
+}
+
+/* Accessibility and Contrast, one plan (26 Nov): why the two counts are short, every part that misses either as one
+   compact table (part, what is missing, who), and ONE recommended plan, easiest first (accessibilityPlan.js). Start opens
+   the plan to approve; nothing runs before that, and the card then shows on Work. */
+function AccessibilityDrawer({ rows, n, onClose }) {
+  const got = useCached(['/gaps']).data?.[0];
+  const runs = useCached(['/runs']).data?.[0]?.runs ?? [];
+  const a = got?.gaps ? accessibilityPlan({ gaps: got.gaps, rows, n }) : null;
+  const fix = useFixPlan(a?.plan ? { ...a.plan, minutes: measuredMinutes(runs) } : null, onClose);
+  // the last run from here that still leaves her something: its still-to-do and its questions lead the drawer, and its
+  // button takes the footer; while its change is not in BELLA, no second Start for the same gaps (26 Nov)
+  const last = [...runs].filter((r) => r.from === 'Health · Accessibility' && /^Accessibility and contrast for /.test(r.title ?? '') && ['passed', 'kept'].includes(r.status)).sort((x, y) => String(y.startedAt).localeCompare(String(x.startedAt)))[0] ?? null;
+  const follow = useRunFollowUp(last);
+  const open = last ? stillToDo(last) : [];
+  const waits = open.length > 0;
+  const see = () => (onClose(), openRun(last.id));
+  // said in the footer, where she is looking: why a row started no run
+  const [note, setNote] = useState(null);
+  const openOne = (name) => {
+    const part = a.parts.find((p) => p.part === name);
+    const plan = onePartPlan(part);
+    if (!plan) return setNote(part.group === 'remove' ? `${name} is to be removed, so no run touches it.` : `${name} waits for your answer, so no run starts yet.`);
+    onClose(); // the drawer closes first, so the plan sheet opens on top, never under it
+    setTimeout(() => planRun(plan).catch(() => {}), 150);
+  };
+  const a11y = rows.find((r) => r.id === 'a11y');
+  const contrast = rows.find((r) => r.id === 'contrast');
+  const G = a?.groups;
+  const since = got?.recordSince;
+  const count = (k) => `${k} ${k === 1 ? 'part' : 'parts'}`;
+  const verb = (k, one, many) => (k === 1 ? one : many);
+  return (
+    <ReadingDrawer
+      open
+      onClose={onClose}
+      label="Accessibility"
+      status={`${n} parts · target ${TARGET}%`}
+      answer={
+        a ? (
+          <>
+            <Marker>{count(a.a11yMissing)}</Marker>
+            {` ${verb(a.a11yMissing, 'has', 'have')} no accessibility record and `}
+            <Marker>{count(a.contrastMissing)}</Marker>
+            {` no contrast pair.`}
+            {since ? ` All ${count(since.parts)} added after ${new Date(since.after).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} came with a record.` : ''}
+          </>
+        ) : (
+          'Reading which parts miss what.'
+        )
+      }
+      picture={
+        <Flow as="ul" gap={12} aria-label="The two counts">
+          <li><Progress label={`Accessibility record: ${a11y.state}`} value={`${a11y.pass} of ${n} parts`} fill={a11y.fill} tone={a11y.fill >= TARGET ? 'success' : 'danger'} target={TARGET} showTarget showTargetLabel={false} /></li>
+          <li><Progress label={`Contrast pair: ${contrast.state}`} value={`${contrast.pass} of ${n} parts`} fill={contrast.fill} tone={contrast.fill >= TARGET ? 'success' : 'danger'} target={TARGET} showTarget showTargetLabel={false} /></li>
+        </Flow>
+      }
+      source={{ from: "BELLA's contracts, declared contrast pairs and git history" }}
+      footer={
+        waits ? (
+          <>
+            <Button variant="tertiary" onClick={see}>
+              See what changed
+            </Button>
+            {follow?.footer}
+          </>
+        ) : (
+          fix.footer
+        )
+      }
+      footerNote={note ?? (waits ? follow?.footerNote : fix.footerNote)}
+      notice={waits ? <Notification tone="info" message={`Your last run is not counted yet. ${open[0].text}`} /> : fix.notice}
+    >
+      {follow?.body}
+      {a ? (
+        <>
+          <Inset>
+            <Flow as="ul" gap={8} bullets aria-label="Who closes what">
+              {G.draft.length ? <li><TextStack body={<><strong>Agent drafts:</strong> <Marker>{count(G.draft.length)}</Marker> from their code.</>} /></li> : null}
+              {G.contract.length ? <li><TextStack body={<><strong>Contract first:</strong> <Marker>{count(G.contract.length)}</Marker> {verb(G.contract.length, 'needs', 'need')} a contract to hold the record.</>} /></li> : null}
+              {G.decide.length ? <li><TextStack body={<><strong>You decide:</strong> <Marker>{count(G.decide.length)}</Marker> {verb(G.decide.length, 'waits', 'wait')} for your answer{a.draftedToo.length ? `; ${a.draftedToo.map((p) => p.part).join(', ')} still ${verb(a.draftedToo.length, 'gets', 'get')} a draft` : ''}.</>} /></li> : null}
+              {G.remove.length ? <li><TextStack body={<><strong>To remove:</strong> <Marker>{count(G.remove.length)}</Marker> {verb(G.remove.length, 'leaves', 'leave')} BELLA once you have seen the list; with your answers, both then reach {a.stays} of {a.stays}.</>} /></li> : null}
+            </Flow>
+          </Inset>
+          {/* a row opens the plan for that part alone, as the other checks' rows do (24 Nov) */}
+          <ReadingTable
+            caption="Parts that miss either; open one for its own plan"
+            unit="parts"
+            density="compact"
+            rows={a.parts}
+            onOpen={openOne}
+            filters={[
+              { value: 'all', label: 'All' },
+              { value: 'draft', label: 'Drafts', test: (p) => p.group === 'draft' },
+              { value: 'contract', label: 'Contract', test: (p) => p.group === 'contract' },
+              { value: 'decide', label: 'Yours', test: (p) => p.group === 'decide' },
+              { value: 'remove', label: 'Remove', test: (p) => p.group === 'remove' },
+            ]}
+            columns={[
+              { key: 'part', label: 'Part', sortable: true },
+              { key: 'missing', label: 'What is missing', stackUnder: true },
+              { key: 'who', label: 'Who', sortable: true },
+            ]}
+          />
+          {waits ? null : fix.body}
+        </>
+      ) : (
+        <Loading title="Reading which parts miss what" place="section" sources={[{ url: '/gaps', label: "each part's checks" }]} />
+      )}
+    </ReadingDrawer>
   );
 }
 

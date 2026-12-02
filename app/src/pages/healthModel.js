@@ -7,6 +7,7 @@ import { changeNote } from '../runClock.js';
 import { planRun } from '../templates/RunPlan.jsx';
 import useCached from '../templates/useCached.js';
 import { gateRuns } from './gateSlots.js';
+import { coverSays } from '../noColour.js';
 
 /* The six component checks, in Figma's order (Health · content 601:111049),
    with Figma's words for "all pass", "some fail" and the action. */
@@ -17,8 +18,9 @@ export const CHECKS = [
   { id: 'docs', title: 'Docs', all: (n) => `All ${n} have a description on their doc page`, some: 'have no description on their doc page', action: 'Add docs' },
   { id: 'contract', title: 'Contract', all: (n) => `All ${n} have a contract`, some: 'have no contract', action: 'Add contracts' },
   { id: 'dsds', title: 'Machine-readable spec', short: 'Spec', all: (n) => `All ${n} have one`, some: 'have no machine-readable spec', action: 'Add entries' },
-  { id: 'contrast', title: 'Contrast', all: (n) => `All ${n} have a pair`, some: 'lack a pair', action: 'Add pairs' },
-  { id: 'a11y', title: 'A11y', all: (n) => `All ${n} have accessibility notes in their contract`, some: 'have no accessibility notes in their contract', action: 'Fill a11y' },
+  { id: 'contrast', title: 'Contrast', all: (n) => `All ${n} are covered`, some: 'lack a pair', action: 'Add pairs' },
+  // "Accessibility" in full wherever she reads it (26 Nov); the id stays a11y
+  { id: 'a11y', title: 'Accessibility', all: (n) => `All ${n} have an accessibility record in their contract`, some: 'have no accessibility record in their contract', action: 'Add accessibility records' },
 ];
 
 export const TARGET = 90;
@@ -32,8 +34,9 @@ const WHO = { contrast: 'maintainer', a11y: 'developer', story: 'developer', con
 const names = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} +${list.length - 2}` : list.join(', '));
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-/** components: BELLA's list; gaps: /gaps .gaps ({ story: { Name: … } }); history: BELLA's commits. */
-export function healthModel({ components = [], gaps = {}, history = [], pairs = null, checks = null, drift = null, bellaGaps = null }) {
+/** components: BELLA's list; gaps: /gaps .gaps ({ story: { Name: … } }); noColour: /gaps .noColour (parts covered for
+ *  contrast because they have no colour of their own, with how CHIP knows); history: BELLA's commits. */
+export function healthModel({ components = [], gaps = {}, noColour = {}, history = [], pairs = null, checks = null, drift = null, bellaGaps = null }) {
   const n = components.length;
   // a fix opens the first part that needs it on Components (#/system/components/<id>)
   const idOf = (name) => components.find((c) => c.name === name)?.id ?? name;
@@ -41,7 +44,11 @@ export function healthModel({ components = [], gaps = {}, history = [], pairs = 
     const missing = Object.keys(gaps[c.id] ?? {});
     const pass = n - missing.length;
     // who takes the fix, at the end of the line (nothing made is lost: the Needs you cards said it)
-    return { ...c, pass, missing, href: missing.length ? `#/system/components/${idOf(missing[0])}` : null, fill: n ? Math.round((pass / n) * 100) : 0, line: missing.length ? `${missing.length} ${c.some}: ${names(missing)}${WHO[c.id] ? ` · ${WHO[c.id]}` : ''}` : c.all(n) };
+    const fill = n ? Math.round((pass / n) * 100) : 0;
+    // the state in a word, never a colour (rule "Say what a state means"): at or over the target Healthy, under it Failing,
+    // the same split as the bar's green and red
+    const state = fill >= TARGET ? 'Healthy' : 'Failing';
+    return { ...c, pass, missing, state, href: missing.length ? `#/system/components/${idOf(missing[0])}` : null, fill, line: missing.length ? `${missing.length} ${c.some}: ${names(missing)}${WHO[c.id] ? ` · ${WHO[c.id]}` : ''}` : c.all(n) };
   });
   const total = n * CHECKS.length;
   const passed = rows.reduce((s, r) => s + r.pass, 0);
@@ -54,7 +61,7 @@ export function healthModel({ components = [], gaps = {}, history = [], pairs = 
     health: n ? { pct: Math.round((passed / total) * 100), passed, total, failing: rows.filter((r) => r.missing.length), needsWork: new Set(rows.flatMap((r) => r.missing)).size } : null,
     // the gate as CHIP last ran it (/checks): its checks by name, the one source System map and Connectors read
     gate: gateFrom(checks?.gate, checks),
-    contrast: n ? { pct: contrast.fill, pass: contrast.pass, of: n, toGo: contrast.missing.length, missing: contrast.missing, href: contrast.href } : null,
+    contrast: n ? { pct: contrast.fill, pass: contrast.pass, of: n, toGo: contrast.missing.length, missing: contrast.missing, href: contrast.href, noColour, says: coverSays({ of: n, missing: contrast.missing.length, noColour }) } : null,
     gateDays: gateDays(checks),
     gateRuns: gateRuns(checks),
     gateReadAt: checks?.ciAt ?? null,
@@ -143,7 +150,7 @@ function gateFrom(g, checks) {
 /** Reads CHIP's data (kept between pages); `model` is null only on the very first visit. */
 export function useHealth() {
   const { data, error, at, loading, reload, stale, last } = useCached(['/data/bella.json', '/gaps', '/contrast-pairs', '/checks', '/drift', '/bella-gaps'], { live: true });
-  const model = useMemo(() => (data ? healthModel({ components: data[0].components, gaps: data[1].gaps, history: data[0].history, pairs: data[2], checks: data[3], drift: data[4], bellaGaps: data[5] }) : null), [data]);
+  const model = useMemo(() => (data ? healthModel({ components: data[0].components, gaps: data[1].gaps, noColour: data[1].noColour, history: data[0].history, pairs: data[2], checks: data[3], drift: data[4], bellaGaps: data[5] }) : null), [data]);
   const checked = at ? new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null;
   // a live read that moved a figure says so, quietly (second pass M26): "updated 14:31, needing work +1"
   const prev = useRef(null);

@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CHIP_CLAUDE_BIN, CHIP_CLAUDE_MODEL } from '../lib/config.mjs';
+import { mayLeave } from '../lib/client-records.mjs';
 
 let checked = null; // { available, note }
 
@@ -44,6 +45,7 @@ export const claude = {
   // stats: filled from the result event, { prompt, output } tokens (cached
   // prompt tokens count as prompt)
   async *ask({ system, messages, stats = {}, model }) {
+    mayLeave(...messages.map((m) => m.content));
     if (!check().available) throw new Error(check().note);
     // earlier turns go in as plain text: the CLI takes one prompt
     const prompt = messages.map((m) => (m.role === 'user' ? m.content : `(Your earlier answer)\n${m.content}`)).join('\n\n---\n\n');

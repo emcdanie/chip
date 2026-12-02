@@ -30,6 +30,26 @@ npm link        # makes `chip` available everywhere; undo with `npm unlink -g ch
 
 `chip sync` writes each shared page to `data/notion/<slug>.md`. The next sync skips pages that haven't changed. Pages you stop sharing are removed. `data/notion/` and `data/index/` are gitignored; Notion content never gets committed.
 
+## Other models for runs (optional)
+
+When Claude cannot run a job, a run's plan offers a model on this Mac (Ollama, free) or one on OpenRouter. For OpenRouter, open Connectors, then Other models, Set up: make a key with a credit limit, paste it, Test it. The key stays in `server/openrouter.local.json` on your machine. Other models edit styles, specs and docs only, never component or story code (BELLA's gate runs that code); they cannot run scripts, push or write to Figma. Ollama's cloud models are not offered.
+
+## Private clients (optional)
+
+A private client's name, folder and notes are kept in `~/.chip/clients`, outside CHIP's folder and readable only by you. CHIP keeps them out of BELLA's pages and away from every model.
+
+Before you add one, switch on the commit check, once per clone:
+
+```sh
+npm run guard:install
+```
+
+Git then refuses a commit, or a commit message, that carries a private client's name or folder, without printing it. What your hooks already do stays as it is. If it says a hook was not changed, follow the line it prints.
+
+- A name needs at least three letters, and can't be a word CHIP or BELLA already uses.
+- If CHIP refuses ordinary work because a client's name is an everyday word, remove that client and add it under its full name.
+- A Claude Code run is told not to open `~/.chip`, but it can open other files on this Mac, a client's folder included, if a brief sends it looking.
+
 ## 4. Sync and run
 
 ```sh

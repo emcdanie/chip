@@ -4,14 +4,17 @@
 // system-docs.mjs). server/test/step-facts.test.mjs proves the origin guard and the allow-list.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { structure } from './system-docs.mjs';
 import { auditHistory } from './audits.mjs';
+import { folderPath } from './folders.mjs';
 
 const HOME = homedir();
-const CHIP = process.env.CHIP_ROOT || join(HOME, 'DEV/chip-whole');
-const THEME = process.env.BELLA_THEME_DIR || join(HOME, 'DEV/bella-chip-theme');
+// the checkout this server runs from, and BELLA's docs folder (a setting, server/lib/folders.mjs)
+const CHIP = process.env.CHIP_ROOT || join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const THEME = folderPath('theme');
 
 // `${map}:${step}` -> where it comes from. skill: a name searched in the skill folders; script: a file in one of the two checkouts.
 export const STEPS = {
@@ -28,7 +31,7 @@ export const STEPS = {
 
 const ROOTS = { chip: CHIP, theme: THEME };
 const hookFile = () => {
-  for (const base of [CHIP, join(HOME, 'DEV/chip')]) {
+  for (const base of [CHIP, folderPath('chipMain')]) {
     const f = join(base, '.git/hooks/pre-commit');
     if (existsSync(f)) return f;
   }
@@ -109,7 +112,7 @@ export function scriptFacts(text, isHook = false) {
 
 /** One line on why it matters, from the project's CLAUDE.md: the first line naming the step. */
 function whyOf(terms, found = {}) {
-  for (const f of [join(CHIP, 'CLAUDE.md'), join(HOME, 'DEV/chip/CLAUDE.md')]) {
+  for (const f of [join(CHIP, 'CLAUDE.md'), join(folderPath('chipMain'), 'CLAUDE.md')]) {
     if (!existsSync(f)) continue;
     const lines = readFileSync(f, 'utf8').split('\n');
     for (const t of terms) {

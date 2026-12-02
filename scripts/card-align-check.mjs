@@ -15,13 +15,14 @@
 //       panel give 64, the cards' own 24 gap is a different thing; Elleta, 22 Nov).
 // It prints, for every page and width, how many cards and rows it measured and the worst numbers, so it cannot
 // pass on nothing. Usage: node scripts/card-align-check.mjs [--app http://localhost:3160] [--out dir]
-//   [--route '#/health'] [--width 1024] [--quick]   (--quick: the menu as it comes and the panel closed only; no record)
+//   [--route '#/health'] [--width 1024] [--quick] [--budget 45 (minutes for the whole run)]   (--quick: the menu as it comes and the panel closed only; no record)
 // Needs a CHIP server and Playwright in BELLA_DIR. Exit 1 on any failure. A full run of a route (with or without --route) merges that route's result into data/card-align.json.
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bellaDir } from './lib/bella-dir.mjs';
+import { createGuard } from './lib/browser-guard.mjs';
 import { CARD_RECORD, fileHashes, mergeRouteRecord } from './lib/stage-leaders.mjs';
 
 const arg = (name, fallback) => {
@@ -51,6 +52,9 @@ const measure = () => {
     if (s.position === 'fixed' || el.matches('[role="dialog"], dialog, aside')) return false;
     // a slide is a fixed 16:9 frame the deck's cards sit on (Present), so space inside it is the slide's, not a card's
     if (el.matches('[data-bella-component="slide"]')) return false;
+    // a stage is a picture (1 Dec 2026: the Components stage on a white card): its marks keep a margin by design (BELLA
+    // Stage's room round its labels and its corner readout), so space inside it is the stage's, not a card's
+    if (el.matches('[data-bella-component="stage"]')) return false;
     return s.boxShadow !== 'none' && px(s.borderTopLeftRadius) >= 12 && r.width > 120 && r.height > 56 && s.display !== 'none' && s.visibility !== 'hidden';
   };
   const cards = [...document.querySelectorAll('body *')].filter(isCard);
@@ -153,7 +157,7 @@ const measure = () => {
         // the box the card sits in: the card that holds it, else the page's content area (its padding left out)
         let host = null;
         for (let p = c.parentElement; p; p = p.parentElement) if (cards.includes(p)) { host = p; break; }
-        host = host ?? c.closest('.chip-screen__content');
+        host = host ?? c.closest('[data-screen-part="content"]');
         if (!host) return null;
         const hr = host.getBoundingClientRect();
         const hs = getComputedStyle(host);
@@ -169,7 +173,7 @@ const measure = () => {
    anything inside it. Lanes, cards and lists that scroll inside a card by design are not pages. */
 const endGaps = () => {
   const out = [];
-  const els = [...document.querySelectorAll('.chip-screen__content, .chip-flow--scroll')];
+  const els = [...document.querySelectorAll('[data-screen-part="content"], .chip-flow--scroll')];
   for (const sc of els) {
     const cs = getComputedStyle(sc);
     if (!/(auto|scroll)/.test(cs.overflowY) || sc.scrollHeight <= sc.clientHeight + 1) continue;
@@ -255,7 +259,7 @@ function judge(cards) {
   return { bad, rows: rows.length, worstDy, worstDead };
 }
 
-const browser = await chromium.launch();
+const guard = createGuard({ chromium, name: 'card-align-check', pageBudgetMs: 150000, runBudgetMs: Number(arg('budget', 45)) * 60000 });
 const results = [];
 const routes = ONLY_ROUTE ? [ONLY_ROUTE] : ROUTES;
 const widths = ONLY_WIDTH ? [Number(ONLY_WIDTH)] : WIDTHS;
@@ -263,73 +267,79 @@ for (const route of routes) {
   for (const width of widths) {
     for (const menu of MENUS) {
       for (const panel of PANELS) {
-        const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce' });
-        await ctx.addInitScript(([m, p]) => {
-          try {
-            if (m) localStorage.setItem('chip-side', m);
-            localStorage.setItem('chip-work', JSON.stringify({ open: p, chosen: true, dock: 'right', w: 380, h: null, tab: 'needs' }));
-          } catch {}
-        }, [menu, panel]);
-        const page = await ctx.newPage();
-        // another session may restart the server between two loads: wait for it, up to a minute
-        for (let tries = 0; ; tries += 1) {
-          try {
-            await page.goto(`${APP}/${route}`, { waitUntil: 'load' });
-            break;
-          } catch (e) {
-            if (tries > 11) throw e;
-            await page.waitForTimeout(5000);
-          }
-        }
-        // the page has read its data: no loading notice left (a card count of 0 on a loading screen proves nothing)
-        await page.waitForFunction(() => !/Reading BELLA|Counting every part|Loading/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
-        await page.waitForTimeout(1800);
-        // and no part of it says it is still loading (aria-busy, 24 Nov: History's record pane, held about 3s behind
-        // Work's board on a cold server, was measured as a card with 272px under its line). Asked after the page has
-        // drawn: at "load" nothing is drawn yet, so a wait there passes at once
-        // the page's reads have settled (a list arriving late draws its loading parts only then), then nothing is busy
-        await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-        await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 30000 }).catch(() => {});
         const label = `${route} ${width}${menu ? ` menu-${menu}` : ''}${panel ? ' work-open' : ''}`;
-        let cards = await page.evaluate(measure);
-        // a page that drew nothing yet (or only cards not on screen yet: Work at 320 with the menu folded) gets up to six more looks before it counts as having no cards
-        for (let again = 0; again < 6 && !cards.some((c) => c.shown); again += 1) {
-          await page.waitForTimeout(2500);
-          cards = await page.evaluate(measure);
-        }
-        const j = judge(cards.filter((c) => c.shown));
-        // scrolled to the end, the last content stands 48 or more clear of the end of the scroll
-        // a list still arriving ends short for a moment: look again before it counts
-        let ends = await page.evaluate(endGaps);
-        for (let again = 0; again < 3 && ends.some((e) => e.gap < 48); again += 1) {
-          await page.waitForTimeout(2000);
-          ends = await page.evaluate(endGaps);
-        }
-        ends.filter((e) => e.gap < 48).forEach((e) => j.bad.push(`e) ${e.name} ends ${e.gap}px after its last content (needs 48 or more)`));
-        j.ends = ends.length;
-        j.minEnd = ends.length ? Math.min(...ends.map((e) => e.gap)) : null;
-        results.push({ label, cards: cards.length, ...j });
-        if (j.bad.length) await page.screenshot({ path: join(OUT, `${label.replace(/[^\w]+/g, '_')}.png`) }).catch(() => {});
-        // Health's drawers: each stat card that opens one
-        if (route === '#/health' && menu === MENUS[0] && !panel) {
-          const heads = await page.locator('[data-bella-component="stat-card"] button').count();
-          for (let i = 0; i < heads; i += 1) {
-            await page.locator('[data-bella-component="stat-card"] button').nth(i).click().catch(() => {});
-            await page.waitForTimeout(700);
-            const dc = await page.evaluate(measure);
-            const dj = judge(dc.filter((c) => c.shown));
-            results.push({ label: `${label} drawer ${i + 1}`, cards: dc.length, ...dj });
-            if (dj.bad.length) await page.screenshot({ path: join(OUT, `${label.replace(/[^\w]+/g, '_')}_drawer${i + 1}.png`) }).catch(() => {});
-            await page.keyboard.press('Escape');
-            await page.waitForTimeout(400);
+        // one budgeted unit: the page and its Health drawers; a stuck or crashed one is tried once more, then fails by name
+        const unit = await guard.page(label, {
+          context: { viewport: { width, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce' },
+          init: (ctx) => ctx.addInitScript(([m, p]) => {
+            try {
+              if (m) localStorage.setItem('chip-side', m);
+              localStorage.setItem('chip-work', JSON.stringify({ open: p, chosen: true, dock: 'right', w: 380, h: null, tab: 'needs' }));
+            } catch {}
+          }, [menu, panel]),
+        }, async (page) => {
+          const out = [];
+          // another session may restart the server between two loads: wait for it, up to a minute
+          for (let tries = 0; ; tries += 1) {
+            try {
+              await page.goto(`${APP}/${route}`, { waitUntil: 'load', timeout: 20000 });
+              break;
+            } catch (e) {
+              if (tries > 5) throw e;
+              await page.waitForTimeout(5000);
+            }
           }
-        }
-        await ctx.close();
+          // the page has read its data: no loading notice left (a card count of 0 on a loading screen proves nothing)
+          await page.waitForFunction(() => !/Reading BELLA|Counting every part|Loading/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
+          await page.waitForTimeout(1800);
+          // and no part of it says it is still loading (aria-busy, 24 Nov: History's record pane, held about 3s behind
+          // Work's board on a cold server, was measured as a card with 272px under its line). Asked after the page has
+          // drawn: at "load" nothing is drawn yet, so a wait there passes at once
+          // the page's reads have settled (a list arriving late draws its loading parts only then), then nothing is busy
+          await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+          await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 30000 }).catch(() => {});
+          let cards = await page.evaluate(measure);
+          // a page that drew nothing yet (or only cards not on screen yet: Work at 320 with the menu folded) gets up to six more looks before it counts as having no cards
+          for (let again = 0; again < 6 && !cards.some((c) => c.shown); again += 1) {
+            await page.waitForTimeout(2500);
+            cards = await page.evaluate(measure);
+          }
+          const j = judge(cards.filter((c) => c.shown));
+          // scrolled to the end, the last content stands 48 or more clear of the end of the scroll
+          // a list still arriving ends short for a moment: look again before it counts
+          let ends = await page.evaluate(endGaps);
+          for (let again = 0; again < 3 && ends.some((e) => e.gap < 48); again += 1) {
+            await page.waitForTimeout(2000);
+            ends = await page.evaluate(endGaps);
+          }
+          ends.filter((e) => e.gap < 48).forEach((e) => j.bad.push(`e) ${e.name} ends ${e.gap}px after its last content (needs 48 or more)`));
+          j.ends = ends.length;
+          j.minEnd = ends.length ? Math.min(...ends.map((e) => e.gap)) : null;
+          out.push({ label, cards: cards.length, ...j });
+          if (j.bad.length) await page.screenshot({ path: join(OUT, `${label.replace(/[^\w]+/g, '_')}.png`), timeout: 15000 }).catch(() => {});
+          // Health's drawers: each stat card that opens one
+          if (route === '#/health' && menu === MENUS[0] && !panel) {
+            const heads = await page.locator('[data-bella-component="stat-card"] button').count();
+            for (let i = 0; i < heads; i += 1) {
+              await page.locator('[data-bella-component="stat-card"] button').nth(i).click({ timeout: 5000 }).catch(() => {});
+              await page.waitForTimeout(700);
+              const dc = await page.evaluate(measure);
+              const dj = judge(dc.filter((c) => c.shown));
+              out.push({ label: `${label} drawer ${i + 1}`, cards: dc.length, ...dj });
+              if (dj.bad.length) await page.screenshot({ path: join(OUT, `${label.replace(/[^\w]+/g, '_')}_drawer${i + 1}.png`), timeout: 15000 }).catch(() => {});
+              await page.keyboard.press('Escape');
+              await page.waitForTimeout(400);
+            }
+          }
+          return out;
+        });
+        if (unit.ok) results.push(...unit.value);
+        else results.push({ label, cards: 0, rows: 0, worstDy: 0, worstDead: 0, bad: [`${unit.error}: this page was not measured`] });
       }
     }
   }
 }
-await browser.close();
+await guard.close();
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));
 for (const r of results) console.log(`${r.bad.length ? 'FAIL' : 'ok  '} ${r.label.padEnd(52)} ${String(r.cards).padStart(3)} cards · ${r.rows} rows · worst y gap ${r.worstDy.toFixed(1)} · worst empty ${Math.round(r.worstDead)} · ${r.ends ?? 0} scroll ends${r.minEnd != null ? ` (least ${r.minEnd}px after the last content)` : ''}${r.bad.length ? `\n      ${[...new Set(r.bad)].join('\n      ')}` : ''}`);
 // a page that shows cards at one width and none at another was not measured there: that fails too
@@ -358,4 +368,4 @@ if (!QUICK && !ONLY_WIDTH) {
   mergeRouteRecord(CARD_RECORD, mine);
 }
 console.log(`card-align-check: ${results.length - failed} of ${results.length} page-widths clean · ${measured} cards measured · ${OUT}`);
-process.exit(failed ? 1 : 0);
+process.exit(guard.finish(failed));

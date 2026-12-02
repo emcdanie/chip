@@ -39,6 +39,7 @@ import FilterChip from '@bella/components/FilterChip/FilterChip';
 import SegmentedControl from '@bella/components/SegmentedControl/SegmentedControl';
 import DataTable from '@bella/components/DataTable/DataTable';
 import Tag from '@bella/components/Tag/Tag';
+import StatusDot from '@bella/components/StatusDot/StatusDot';
 import Link from '@bella/components/Link/Link';
 import SearchField from '@bella/components/SearchField/SearchField';
 import Marker from '@bella/components/Marker/Marker';
@@ -424,6 +425,7 @@ function sendChange(pick, role, parts) {
 function Tiers({ bella }) {
   // picker beside the chain only where each keeps a readable width (1200 and up); below, they stack
   const narrow = useNarrow(1200);
+  const phone = useNarrow(480); // the chain's tags move into their line below this
   const data = useTokenTiers();
   const [picked, setPicked] = useState(START);
   const [tier, setTier] = useState('component');
@@ -493,7 +495,7 @@ function Tiers({ bella }) {
             <SearchField label="Find a colour token" placeholder="Find a colour token…" showShortcut={false} value={q} onChange={setQ} />
             <Flow direction="row" gap={8} wrap align="center" aria-label="Which tier">
               {TIERS.map(([k, name]) => (
-                <FilterChip key={k} pressed={tier === k} onClick={() => setTier(k)}>{`${name} ${count(k)}`}</FilterChip>
+                <FilterChip key={k} selected={tier === k} onClick={() => setTier(k)}>{`${name} ${count(k)}`}</FilterChip>
               ))}
             </Flow>
             <TextStack body={tierJob} />
@@ -517,8 +519,9 @@ function Tiers({ bella }) {
                 state="pending" showConnector={false}
                 icon="Palette"
                 title={def ? `Plain colour: ${plain(def)}` : 'Plain colour: none found'}
-                detail="The plain scale every colour starts from"
-                tag={def && liveHex(def.name) ? <Tag tone="neutral" count={liveHex(def.name)} /> : undefined}
+                // under 480 the tag beside the title left it two letters a line (25 Nov): the value goes into the line instead
+                detail={`The plain scale every colour starts from${phone && def && liveHex(def.name) ? ` · ${liveHex(def.name)}` : ''}`}
+                tag={!phone && def && liveHex(def.name) ? <Tag tone="neutral" count={liveHex(def.name)} /> : undefined}
               />
               <Step
                 state="pending" showConnector={false}
@@ -530,8 +533,8 @@ function Tiers({ bella }) {
                 state="pending" showConnector={false}
                 icon="Code"
                 title={partList.length ? `Where it is used: ${list(partList)}` : 'Where it is used: no part yet'}
-                detail={partList.length ? "Parts whose CSS reads it, directly or through the part's own token" : `Defined, no part uses it yet${also.length ? '' : '.'}`}
-                tag={partList.length ? <Tag tone="info" count={`${partList.length} ${partList.length === 1 ? 'part' : 'parts'}`} /> : undefined}
+                detail={partList.length ? phone ? `${partList.length} ${partList.length === 1 ? 'part reads' : 'parts read'} it in CSS, directly or through the part's own token` : "Parts whose CSS reads it, directly or through the part's own token" : `Defined, no part uses it yet${also.length ? '' : '.'}`}
+                tag={!phone && partList.length ? <Tag tone="info" count={`${partList.length} ${partList.length === 1 ? 'part' : 'parts'}`} /> : undefined}
               />
             </Flow>
             {shown.length ? (
@@ -647,7 +650,11 @@ function RolesTable({ rows, total, q = '', onClear }) {
         const note = [ON[r.token] ? `on ${ON[r.token][1]}` : null, ok ? null : `below ${bar}:1`].filter(Boolean).join(', ');
         return (
           <Flow gap={4}>
-            <Tag tone={ok ? 'success' : 'attention'} count={`${r.ratio.toFixed(1)}:1`} />
+            <Flow direction="row" gap={8} wrap align="center">
+              {/* the state as the dot and its word, the number beside it in the number face (25 Nov) */}
+              <StatusDot tone={ok ? 'success' : 'attention'} label={ok ? 'Passes' : 'Too low'} />
+              <Tag tone="count">{`${r.ratio.toFixed(1)}:1`}</Tag>
+            </Flow>
             {note ? <TextStack subtitle={note} /> : null}
           </Flow>
         );
@@ -943,9 +950,9 @@ export default function FoundationsContent({ view: startView = 'cards' }) {
           {/* Figma: the field with its search mark and placeholder, no label row above it (audit 11) */}
           <SearchField label="Filter colour roles" placeholder="Filter colour roles…" showShortcut={false} value={q} onChange={setQ} />
           <Flow direction="row" gap={8} wrap align="center" aria-label="Which roles">
-            <FilterChip pressed={used === 'all'} onClick={() => setUsed('all')}>{`All ${all.length}`}</FilterChip>
-            <FilterChip pressed={used === 'used'} onClick={() => setUsed('used')}>{`Used ${usedN}`}</FilterChip>
-            <FilterChip pressed={used === 'unused'} onClick={() => setUsed('unused')}>{`Used by nothing ${all.length - usedN}`}</FilterChip>
+            <FilterChip selected={used === 'all'} onClick={() => setUsed('all')}>{`All ${all.length}`}</FilterChip>
+            <FilterChip selected={used === 'used'} onClick={() => setUsed('used')}>{`Used ${usedN}`}</FilterChip>
+            <FilterChip selected={used === 'unused'} onClick={() => setUsed('unused')}>{`Used by nothing ${all.length - usedN}`}</FilterChip>
           </Flow>
         </Flow>
         <Flow direction="row" justify="end" stretch={phone}>

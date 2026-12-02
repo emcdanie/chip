@@ -19,6 +19,7 @@ import ReadingDrawer, { Inset } from '../templates/ReadingDrawer.jsx';
 import { planRun } from '../templates/RunPlan.jsx';
 import { DocBody, day as longDay, size } from './DocReader.jsx';
 import Source from '../templates/Source.jsx';
+import { modelName } from '../templates/modelName.js';
 
 const dayOf = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const ago = (d) => Math.floor((Date.now() - new Date(`${d}T12:00:00`).getTime()) / 86_400_000);
@@ -264,7 +265,7 @@ export default function StepPanel({ mapId, step, what, feeds, waits, state, onOp
                   ) : (
                     <TextStack body="The model had no suggestion from these facts." />
                   )}
-                  <TextStack subtitle={`${a.model ? `Answered by ${a.model}` : 'Answered locally'}${a.route?.why ? ` · ${a.route.why}` : ' · free, on this Mac'}.`} />
+                  <TextStack subtitle={`${a.model ? `Answered by ${modelName(a.model)}` : 'Answered locally'}${a.route?.why ? ` · ${a.route.why}` : ' · free, on this Mac'}.`} />
                   <Flow direction="row" gap={8}>
                     <Button variant="tertiary" size="sm" onClick={send}>
                       Ask again

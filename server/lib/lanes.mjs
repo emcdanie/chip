@@ -11,8 +11,11 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, s
 import { promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { projectList } from './projects.mjs';
-import { DATA_DIR } from './config.mjs';
+import { projectList, workRepos } from './projects.mjs';
+import { DATA_DIR, PORT } from './config.mjs';
+import { folderPath } from './folders.mjs';
+import { QUESTION_REFUSED, questionBrief } from '../../app/src/runRules.js';
+import { privateTest } from './client-records.mjs';
 
 export const WINDOW_DAYS = 14;
 export const ACTIVE_MIN = 10;
@@ -134,7 +137,7 @@ export function prCards(byProject, now = Date.now(), contains = gitContains) {
         continue;
       }
       const by = replacedBy(p, prs, (a, b) => contains(project.repo, a, b), tips[p.baseRefName] ?? null, [[main, tips[main] ?? null]]);
-      cards.push({ id: `pr-${project.id}-${p.number}`, lane: ci === 'checking' ? 'gate' : 'ready', project: project.short ?? project.name, projectId: project.id, number: p.number, replacedBy: by, area: by == null && project.repo ? prArea(project.repo, p) : null, title: p.title, branch: p.headRefName, url: p.url, draft: !!p.isDraft, updatedAt: p.updatedAt, ci });
+      cards.push({ id: `pr-${project.id}-${p.number}`, lane: ci === 'checking' ? 'gate' : 'ready', project: project.short ?? project.name, projectId: project.id, number: p.number, replacedBy: by, area: by == null && project.repo ? prArea(project.repo, p) : null, title: p.title, branch: p.headRefName, base: p.baseRefName, url: p.url, draft: !!p.isDraft, updatedAt: p.updatedAt, ci });
     }
   }
   return { cards, left };
@@ -203,7 +206,7 @@ export function activeSessions(projects, now = Date.now(), dir = join(homedir(),
 let cache = null;
 let fresh = null;
 async function readLanes() {
-  const projects = projectList().filter((p) => existsSync(p.repo));
+  const projects = workRepos();
   const byProject = await Promise.all(projects.map(async (project) => ({ project, prs: await gh(project.repo) })));
   const reached = byProject.some((x) => x.prs);
   const { cards, left } = prCards(byProject);
@@ -259,6 +262,19 @@ export function prDetail(projectId, number) {
   return { project: p.short ?? p.name, number: d.number, title: d.title, why: firstLine.length > 220 ? `${firstLine.slice(0, firstLine.lastIndexOf(' ', 217))}…` : firstLine, picture: firstPicture(d.body), areas: plainFiles(d.files ?? []), files: (d.files ?? []).length, added: d.additions, removed: d.deletions, commits: (d.commits ?? []).length, into: d.baseRefName, url: d.url };
 }
 
+/** Drops the kept read so the next one asks GitHub again: after a Push, Close or Update from CHIP (26 Nov: closed pull
+ *  requests stayed on the board until a restart), and after a project is made or removed (New › Project, Undo), so a
+ *  removed project's cards go at once instead of staying up to a minute. */
+export function dropLanesCache() {
+  cache = null;
+  fresh = null;
+}
+/** The pull requests a newer one (or the base branch) already holds, for one project: what a Close card may close. */
+export async function replacedPrs(project) {
+  dropLanesCache();
+  const d = await workLanes();
+  return (d?.prs ?? []).filter((p) => String(p.projectId).toLowerCase() === String(project).toLowerCase() && p.replacedBy != null).map((p) => ({ number: p.number, title: p.title, branch: p.branch, replacedBy: p.replacedBy }));
+}
 export async function workLanes() {
   if (!cache) return (fresh ??= readLanes().finally(() => (fresh = null)));
   if (Date.now() - cache.at > CACHE_MS && !fresh) fresh = readLanes().finally(() => (fresh = null));
@@ -277,8 +293,11 @@ export async function workLanes() {
 const env = process.env;
 const hm = (p) => p.replace(/^~\//, `${homedir()}/`);
 export const SESSIONS_DIR = hm(env.CHIP_SESSIONS_DIR || '~/Library/Application Support/Claude/claude-code-sessions');
-export const PROGRESS_DIR = hm(env.CHIP_PROGRESS_DIR || '~/DEV/chip/docs/reference/screens/progress');
-export const REVIEW_URL = env.CHIP_REVIEW_URL || 'http://localhost:3123/screens/progress/';
+export const PROGRESS_DIR = env.CHIP_PROGRESS_DIR ? hm(env.CHIP_PROGRESS_DIR) : join(folderPath('chipMain'), 'docs', 'reference', 'screens', 'progress');
+// this server's own address, so a link follows whichever port CHIP runs on (the Mac app takes 3260 and up)
+export const REVIEW_URL = env.CHIP_REVIEW_URL || `http://localhost:${PORT}/screens/progress/`;
+/* a link saved when the review server on :3123 served the pages opens from CHIP's own server */
+const OLD_REVIEW = /^https?:\/\/(localhost|127\.0\.0\.1):3123(?=\/(screens|audit)\/)/;
 export const SESSION_HOURS = 36;
 const PROJECTS_DIR = join(homedir(), '.claude', 'projects');
 
@@ -405,8 +424,9 @@ export function sessionTasks(projects, now = Date.now(), { dir = SESSIONS_DIR, t
     }
   } catch {}
   const nda = terms ? terms.map((t) => new RegExp(`\\b${t}\\b`, 'i')) : ndaTerms();
+  const priv = privateTest(); // a private client's name or folder is treated the same way
   // a line that names a private term is left out, like a private title
-  const said = (t) => (t && !nda.some((re) => re.test(String(t))) ? String(t).slice(0, 300) : null);
+  const said = (t) => (t && !nda.some((re) => re.test(String(t))) && !priv(String(t)) ? String(t).slice(0, 300) : null);
   const out = [];
   const records = [];
   for (const a of readdirSync(dir)) {
@@ -429,7 +449,7 @@ export function sessionTasks(projects, now = Date.now(), { dir = SESSIONS_DIR, t
     const home = where(r.cwd);
     if (!home) continue;
     const title = String(r.title ?? '').slice(0, 120);
-    if (!title || nda.some((t) => t.test(title))) continue;
+    if (!title || nda.some((t) => t.test(title)) || priv(title)) continue;
     const path = files.get(r.lastAssistantCliSessionId) ?? files.get(r.cliSessionId);
     if (!path) continue;
     if (onlyPaths) {
@@ -446,7 +466,7 @@ export function sessionTasks(projects, now = Date.now(), { dir = SESSIONS_DIR, t
       id: r.sessionId,
       title,
       project: home.project,
-      steps: plan.steps,
+      steps: plan.steps.map((x) => (priv(x.text) ? { ...x, text: 'A step CHIP keeps private' } : x)),
       startedAt: r.createdAt ?? null,
       updatedAt: Math.round(plan.mtime),
       // working: its turn is open (the app writes a summary for the last message when a turn ends; 24 Nov, the light
@@ -455,7 +475,7 @@ export function sessionTasks(projects, now = Date.now(), { dir = SESSIONS_DIR, t
       // came back: the turn ended, so it has something to say (the bell's "Came back")
       turnDone: r.turnDone,
       asks: !!r.interruptedAwaitingPerson,
-      parent: r.spawnedFrom?.name ?? null,
+      parent: said(r.spawnedFrom?.name),
       // the session that started this one, for the Sessions panel's tree (the app's sidebar nests them the same way)
       parentId: r.spawnedFrom?.sessionId ?? null,
       // what the session last said, as the app's own records hold it (its wrap-up recap and one-line status); Ask reads these
@@ -483,7 +503,7 @@ export function isAnswered(item, answers) {
   return false;
 }
 
-/** The progress board's items and her new tasks, with links made whole (review pages on :3123). */
+/** The progress board's items and her new tasks, with links made whole (review pages on CHIP's own server). */
 export function progressItems(dir = PROGRESS_DIR, base = REVIEW_URL) {
   const read = (f) => {
     try {
@@ -496,7 +516,7 @@ export function progressItems(dir = PROGRESS_DIR, base = REVIEW_URL) {
   const whole = (p) => {
     if (!p) return null;
     try {
-      return new URL(p, base).href;
+      return new URL(String(p).replace(OLD_REVIEW, ''), base).href;
     } catch {
       return null;
     }
@@ -552,6 +572,7 @@ export function saveIdea({ title, brief, lane = 'next' }, file = BOARD) {
   if (typeof title !== 'string' || !title.trim()) throw new Error('An idea needs a title');
   if (typeof brief !== 'string' || !brief.trim()) throw new Error('An idea needs its brief');
   if (!BOARD_LANES.includes(lane)) throw new Error(`No lane called ${lane}`);
+  if (questionBrief(brief)) throw new Error(QUESTION_REFUSED);
   const b = readBoard(file);
   const idea = { id: `idea-${Date.now()}`, title: title.trim().slice(0, 120), brief: brief.trim().slice(0, 4000), at: new Date().toISOString() };
   b.ideas.push(idea);
@@ -561,7 +582,7 @@ export function saveIdea({ title, brief, lane = 'next' }, file = BOARD) {
 
 /** GET /work/board: everything the lanes are made of, read now. */
 export function workBoard(now = Date.now()) {
-  const projects = projectList().filter((p) => existsSync(p.repo));
+  const projects = workRepos();
   return { sessions: sessionTasks(projects, now), progress: progressItems(), board: readBoard(), activeMin: ACTIVE_MIN, sessionHours: SESSION_HOURS, at: new Date(now).toISOString() };
 }
 

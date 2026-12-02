@@ -11,8 +11,8 @@ import { join } from 'node:path';
 import { ROOT } from './config.mjs';
 import { BELLA } from './bella-work.mjs';
 import { BASE } from './checks.mjs';
-import { SESSIONS_DIR, areaOfFiles, isAnswered, warmCheckouts, warmSessions, workBoard } from './lanes.mjs';
-import { projectList } from './projects.mjs';
+import { PROGRESS_DIR, SESSIONS_DIR, areaOfFiles, isAnswered, warmCheckouts, warmSessions, workBoard } from './lanes.mjs';
+import { workRepos } from './projects.mjs';
 import { listRuns } from './runs.mjs';
 import { readDrift } from './drift.mjs';
 import { reviewsWaiting } from './review-fixes.mjs';
@@ -146,7 +146,9 @@ export async function check(src, ctx) {
   }
   if (src.driftZero) {
     try {
-      return readDrift(ctx.bellaDir).differing === 0 ? { state: 'done', repo: 'BELLA', sha: null, at: new Date().toISOString(), date: day(new Date()) } : { state: 'open' };
+      const d = readDrift(ctx.bellaDir);
+      // zero drift means every part was compared and none differs: a part never read from Figma is unknown, not matching
+      return d.differing === 0 && d.unread === 0 ? { state: 'done', repo: 'BELLA', sha: null, at: new Date().toISOString(), date: day(new Date()) } : { state: 'open' };
     } catch {
       return { state: 'unmeasured', why: "BELLA's specs could not be read" };
     }
@@ -224,7 +226,7 @@ export async function workBoardLive(now = Date.now(), over = {}) {
 }
 async function computeBoard(now, over) {
   if (!over.repos) {
-    const projects = projectList().filter((p) => existsSync(p.repo));
+    const projects = workRepos();
     await warmCheckouts(projects, now);
     await warmSessions(projects, now);
   }
@@ -232,7 +234,7 @@ async function computeBoard(now, over) {
   let raw = null;
   let answers = null;
   try {
-    const dir = over.progressDir ?? join(homedir(), 'DEV/chip/docs/reference/screens/progress');
+    const dir = over.progressDir ?? PROGRESS_DIR; // the same folder GET /needs/reviews reads: one snapshot of her answers
     raw = JSON.parse(readFileSync(join(dir, 'progress.json'), 'utf8')).items ?? [];
     answers = JSON.parse(readFileSync(join(dir, 'answers.json'), 'utf8'));
   } catch {}

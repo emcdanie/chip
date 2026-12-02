@@ -7,6 +7,7 @@
 // disagree. PLACEMENT is the header's: put <RunStatus /> in the top bar's actions; it brings its own toast.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Toast from '@bella/components/Toast/Toast';
+import Notification from '@bella/components/Notification/Notification';
 import RunIndicator from '@bella/components/RunIndicator/RunIndicator';
 import Toasts from './Toasts.jsx';
 import { openRun } from '../Runs.jsx';
@@ -14,6 +15,23 @@ import { doneSaysOf } from './RunPlan.jsx';
 import { confetti } from './confetti.js';
 import { isGoing, lightOf } from '../runClock.js';
 import { openWork } from './WorkDock.jsx';
+import { clearRunNotice, onRunNotice, runNotice, showRunNotice } from './runNotice.js';
+
+/** The page's top notice for a run that changed nothing: drawn in the content's flow, so it covers nothing. */
+export function RunNotice() {
+  const [notice, setNotice] = useState(runNotice);
+  useEffect(
+    () =>
+      onRunNotice((n) => {
+        setNotice(n);
+        // on a phone the page may be well down it (a card link scrolls to its card): a new notice comes into view
+        if (n && window.matchMedia('(max-width: 767px)').matches) requestAnimationFrame(() => document.getElementById('main')?.scrollTo({ top: 0 }));
+      }),
+    [],
+  );
+  if (!notice) return null;
+  return <Notification tone="info" message={notice.text} action={{ label: 'See why', onClick: () => (openRun(notice.id), clearRunNotice(notice.id)) }} onClose={() => clearRunNotice(notice.id)} closeLabel="Close this notice" />;
+}
 
 /** The run records and the server's clock, kept fresh: every 2 s while one is going, every 10 s otherwise. */
 function useRunClock() {
@@ -70,11 +88,15 @@ export default function RunStatus() {
       return;
     }
     for (const r of runs) {
-      if (before.current.get(r.id) && !isGoing(r)) {
-        const bad = r.status === 'failed' || r.status === 'login' || r.status === 'nochange';
+      if (before.current.get(r.id) && !isGoing(r) && r.status === 'nochange') {
+        // a result, not a failure: one neutral line naming the job at the top of the page, no toast over it; why is in
+        // its record
+        showRunNotice({ id: r.id, text: `Nothing to change: ${r.title.replace(/[.?!]$/, '')}.` });
+      } else if (before.current.get(r.id) && !isGoing(r)) {
+        const bad = r.status === 'failed' || r.status === 'login';
         // landed and passed: what is now true (the plan's own line, kept at Approve), and a short burst (her review, 24 Nov)
         const says = doneSaysOf(r.id);
-        setToast({ id: r.id, tone: bad ? 'danger' : 'success', text: bad ? `Did not land: ${r.title}. ${r.status === 'nochange' ? 'It changed nothing.' : (r.error ?? '')}` : says ? `${says[0].toUpperCase()}${says.slice(1)}. ${r.title} passed its gate.` : `Done: ${r.title}.` });
+        setToast({ id: r.id, tone: bad ? 'danger' : 'success', text: bad ? `Did not land: ${r.title}. ${r.error ?? ''}` : says ? `${says[0].toUpperCase()}${says.slice(1)}. ${r.title} passed its gate.` : `Done: ${r.title}.` });
         if (r.status === 'passed') confetti();
       }
       before.current.set(r.id, isGoing(r));

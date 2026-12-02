@@ -3,7 +3,7 @@
 // 15:20). With its comment tool on, a click in the page's content drops a numbered pin with a small comment box (Enter
 // saves, Esc cancels); with it off, the page works as usual and the pins stay. She moves between pages and keeps marking;
 // every note stays a draft on her machine with a visible count. Send all posts every note as ONE message to POST
-// /answers (type "markup", the shape markupBody in needsYouModel.js and the :3123 pages send), then says "Sent n notes".
+// /answers (type "markup", the shape markupBody in needsYouModel.js and the review pages send), then says "Sent n notes".
 //
 // Like Figma comments (23 Nov 23:00): the side menu, the tabs and the header keep working with the tool on, Shift+click
 // uses a control in the content, selecting words and scrolling work as ever, and a click away from an open comment keeps
@@ -20,11 +20,11 @@ import Notification from '@bella/components/Notification/Notification';
 import TextStack from '@bella/components/TextStack/TextStack';
 import Tooltip from '@bella/components/Tooltip/Tooltip';
 import Flow from './Flow.jsx';
+import { ANSWERS_URL } from '../pages/needsYouModel.js';
 import useNarrow from './useNarrow.js';
 import { CommentBubble, CommentPin, NewComment, PIN_AT } from './Comment.jsx';
 
 const KEY = 'chip.markup.drafts';
-const BOARD = 'http://localhost:3123';
 const BOX = 288;
 
 const read = () => {
@@ -116,7 +116,7 @@ export function useMarkUp() {
       notes: list.map((p, i) => ({ n: i + 1, note: p.note, on: p.on, section: p.path, x: p.x ?? null, y: p.y ?? null })),
     }));
     try {
-      const r = await fetch(new URL('/answers', BOARD).href, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'batch', page: `Mark up · ${notes.length} notes`, url: '/markup', cards: [], markups }) });
+      const r = await fetch(ANSWERS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'batch', page: `Mark up · ${notes.length} notes`, url: '/markup', cards: [], markups }) });
       if (!r.ok) throw new Error('refused');
       setSent({ n: notes.length, at: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) });
       setNotes([]);
@@ -150,6 +150,15 @@ export default function MarkUp({ markup }) {
   useEffect(() => {
     if (!on) setOpen(null);
   }, [on]);
+  // a page's own Mark up tool (Components' tool column, 1 Dec) opens or closes this one toolbar, and hears whether it is open
+  useEffect(() => {
+    const ask = (e) => (e.detail?.open ? (setBarOpen(true), setTool(true)) : setBarOpen(false));
+    window.addEventListener('chip:markup', ask);
+    return () => window.removeEventListener('chip:markup', ask);
+  });
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('chip:markup-state', { detail: { open: barOpen } }));
+  }, [barOpen]);
 
   // the open comment, read by the page-wide click listener without re-binding it on every keystroke
   const openRef = useRef(open);
@@ -175,7 +184,7 @@ export default function MarkUp({ markup }) {
       }
       if (String(window.getSelection?.() ?? '').trim()) return; // she is selecting words
       // the menu, tabs and header (outside the page's content) keep their jobs; in the content Shift+click uses a control
-      if (!t.closest?.('.chip-screen__content')) return;
+      if (!t.closest?.('[data-screen-part="content"]')) return;
       if (e.shiftKey && t.closest?.(CONTROL)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -306,7 +315,7 @@ export default function MarkUp({ markup }) {
           <Flow gap={8} style={{ inlineSize: '100%', maxInlineSize: 'calc(var(--size-60) * 13)', pointerEvents: 'auto' }}>
             <div role="status">
               {sent?.failed ? (
-                <Notification tone="danger" message="Not sent: the review server on localhost:3123 did not answer. Your notes are kept here." action={{ label: 'Try again', onClick: send }} />
+                <Notification tone="danger" message="Not sent: CHIP’s server did not answer. Your notes are kept here." action={{ label: 'Try again', onClick: send }} />
               ) : sent ? (
                 <Notification tone="success" message={`Sent ${sent.n} notes · ${sent.at}`} onClose={() => setSent(null)} closeLabel="Close" />
               ) : null}

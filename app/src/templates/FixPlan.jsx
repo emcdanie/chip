@@ -6,7 +6,8 @@
 // one row"): useFixPlan returns the body for the drawer's content and the footer and footerNote for BELLA Drawer.
 //   Start puts the plan on the Work board as a card in Next with its brief; nothing runs and nothing is paid.
 //   Execute now opens the existing plan sheet (RunPlan), where the agent run still needs her approval.
-// plan: { title, from, summary, scope?: { value, options: [{ value, label }], onChange }, brief, outline?, minutes?, youDo, expect }
+// plan: { title, from, summary, scope?: { value, options: [{ value, label }], onChange }, brief, outline?, steps?, minutes?, youDo, expect, onRun? }
+// steps: the approval sheet's numbered steps ([{ id, title, line }]); onRun(run): called once she approves and the run starts.
 // minutes: a measured line ("About 6 min: the average of your last 4 runs") or null; null says it is not measured yet.
 import { useEffect, useState } from 'react';
 import Button from '@bella/components/Button/Button';
@@ -16,19 +17,16 @@ import TextStack from '@bella/components/TextStack/TextStack';
 import Flow from './Flow.jsx';
 import { Inset, ListHead, ReadingTable } from './ReadingDrawer.jsx';
 import Marker from '@bella/components/Marker/Marker';
+import Step from '@bella/components/Step/Step';
 import SectionHead from '@bella/components/SectionHead/SectionHead';
 import { planRun } from './RunPlan.jsx';
 import useCached from './useCached.js';
+import useNarrow from './useNarrow.js';
 import Notification from '@bella/components/Notification/Notification';
 import { openRun } from '../Runs.jsx';
 import { plainStop } from '../runClock.js';
-
-// a summary's first sentence, without markdown ticks or stars, for a one-line alert
-const firstSentence = (t) => {
-  // its first clause only, so the alert stays one line ("No pairs added, so I changed no files…" → "no pairs added")
-  const c = String(t ?? '').replace(/[`*]/g, '').trim().split(/(?<=[.!?])\s|[,;:]\s/)[0]?.replace(/\.$/, '') ?? '';
-  return c ? `${c[0].toLowerCase()}${c.slice(1)}` : '';
-};
+import { whyNothing } from '../runWords.js';
+import { jobKey, settledJobs, stillToDo } from '../runRules.js';
 
 const post = (url, body) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
@@ -72,6 +70,8 @@ export function useFixPlan(plan, onBefore) {
   // where this plan is now: a run of it (by its title) or its card on the board, read live, so a plan that is already on
   // the board or running says so in the footer and offers no second Start (her test, 24 Nov 10:05)
   const where = useCached(['/runs', '/work/board']);
+  // on a phone the state word moves under the step's title, so the tag never squeezes the title narrower than its words
+  const phone = useNarrow(480);
   const live = where.data;
   // choosing a scope writes a new plan; her edits are kept until she does
   useEffect(() => {
@@ -80,6 +80,18 @@ export function useFixPlan(plan, onBefore) {
     setEditing(false);
   }, [plan?.brief]);
   if (!plan) return { body: null, footer: undefined, footerNote: undefined, notice: null };
+  // this job ran and found nothing to change: CHIP does not propose it again (26 Nov); its record is one press away,
+  // and only there can it be started again
+  const nothing = settledJobs(live?.[0]?.runs ?? []).get(jobKey(brief));
+  if (nothing) {
+    const see = () => (onBefore?.(), openRun(nothing.id));
+    return {
+      body: null,
+      footer: <Button variant="primary" onClick={see}>See that run</Button>,
+      footerNote: 'It ran and changed nothing, so CHIP does not propose it again.',
+      notice: <Notification tone="info" message={`Nothing to change. ${whyNothing(nothing.summary)}`} />,
+    };
+  }
   const lines = brief.split('\n').map((l) => l.trim()).filter(Boolean);
   const lead = lines[0]?.startsWith('- ') ? null : lines[0];
   // a plan may give a short line per step for reading (plan.outline); the full brief is what Edit shows and what runs.
@@ -100,7 +112,7 @@ export function useFixPlan(plan, onBefore) {
   };
   const execute = () => {
     onBefore?.(); // the drawer closes first, so the plan sheet opens on top, never under it
-    setTimeout(() => planRun({ title: plan.title, from: plan.from, brief, doneSays: plan.doneSays }).catch(() => {}), 150);
+    setTimeout(() => planRun({ title: plan.title, from: plan.from, brief, doneSays: plan.doneSays, steps: plan.steps }).then((run) => run && plan.onRun?.(run)).catch(() => {}), 150);
   };
   // a step list of "Part: what to do" lines reads as a compact table (part, the fix, the fields), not a sentence per part
   // (23 Nov evening, her Drift drawer: "super text heavy"); any other list stays short bullets
@@ -121,6 +133,15 @@ export function useFixPlan(plan, onBefore) {
   );
   const first = (plan.summary ?? '').match(/^.+?[.!?](?=\s|$)/)?.[0] ?? plan.summary;
   const [took, why] = (plan.minutes ?? '').split(/:\s*/);
+  // this plan's newest run, read live: the steps say Done, Now or Left from it (and the footer says where it is)
+  // a run of the same title that changed nothing was another job (a different brief): it says nothing about this plan
+  const run = (live?.[0]?.runs ?? []).filter((r) => r.title === plan.title && r.status !== 'nochange').sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0];
+  const runDone = run ? (run.steps ?? []).filter((x) => x.status === 'done' || x.done).length : 0;
+  const stepState = (i) => {
+    if (!run || ['failed', 'login', 'undone'].includes(run.status)) return 'pending';
+    if (['passed', 'kept'].includes(run.status)) return 'done';
+    return i < runDone ? 'done' : i === runDone ? 'current' : 'pending';
+  };
   const body = (
     <Inset gap={16} data-glide="rows">
       {/* the plan's own heading, one step under the drawer's title (SectionHead card size, 16/600), its one line with the
@@ -132,7 +153,7 @@ export function useFixPlan(plan, onBefore) {
       {plan.scope ? (
         <Flow direction="row" gap={8} swipe align="center" role="group" aria-label="What the plan covers">
           {plan.scope.options.map((o) => (
-            <FilterChip key={o.value} size="compact" pressed={plan.scope.value === o.value} onClick={() => plan.scope.onChange(o.value)}>
+            <FilterChip key={o.value} size="sm" selected={plan.scope.value === o.value} onClick={() => plan.scope.onChange(o.value)}>
               {o.label}
             </FilterChip>
           ))}
@@ -178,13 +199,19 @@ export function useFixPlan(plan, onBefore) {
             <Input label="The plan: edit it" multiline value={brief} onChange={setBrief} />
           ) : (
             <Flow gap={8}>
-              {lead ? <TextStack body={lead} /> : null}
-              <Flow as="ol" gap={4} bullets aria-label="The plan's steps">
-                {(allSteps ? steps : steps.slice(0, SHOWN)).map((t, i) => (
-                  <li key={i}>
-                    <TextStack body={t} />
-                  </li>
-                ))}
+              {/* the brief's opening line is for the agent; a plan with its own read outline says it already (25 Nov: the
+                  failure count was said three times) */}
+              {lead && !(plan.outline && brief === plan.brief) ? <TextStack body={lead} /> : null}
+              {/* numbered BELLA Steps with Done, Now or Left (Step draws the word with its status dot, 25 Nov), as the approval sheet and a session's plan on Work show them
+                  (25 Nov: plain bullets did not read as a plan's steps); Now and Done follow this plan's live run */}
+              <Flow as="ol" gap={0} aria-label="The plan's steps">
+                {(allSteps ? steps : steps.slice(0, SHOWN)).map((t, i, shown) => {
+                  const st = stepState(i);
+                  const word = st === 'done' ? 'Done' : st === 'current' ? 'Now' : 'Left';
+                  return (
+                    <Step key={i} layout="vertical" number={i + 1} title={t} state={st} selected={st === 'current'} detail={phone ? word : undefined} tag={phone ? undefined : word} showLineAbove={i > 0} showConnector={i < shown.length - 1} />
+                  );
+                })}
               </Flow>
             </Flow>
           )}
@@ -211,11 +238,10 @@ export function useFixPlan(plan, onBefore) {
   // card exists, the footer says where it is instead and offers Open it (#/work?card=<id>: the board scrolls to the
   // card, outlines it and opens it).
   const open = (id) => () => (onBefore?.(), (window.location.hash = `#/work?card=${encodeURIComponent(id)}`));
-  const run = (live?.[0]?.runs ?? []).filter((r) => r.title === plan.title).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0];
   const idea = (live?.[1]?.board?.ideas ?? []).find((i) => i.title === plan.title);
   const lane = idea ? live?.[1]?.board?.place?.[idea.id]?.lane ?? 'next' : null;
   const ACTIVE = ['starting', 'running', 'gate'];
-  const LANDLESS = ['failed', 'login', 'nochange'];
+  const LANDLESS = ['failed', 'login'];
   const LANE = { ideas: 'Ideas', next: 'Next', now: 'Now', shipped: 'Shipped', 'not-doing': 'Not doing' };
   let footer;
   let footerNote;
@@ -228,8 +254,10 @@ export function useFixPlan(plan, onBefore) {
   } else if (run && ['passed', 'kept'].includes(run.status)) {
     footer = <Button variant="primary" onClick={open(run.id)}>See what changed</Button>;
     footerNote = run.status === 'kept' ? 'Done · kept on its branch' : 'Done · waiting for your Accept';
-    // what is now true, in the drawer where she acts (her review, 24 Nov): the plan's own line, else its title
-    alert = <Notification tone="success" message={plan.doneSays ? `${plan.doneSays[0].toUpperCase()}${plan.doneSays.slice(1)}.` : `Landed: ${plan.title}.`} />;
+    // what is now true, in the drawer where she acts (her review, 24 Nov): the plan's own line only once its change is in
+    // BELLA; before that, what is still to do (26 Nov: it said "drafted" while the counts had not moved)
+    const todo = stillToDo(run);
+    alert = todo.length ? <Notification tone="info" message={`Not counted yet. ${todo[0].text}`} /> : <Notification tone="success" message={plan.doneSays ? `${plan.doneSays[0].toUpperCase()}${plan.doneSays.slice(1)}.` : `Landed: ${plan.title}.`} />;
   } else if (idea && !(run && LANDLESS.includes(run.status) && String(run.startedAt) > String(idea.at ?? ''))) {
     footer = <Button variant="primary" onClick={open(idea.id)}>Open it</Button>;
     footerNote = `On your board in ${LANE[lane] ?? 'Next'}`;
@@ -248,8 +276,7 @@ export function useFixPlan(plan, onBefore) {
     // the last run did not land: what happened, in one line at the top of the drawer, and the run one click away
     // (her review, 24 Nov: "since that is where she acts"; the Contrast plan looked empty next to the others)
     if (run && LANDLESS.includes(run.status)) {
-      const why = run.status === 'nochange' ? `changed nothing${firstSentence(run.summary) ? ` (${firstSentence(run.summary)})` : ''}` : `did not land: ${plainStop(run.error ?? 'it stopped before it finished')}`;
-      alert = <Notification tone={run.status === 'nochange' ? 'attention' : 'danger'} message={`Last run ${why}`} action={{ label: 'See the run', onClick: () => (onBefore?.(), openRun(run.id)) }} />;
+      alert = <Notification tone="danger" message={`Last run ${plainStop(run.error ?? 'it stopped before it finished').replace(/^Did/, 'did')}`} action={{ label: 'See the run', onClick: () => (onBefore?.(), openRun(run.id)) }} />;
     }
   }
   // notice: the one-line bar the drawer shows at the top of its content (ReadingDrawer `notice`; rule "Notices are

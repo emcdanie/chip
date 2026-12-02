@@ -12,6 +12,7 @@ import { useState } from 'react';
 import ListRow from '@bella/components/ListRow/ListRow';
 import Pin from '@bella/components/Pin/Pin';
 import Tag from '@bella/components/Tag/Tag';
+import StatusDot from '@bella/components/StatusDot/StatusDot';
 import TextStack from '@bella/components/TextStack/TextStack';
 import Input from '@bella/components/Input/Input';
 import Button from '@bella/components/Button/Button';
@@ -34,7 +35,7 @@ export function SetupPicture({ where, target, tags = [], n = 1 }) {
       <TextStack overline={where} />
       <div style={{ height: 'var(--spacing-8)', width: '40%', borderRadius: 'var(--border-radius-round)', background: 'var(--color-background-utility-neutral)' }} />
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-8)' }}>
-        <Pin number={n} variant="red" ariaLabel={`Step ${n}`} />
+        <Pin number={n} tone="red" ariaLabel={`Step ${n}`} />
         <Tag variant="outline" tone="info">{target}</Tag>
         {tags.map((t) => (
           <Tag key={t} variant="flat">{t}</Tag>
@@ -54,7 +55,7 @@ export function SetupStep({ n, title, body, picture, done, children }) {
       pin={<Pin number={n} ariaLabel={`Step ${n}`} />}
       title={title}
       description={body}
-      tag={done ? <Tag variant="outline" tone="success">Done</Tag> : undefined}
+      tag={done ? <StatusDot tone="success" label="Done" /> : undefined}
       body={picture || children ? <Flow gap={12}>{picture}{children}</Flow> : undefined}
     />
   );

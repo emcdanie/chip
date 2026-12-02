@@ -2,7 +2,7 @@
 // like the Figma ones"): a pin with her initials on a pink teardrop (pink is for annotations) whose point sits on the spot, and a bubble with
 // her avatar, her name, when, and her words. Shared by PicturePins (pictures in Playground and Needs you) and Mark up
 // (any CHIP page), so a comment looks the same everywhere.
-// BELLA parts: Pin (pinStyle="comment"), Card, Avatar, Input (with its own Send), TextStack. Layout: Flow.
+// BELLA parts: Pin (variant="comment"), Card, Avatar, Input (with its own Send), TextStack. Layout: Flow.
 import Avatar from '@bella/components/Avatar/Avatar';
 import Input from '@bella/components/Input/Input';
 import Card from '@bella/components/Card/Card';
@@ -20,7 +20,7 @@ export const PIN_AT = 'calc(var(--spacing-4) * -1.5) calc(var(--spacing-4) * -9.
 
 /** n: the comment's number (its name for screen readers); onClick opens it. */
 export function CommentPin({ n, onClick, sent }) {
-  return <Pin number={initials} pinStyle="comment" ariaLabel={`Comment ${n}${sent ? ', sent' : ''}`} onClick={onClick} />;
+  return <Pin number={initials} variant="comment" ariaLabel={`Comment ${n}${sent ? ', sent' : ''}`} onClick={onClick} />;
 }
 
 /** when: words for the time ("Draft, not sent", "Sent 22:14"); children: the words or the field; actions at the foot.

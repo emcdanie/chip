@@ -20,18 +20,16 @@ import FilterChip from '@bella/components/FilterChip/FilterChip';
 import ListRow, { ListRowGroup } from '@bella/components/ListRow/ListRow';
 import EmptyState from '@bella/components/EmptyState/EmptyState';
 import DataTable from '@bella/components/DataTable/DataTable';
-import LineChart from '@bella/components/LineChart/LineChart';
 import GapChart from '@bella/components/GapChart/GapChart';
 import ShareBars from '@bella/components/ShareBars/ShareBars';
 import Flow from '../templates/Flow.jsx';
 import useCached from '../templates/useCached.js';
 import ReadingDrawer, { Inset } from '../templates/ReadingDrawer.jsx';
-import ResultsBar from '../templates/ResultsBar.jsx';
 import { planRun } from '../templates/RunPlan.jsx';
 import AuditReading from './AuditReading.jsx';
 import { markOf } from '../templates/marks.js';
 import Loading from '../templates/Loading.jsx';
-import { AUDIT_NAME, buildReport, counts, dayWords, sgn } from './auditReportsModel.js';
+import { AUDIT_NAME, buildReport, counts, dayWords, sgn, spanWords } from './auditReportsModel.js';
 
 const q = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '');
 const NOTE = 'When BELLA has no part for a job, AGENTS.md tells the agent to stop and ask. The Open Design System Benchmark scores that as zero. This is intended (decided 12 Nov).';
@@ -234,13 +232,29 @@ function AuditCard({ title, value, unit, change, next, onReport, onPlan, details
   );
 }
 
-function Mini({ title, p, line, target, summary }) {
-  if (p.length < 2) return null;
-  const { points, xRange } = line(p);
+/* A measure over time (her charts, 25 Nov, by the approved chart language and the audit-reports mock, which replaced
+   the line chart): one dot pair per step between saved runs on one scale from zero, the earlier run a hollow ring, the
+   later a solid dot, the gap as a number and one word; under 3 points is grey "no real change". One run: its score,
+   date and "first run", no chart. Different measures each get their own chart and title. */
+const stepWord = (gap) => (gap >= 3 ? ['better', 'success'] : gap <= -3 ? ['worse', 'danger'] : ['no real change', 'neutral']);
+function RunPairs({ title, p, max = 100, note }) {
+  const runs = [...p].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  if (!runs.length) return null;
+  if (runs.length < 2) {
+    const [day, v] = runs[0];
+    return <TextStack title={title} titleAs="h4" body={`${v} on ${dayWords(day)}, first run: nothing to compare yet.`} />;
+  }
+  const rows = runs.slice(1).map(([day, v], i) => {
+    const [from, base] = runs[i];
+    const gap = Math.round((v - base) * 10) / 10;
+    const [word, tone] = stepWord(gap);
+    return { id: `${from}-${day}`, name: spanWords(from, day), base, value: v, gap, word, tone };
+  }).reverse();
   return (
     <Flow gap={8}>
       <TextStack title={title} titleAs="h4" />
-      <LineChart label={title} points={points} xRange={xRange} variant="full" tone="neutral" area={false} callout unit="" target={target ?? undefined} targetLabel={target ? `Target ${target}` : undefined} summary={summary} />
+      {note ? <Note>{note}</Note> : null}
+      <GapChart label={`${title}, run against the run before`} rows={rows} baseLabel="Run before" valueLabel="This run" max={max} />
     </Flow>
   );
 }
@@ -266,9 +280,11 @@ function RunsCard({ d, onOpen, kinds, only }) {
           density="default"
           stack
           columns={[
-            { key: 'when', label: 'Date', render: (r) => dayWords(r.day), sortValue: (r) => r.day },
-            { key: 'audit', label: 'Audit' },
-            { key: 'score', label: 'Score', numeric: true },
+            { key: 'when', label: 'Date', render: (r) => dayWords(r.day), sortValue: (r) => r.day, sortable: true },
+            // at 320 the audit's name goes under the date as "Audit: …" (stackUnder), so the score keeps the full width and
+            // reads on one line instead of running into the name letter by letter (25 Nov)
+            { key: 'audit', label: 'Audit', sortable: true, stackUnder: true },
+            { key: 'score', label: 'Score', numeric: true, sortable: true, sortValue: (r) => parseFloat(r.score) || 0 },
           ]}
           rows={list.map((r) => ({ ...r, when: r.day }))}
           onOpen={onOpen}
@@ -371,9 +387,14 @@ export default function AuditReportsContent() {
   if (!d) return <Loading title="Reading the audits" sources={[{ url: '/audit-reports', label: "each audit's saved report and the benchmark runs" }]} />;
   if (!d.ok) return <EmptyState size="lane" {...markOf('📄')} title="Not measured" line={d.why} />;
 
-  const { changes, line } = rep;
+  const { changes } = rep;
   const kinds = Object.fromEntries(changes.map((c) => [c.id, c.kind]));
-  const audits = [{ id: 'bench', label: 'Benchmark' }, { id: 'ready', label: 'Readiness' }, ...d.audits.filter((a) => a.ran).map((a) => ({ id: a.id, label: a.id === 'figma' ? 'Figma screens' : a.title }))];
+  // each chip's count is the rows it leaves in the runs table (the same rows RunsCard lists), so chip and table agree
+  const audits = [
+    { id: 'bench', label: 'Benchmark', runs: d.bench.runs.filter((x) => !/eight$/.test(x.id)).length },
+    { id: 'ready', label: 'Readiness', runs: d.readiness.composite.p.length },
+    ...d.audits.filter((a) => a.ran).map((a) => ({ id: a.id, label: a.id === 'figma' ? 'Figma screens' : a.title, runs: (a.runs ?? []).length })),
+  ];
   // an audit the address names that has no report reads as All
   const audit = audits.some((x) => x.id === auditAsked) ? auditAsked : null;
   const b = d.bench;
@@ -415,14 +436,15 @@ export default function AuditReportsContent() {
           <TextStack body={<><Marker>{`BELLA's audits: ${words || 'none measured'}`}</Marker>{low ? `; start with ${AUDIT_NAME[low.id] ?? low.title}.` : '.'}</>} />
           <Button variant="tertiary" size="sm" onClick={() => setHow(true)}>How was this measured?</Button>
         </Flow>
-        {/* one chip row with counts, one at a time (the 23 Nov search-and-filter pattern); what is on shows only when on */}
+        {/* one chip row with counts, one at a time (the 23 Nov search-and-filter pattern; her note 25 Nov, "fix the sort
+            and filter"): each chip counts the saved runs it shows in the table below, All counts them all; the chip that is
+            on is the only mark of the filter (no second row repeating it), and the table sorts by its own column heads. One line that scrolls sideways, with room inside for rings and shadows (25 Nov) */}
         <Flow direction="row" gap={8} swipe role="group" aria-label="Show one audit">
-          <FilterChip pressed={!audit} onClick={() => setAudit(null)}>{`All ${audits.length}`}</FilterChip>
+          <FilterChip size="sm" selected={!audit} onClick={() => setAudit(null)}>{`All ${audits.reduce((n, x) => n + x.runs, 0)}`}</FilterChip>
           {audits.map((x) => (
-            <FilterChip key={x.id} pressed={audit === x.id} onClick={() => setAudit(audit === x.id ? null : x.id)}>{x.label}</FilterChip>
+            <FilterChip key={x.id} size="sm" selected={audit === x.id} onClick={() => setAudit(audit === x.id ? null : x.id)}>{`${x.label} ${x.runs}`}</FilterChip>
           ))}
         </Flow>
-        {audit ? <ResultsBar applied={[{ key: 'a', label: audits.find((x) => x.id === audit)?.label ?? audit, onRemove: () => setAudit(null) }]} shown={1} total={audits.length} onClearAll={() => setAudit(null)} /> : null}
       </Flow>
 
       {show('bench') ? <BenchmarkCard b={b} onReport={() => setOpen('bench')} pick={pick} onPick={setPick} /> : null}
@@ -439,8 +461,8 @@ export default function AuditReportsContent() {
             onPlan={() => plan({ id: 'ready', title: 'Readiness score', orders: rd.failures })}
             details={
               <Flow gap={24}>
-                <Mini title="Readiness score (with the agent run)" p={rd.composite.p} line={line} target={rd.target} summary={rd.note ? `${dayWords(rd.note.at)}: ${rd.note.text}` : undefined} />
-                <Mini title="Readiness score (files only)" p={rd.static.p} line={line} />
+                <RunPairs title="Readiness score (with the agent run)" p={rd.composite.p} note={[rd.target ? `Target ${rd.target}.` : '', rd.note ? `${dayWords(rd.note.at)}: ${rd.note.text}` : ''].filter(Boolean).join(' ') || undefined} />
+                <RunPairs title="Readiness score (files only)" p={rd.static.p} />
               </Flow>
             }
           />
@@ -449,6 +471,7 @@ export default function AuditReportsContent() {
           .filter((a) => a.ran && show(a.id))
           .map((a) => {
             const same = (a.runs ?? []).filter((r) => r.unit === a.unit);
+            const outOf = a.unit === 'of 100' ? 100 : Number(/of (\d+) checks/.exec(a.unit ?? '')?.[1]) || null;
             return (
               <AuditCard
                 key={a.id}
@@ -461,7 +484,7 @@ export default function AuditReportsContent() {
                 onPlan={() => plan(a)}
                 details={
                   <Flow gap={8}>
-                    {a.unit === 'of 100' && same.length > 1 ? <Mini title={AUDIT_NAME[a.id] ?? a.title} p={same.map((r) => [r.day, r.value])} line={line} /> : null}
+                    {outOf && same.length ? <RunPairs title={AUDIT_NAME[a.id] ?? a.title} p={same.map((r) => [r.day, Number(r.value)])} max={outOf} /> : null}
                     <Source>{`Source: ${a.file ? `the saved ${a.title} report of ${dayWords(a.ran)}` : 'no saved report'}`}</Source>
                   </Flow>
                 }

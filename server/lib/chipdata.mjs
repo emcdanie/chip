@@ -10,11 +10,12 @@
 // ctx holds every reader, so tests pass fixtures; defaultCtx() is the real one.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, BELLA_JSON, BELLA_DIR } from './config.mjs';
 import { sessionTasks, ACTIVE_MIN, SESSION_HOURS } from './lanes.mjs';
-import { projectList } from './projects.mjs';
+import { workRepos } from './projects.mjs';
+import { folderPath } from './folders.mjs';
+import { WORK_REQUEST } from '../../app/src/runRules.js';
 
 const iso = (ms) => new Date(ms).toISOString();
 const readJson = (f) => {
@@ -69,6 +70,7 @@ async function drift(ctx) {
       { label: 'Parts that drift from Figma', value: `${d.drifting} of ${d.compared} compared`, ok: d.drifting === 0 },
       { label: 'Specs behind the code', value: `${d.specBehind} parts`, ok: d.specBehind === 0 },
       { label: 'Parts with no spec yet', value: `${d.noSpec} of ${d.total}`, ok: d.noSpec === 0 },
+      ...(d.unread == null ? [] : [{ label: 'Parts not read from Figma (unknown)', value: `${d.unread} of ${d.total}` }]),
     ],
     columns: ['Part', 'Differs from Figma', 'Spec behind code', 'No spec'], rows,
   };
@@ -157,7 +159,7 @@ async function component(ctx, name) {
     id: 'component', title: name, source: 'data/bella.json (Components)', at: ctx.mtimeOf('bella') ?? ctx.now(),
     facts: [
       { label: 'Story', value: yes(c.hasStory), ok: !!c.hasStory }, { label: 'Docs page', value: yes(c.hasDocs), ok: !!c.hasDocs },
-      { label: 'Contract', value: yes(c.hasContract), ok: !!c.hasContract }, { label: 'A11y notes', value: yes(c.hasA11yNotes), ok: !!c.hasA11yNotes },
+      { label: 'Contract', value: yes(c.hasContract), ok: !!c.hasContract }, { label: 'Accessibility record', value: yes(c.hasA11yNotes), ok: !!c.hasA11yNotes },
       { label: 'Contrast', value: c.health?.contrast?.status ?? 'not measured', ok: c.health?.contrast?.status === 'pass' },
       { label: 'Used by the app', value: ctx.partsUsed()?.includes(name) ? 'yes' : 'no' },
     ],
@@ -547,8 +549,8 @@ export function plainReply(results) {
 // answer, in one line; a request for work gets the plan route (a plan first, nothing runs). Never "open a session".
 export const CAN_ANSWER = 'what is running, what each session last reported, what landed today, what needs you, the Work board, where a piece of work is, and BELLA’s checks (on system, drift, gaps, the gate, audits, contrast)';
 export const NO_DATA = `CHIP’s data doesn’t cover that. I can answer ${CAN_ANSWER}.`;
-// a request for work, not a question: her imperative, or "can you ..."
-export const WORK_REQUEST = /^\s*(please\s+)?(make|add|fix|build|change|update|create|write|remove|delete|rename|move|redo|rebuild|refactor|implement|draft|turn|put|set up|clean|tidy|run|start|send|open a (pr|pull request)|align|replace)\b|^\s*(can|could|would|will) you\s+(please\s+)?(make|add|fix|build|change|update|create|write|remove|rename|move|redo|rebuild|implement|draft|turn|put|set up|clean|tidy|run|start|align|replace)\b|^\s*(i want|i need|let'?s|we need to)\b(?!\s+(to\s+)?(know|see|understand|check|find out|hear|ask)\b)/i;
+// a request for work, not a question: the one pattern the chat, the board and the run guard share (app/src/runRules.js)
+export { WORK_REQUEST };
 export function noDataReply(question) {
   return WORK_REQUEST.test(String(question ?? ''))
     ? { reply: 'That is work for an agent, not a question CHIP’s data answers. See the plan: an agent’s steps for it, and nothing runs until you press Start.', offerPlan: true }
@@ -638,7 +640,7 @@ function importedParts(src) {
 }
 
 
-const DOCS = join(homedir(), 'DEV/chip/docs/reference');
+const DOCS = join(folderPath('chipMain'), 'docs', 'reference');
 // the dated rules in a markdown file: "## Title (Elleta, 12 Nov 2026 ...)" -> { title, date }
 const MONTHS = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
 export function datedHeadings(text) {
@@ -675,7 +677,7 @@ function builtInfo() {
   const dec = read(join(DOCS, 'decisions-while-away.md'));
   if (dec) docs.push({ name: 'decisions-while-away.md', at: iso(mtime(join(DOCS, 'decisions-while-away.md'))), what: `${(dec.match(/^- 20\d\d-/gm) ?? []).length} decisions, one line each: what, why, how to undo` });
   add('handoff.md', join(DOCS, 'inbox/handoff.md'), 'done, next, blockers, files, branch');
-  const plans = join(homedir(), 'DEV/chip/docs/plans');
+  const plans = join(folderPath('chipMain'), 'docs', 'plans');
   if (existsSync(plans)) add('docs/plans', plans, `${readdirSync(plans).filter((f) => f.endsWith('.md')).length} plan files`);
   add('designed-features.md', join(DOCS, 'designed-features.md'), 'every approved feature, with its source and state');
   const specs = join(BELLA_DIR, 'specs/components');
@@ -732,7 +734,7 @@ export function defaultCtx(deps = {}) {
     builtInfo,
     onSystemReport,
     // the work: the app's session records (CHIP's projects only, private lines left out), CHIP's runs, the board, git
-    sessions: async () => (deps.sessions ? deps.sessions() : sessionTasks(projectList().filter((p) => existsSync(p.repo)))),
+    sessions: async () => (deps.sessions ? deps.sessions() : sessionTasks(workRepos())),
     runs: async () => (deps.runs ? deps.runs() : []),
     workBoard: async () => (deps.workBoard ? deps.workBoard() : null),
     landedCommits: (since) => branchCommits(since),
@@ -743,7 +745,7 @@ export function defaultCtx(deps = {}) {
     sessionHours: () => SESSION_HOURS,
     board: boardCounts,
     designedText: () => {
-      const f = join(homedir(), 'DEV/chip/docs/reference/designed-features.md');
+      const f = join(folderPath('chipMain'), 'docs', 'reference', 'designed-features.md');
       return existsSync(f) ? { text: readFileSync(f, 'utf8'), at: mtime(f) } : null;
     },
   };
