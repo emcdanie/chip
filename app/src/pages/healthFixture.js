@@ -3,10 +3,11 @@
 // page itself reads CHIP's data (healthModel.js).
 import { healthModel } from './healthModel.js';
 
-const names = ['PatternField', 'ScaledFrame', 'Columns', 'Icon', 'Leader', 'Eyebrow', 'Kbd', 'ResourceCard', 'Tag'];
+const names = ['BrandMark', 'ScaledFrame', 'Columns', 'Icon', 'Leader', 'Eyebrow', 'Kbd', 'ResourceCard', 'Tag'];
 const components = Array.from({ length: 44 }, (_, i) => ({ name: `Part${i}` }));
 const gaps = {
-  story: { BrandWordmark: {}, PatternField: {} },
+  // Figma's count (2); the names are parts that exist (BrandWordmark and PatternField left BELLA, 2 Dec 2026)
+  story: { BrandMark: {}, Stage: {} },
   contrast: Object.fromEntries(names.map((x) => [x, {}])),
   a11y: { ClientSwitcher: {}, EmptyState: {} },
 };
