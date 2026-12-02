@@ -36,7 +36,7 @@ One page, twelve rules. The rules for each page are in their own note under `doc
 9. **One look.** One status dot, one style of drawer, card, list and tool row everywhere. No sparkles. Woman emoji for people. Why: every new mark is a new thing to learn.
 10. **Her words decide.** Write a decision into the rules the same turn, with its date and why. If she repeats herself, the rule was missing. Why: she says it once.
 11. **Add nothing she didn't ask for.** Delete what you replace, list every new file, suggest extras in one line. Less is more (1 Dec 2026): CHIP reads as over-designed, so every pass on a page removes boxes, repeated numbers and extra labels before it adds anything, and a brief says what not to do. Why: less to review, and a calmer screen she can scan.
-12. **Keep the cost down.** Short builder sessions on the cheapest model that has passed that job; show the model before Start. Why: her plan runs out on 22 Dec 2026.
+12. **Keep the cost down.** Short builder sessions on the cheapest model that has passed that job; show the model before Start. Why: usage costs her money and energy.
 
 ### Which note to read
 
