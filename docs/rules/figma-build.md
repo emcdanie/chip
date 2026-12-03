@@ -4,7 +4,7 @@ Moved from CLAUDE.md on 1 Dec 2026, word for word, so a session reads it only wh
 
 ## Who writes Figma (2 Dec 2026, replaces "Claude does not read or write Figma" and "Codex writes Figma" of the same day)
 
-Claude builds Figma pages directly with the Figma tools. She chose it after comparing on the brand book: Codex took about 35 minutes for four pieces, overlapped them and froze, while Claude built a finished slide in about 10 minutes. Codex stays available for other public jobs, and every Figma job is logged in `docs/reference/inbox/ai-tools.md`. Why: work that is right first time costs her less than cheap work she has to wait for and fix. The cost to weigh is her Claude plan, which ends 22 Dec 2026.
+Claude builds Figma pages directly with the Figma tools. She chose it after comparing on the brand book: Codex took about 35 minutes for four pieces, overlapped them and froze, while Claude built a finished slide in about 10 minutes. Codex stays available for other public jobs, and every Figma job is logged in `docs/reference/inbox/ai-tools.md`. Why: work that is right first time costs her less than cheap work she has to wait for and fix. The cost to weigh is her AI usage.
 
 ## Figma
 
