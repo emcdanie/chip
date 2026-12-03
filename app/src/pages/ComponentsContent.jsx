@@ -1453,8 +1453,8 @@ function FixPanel({ part, fixes, chosen, setChosen, target, setTarget, onSend, m
                   key={f.id}
                   layout="stacked" selected={on}
                   title={f.area}
-                  description={<>{`${f.verb} `}<Marker>{f.key}</Marker>{`: ${f.line}`}</>}
-                  switch={<FilterChip selected={on} ariaLabel={`Include: ${f.verb} ${f.key}`} onClick={() => setChosen(on ? chosen.filter((x) => x !== f.id) : [...chosen, f.id])}>{on ? 'Included' : 'Include'}</FilterChip>}
+                  description={<><Marker>{f.say}</Marker>{`: ${f.plain}`}</>}
+                  switch={<FilterChip selected={on} ariaLabel={`Include: ${f.say}`} onClick={() => setChosen(on ? chosen.filter((x) => x !== f.id) : [...chosen, f.id])}>{on ? 'Included' : 'Include'}</FilterChip>}
                 />
               );
             })}
@@ -1771,7 +1771,7 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
   const send = (ids = chosen) => {
     const picked2 = fixes.filter((f) => ids.includes(f.id));
     const where = { code: 'the code', figma: 'Figma', both: 'Figma and the code' }[target];
-    const steps = picked2.map((f) => ({ id: f.id, title: `${f.verb} ${f.key}`, line: f.line }));
+    const steps = picked2.map((f) => ({ id: f.id, title: f.say, line: f.plain }));
     // a parity step carries Drift's direction whatever the target: it never changes code to match old Figma
     const rules = picked2.some((f) => f.id.startsWith('parity-')) ? FIGMA_RULES : [];
     const brief = [`Fix BELLA's ${part.name} in ${where}. Steps:`, ...picked2.map((f, i) => `${i + 1}. ${f.verb} ${f.key}: ${f.line}`), ...rules, 'Change only what each step names. Ask before changing a token.'].join('\n');
@@ -1880,7 +1880,11 @@ export default function ComponentsContent({ model, filter = 'all', onFilter, par
     quality: fixes.length ? (
       <Flow as="ul" gap={0} aria-label="What to fix: each opens the fixes">
         {fixes.map((f, i) => (
-          <PanelRow key={f.id} title={`${f.verb} ${f.key}`} tone="attention" word="Needs work" onClick={() => setPop('quality')} divider={i < fixes.length - 1} />
+          // TreeItem's item row (no icon, its needs-work dot at the end): the status row keeps its label to 60% for a value
+          // beside it, so a fix wrapped after three words (2 Dec 2026); a fix has no value, so its words take the row
+          <li key={f.id}>
+            <TreeItem kind="item" showIcon={false} needsWork label={f.say} onClick={() => setPop('quality')} showDivider={i < fixes.length - 1} />
+          </li>
         ))}
       </Flow>
     ) : (

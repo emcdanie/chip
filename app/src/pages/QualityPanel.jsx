@@ -21,6 +21,7 @@ import StatusDot from '@bella/components/StatusDot/StatusDot';
 import Stat from '@bella/components/Stat/Stat';
 import Progress, { TargetMark } from '@bella/components/Progress/Progress';
 import ListRow, { ListRowGroup } from '@bella/components/ListRow/ListRow';
+import Disclosure from '@bella/components/Disclosure/Disclosure';
 import BranchGroup from '@bella/components/BranchGroup/BranchGroup';
 import Input from '@bella/components/Input/Input';
 import Button from '@bella/components/Button/Button';
@@ -139,26 +140,22 @@ function FactsCard({ facts, all = facts, pins, open, setOpen }) {
     <Card>
       <Flow gap={8}>
         <SectionHead title="Accessibility" titleLevel={3} {...accessCount(all)} />
-        {/* rows with room between them and no left bar: the number names the row, the status dot and its word say the
-            state (her review, 24 Nov: "too squished"; one status mark) */}
-        <Flow gap={8} role="group" aria-label="Accessibility facts">
-          {facts.map((f) => {
-            const on = open === f.id;
-            return (
-              <Flow gap={8} key={f.id}>
-                <ListRow
-                  layout="inline"
-                  title={`${pins.find((p) => p.key === f.id)?.n}. ${f.name}`}
-                  description={f.what}
-                  valueLabel={<StatusDot tone={TONE[f.state]} label={f.word ?? WORD[f.state]} />}
-                  onClick={() => setOpen(on ? null : f.id)}
-                  aria-expanded={on}
-                />
-                {on ? <Flow inset gap={8}><FactBullets fact={f} /></Flow> : null}
-              </Flow>
-            );
-          })}
-        </Flow>
+        {/* CHIP's one accordion, BELLA Disclosure (2 Dec 2026; was a ListRow whose aria-expanded never reached its button):
+            the number names the row, its one line says what it checks, the status dot and its word say the state */}
+        <div role="group" aria-label="Accessibility facts">
+          {facts.map((f) => (
+            <Disclosure
+              key={f.id}
+              title={`${pins.find((p) => p.key === f.id)?.n}. ${f.name}`}
+              description={f.what}
+              summary={<StatusDot tone={TONE[f.state]} label={f.word ?? WORD[f.state]} />}
+              open={open === f.id}
+              onToggle={(on) => setOpen(on ? f.id : null)}
+            >
+              <Flow inset gap={8}><FactBullets fact={f} /></Flow>
+            </Disclosure>
+          ))}
+        </div>
       </Flow>
     </Card>
   );
@@ -219,30 +216,32 @@ function result(r) {
   return `${WORD[r.state]}${v != null ? `: ${v}${r.unit && r.targetUnit !== ':1' ? ` ${r.unit}` : ''}${goal}` : ''}`;
 }
 
-/** name, one result in words, one bar with the target as a thin tick (no pill, no Target tag, no count beside the name). */
+/** name, one result in words, one bar with the target as a thin tick (no pill, no Target tag, no count beside the name).
+ *  CHIP's one accordion, BELLA Disclosure (2 Dec 2026; was a ListRow whose aria-expanded never reached its button). The
+ *  bar repeats the result's words, so a screen reader hears the words once. */
 function Row({ r, open, onOpen }) {
   const bar = barOf(r);
   const lines = sentencesOf(`${r.line}${r.source ? ` Source: ${String(r.source).replace(/T.*$/, '')}.` : ''}`);
-  // the row and its open detail are both items of the group's grid, the detail across all its columns: wrapped in one
-  // box they became the grid's columns and the words broke one letter a line (her review, 24 Nov, Quality broken)
   return (
-    <>
-      <ListRow
-        layout="stacked"
-        title={r.title}
-        description={<StatusDot tone={TONE[r.state]} label={result(r)} />}
-        progress={r.state === 'none' ? undefined : <TickBar label={r.title} tone={r.state === 'ok' ? 'success' : 'attention'} fill={Math.round(bar.fill)} target={bar.target != null ? Math.round(bar.target) : null} />}
-        onClick={onOpen}
-        aria-expanded={open}
-      />
-      {open ? (
-        <Flow as="li" inset style={{ gridColumn: '1 / -1' }}>
-          <Flow as="ul" gap={4} bullets aria-label={`${r.title}: how it was measured`}>
-            {lines.map((x, i) => <li key={i}>{marked(x)}</li>)}
-          </Flow>
+    <Disclosure
+      title={r.title}
+      description={
+        <Flow as="span" gap={8}>
+          <StatusDot tone={TONE[r.state]} label={result(r)} />
+          {r.state === 'none' ? null : (
+            <span aria-hidden="true">
+              <TickBar label={r.title} tone={r.state === 'ok' ? 'success' : 'attention'} fill={Math.round(bar.fill)} target={bar.target != null ? Math.round(bar.target) : null} />
+            </span>
+          )}
         </Flow>
-      ) : null}
-    </>
+      }
+      open={open}
+      onToggle={onOpen}
+    >
+      <Flow as="ul" gap={4} bullets aria-label={`${r.title}: how it was measured`}>
+        {lines.map((x, i) => <li key={i}>{marked(x)}</li>)}
+      </Flow>
+    </Disclosure>
   );
 }
 
@@ -258,9 +257,9 @@ function Scorecard({ card }) {
           <Card key={area}>
             <Flow gap={8}>
               <SectionHead title={area} titleLevel={3} number={rows.filter((r) => r.state === 'ok').length} words={`of ${rows.filter((r) => r.state !== 'none').length} pass`} />
-              <ListRowGroup ariaLabel={area}>
-                {rows.map((r) => <Row key={r.id} r={r} open={open === r.id} onOpen={() => setOpen(open === r.id ? null : r.id)} />)}
-              </ListRowGroup>
+              <div role="group" aria-label={area}>
+                {rows.map((r) => <Row key={r.id} r={r} open={open === r.id} onOpen={(on) => setOpen(on ? r.id : null)} />)}
+              </div>
             </Flow>
           </Card>
         );

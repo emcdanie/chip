@@ -6,7 +6,7 @@ import ActionChip from '@bella/components/ActionChip/ActionChip';
 import Avatar from '@bella/components/Avatar/Avatar';
 import CodeBlock from '@bella/components/CodeBlock/CodeBlock';
 import Combobox from '@bella/components/Combobox/Combobox';
-import BrandWordmark from '@bella/components/BrandWordmark/BrandWordmark';
+import BrandMark from '@bella/components/BrandMark/BrandMark';
 import Button from '@bella/components/Button/Button';
 import Card from '@bella/components/Card/Card';
 import DataTable from '@bella/components/DataTable/DataTable';
@@ -19,7 +19,6 @@ import Input from '@bella/components/Input/Input';
 import Kbd from '@bella/components/Kbd/Kbd';
 import Link from '@bella/components/Link/Link';
 import NavList from '@bella/components/NavList/NavList';
-import PatternField from '@bella/components/PatternField/PatternField';
 import ResourceCard from '@bella/components/ResourceCard/ResourceCard';
 import ScaledFrame from '@bella/components/ScaledFrame/ScaledFrame';
 import SectionHeader from '@bella/components/SectionHeader/SectionHeader';
@@ -33,11 +32,11 @@ import Tag from '@bella/components/Tag/Tag';
 const noop = () => {};
 
 // every component imported here, by its name: Atlas writes a specimen out as JSX with these
-export const COMPONENTS = { ActionChip, Avatar, CodeBlock, Combobox, BrandWordmark, Button, Card, DataTable, Disclosure, Eyebrow, FilterChip, Heading, Icon, Input, Kbd, Link, NavList, PatternField, ResourceCard, ScaledFrame, SectionHeader, SegmentedControl, Select, Stat, StatusPill, Tabs, Tag };
+export const COMPONENTS = { ActionChip, Avatar, CodeBlock, Combobox, BrandMark, Button, Card, DataTable, Disclosure, Eyebrow, FilterChip, Heading, Icon, Input, Kbd, Link, NavList, ResourceCard, ScaledFrame, SectionHeader, SegmentedControl, Select, Stat, StatusPill, Tabs, Tag };
 
 export const SPECIMENS = {
   Avatar: () => <Avatar name="Ada Lovelace" size="lg" ring />,
-  BrandWordmark: () => <BrandWordmark word="BELLA" variant="ink" size="nav" />,
+  BrandMark: () => <BrandMark product="bella" />,
   Button: () => <Button variant="primary">Save changes</Button>,
   // interactive, so its hover and focus layers exist to be shown
   Card: () => (
@@ -85,11 +84,6 @@ export const SPECIMENS = {
       label="Sample"
       groups={[{ items: [{ href: '#a', label: 'Overview', current: true }, { href: '#b', label: 'Details' }] }]}
     />
-  ),
-  PatternField: () => (
-    <div style={{ inlineSize: 'calc(var(--spacing-20) * 4)', blockSize: 'calc(var(--spacing-20) * 2)', position: 'relative' }}>
-      <PatternField seed={7} />
-    </div>
   ),
   ResourceCard: () => (
     <div style={{ inlineSize: 'calc(var(--spacing-20) * 4)' }}>

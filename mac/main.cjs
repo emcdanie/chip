@@ -144,7 +144,7 @@ async function start() {
       PATH: env.PATH,
       PORT: String(port),
       CHIP_PLAY_PORT: String(port + 1),
-      BELLA_DIR: path.join(os.homedir(), 'DEV', 'bella-parts'),
+      BELLA_DIR: path.join(os.homedir(), 'DEV', '_worktrees', 'bella', 'parts'),
       BELLA_PROPOSAL_BASE: 'chip/parts-dev',
       // its own temp folder, so its checks never flip the one your :3160 uses
       TMPDIR: tmp + path.sep,

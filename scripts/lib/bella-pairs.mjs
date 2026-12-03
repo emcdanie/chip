@@ -7,22 +7,28 @@
 //  - the ratios: BELLA's script run unmodified with --verbose, so every number
 //    is the gate's own maths, in its four themes.
 // One reader for the sync (scripts/sync-bella.mjs) and the server (gaps.mjs).
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 
+// a block may sit indented inside a function (contrast-pairs-core.mjs, 2 Dec 2026): it ends at "];" on the same indent
 const blockOf = (src, name) => {
-  const a = src.indexOf(`const ${name} = [`);
-  return a < 0 ? null : src.slice(a, src.indexOf('\n];', a) + 3);
+  const m = src.match(new RegExp(`^([ \\t]*)const ${name} = \\[`, 'm'));
+  if (!m) return null;
+  const end = src.indexOf(`\n${m[1]}];`, m.index);
+  return end < 0 ? null : src.slice(m.index + m[1].length, end + m[1].length + 3);
 };
 
-/** The declared lists: { pairs: [{label, fg, bg, bar}], distinct: [{label, fg, bg, bar}] }. */
+/** The declared lists: { pairs: [{label, fg, bg, bar}], distinct: [{label, fg, bg, bar}] }. Since 2 Dec 2026 BELLA keeps
+ *  them in scripts/contrast-pairs-core.mjs (shared with its Storybook Welcome page); an older BELLA in contrast-pairs.mjs. */
 export function declaredLists(bellaDir) {
-  const src = readFileSync(join(bellaDir, 'scripts/contrast-pairs.mjs'), 'utf8');
+  const core = join(bellaDir, 'scripts/contrast-pairs-core.mjs');
+  const file = existsSync(core) ? 'scripts/contrast-pairs-core.mjs' : 'scripts/contrast-pairs.mjs';
+  const src = readFileSync(join(bellaDir, file), 'utf8');
   const pairs = blockOf(src, 'PAIRS');
   const distinct = blockOf(src, 'DISTINCT');
-  if (!pairs) throw new Error('bella-pairs: no PAIRS list in scripts/contrast-pairs.mjs');
+  if (!pairs) throw new Error(`bella-pairs: no PAIRS list in ${file}`);
   const consts = ['TEXT', 'MARK', 'APART'].map((k) => src.match(new RegExp(`const ${k} = ([\\d.]+);`))).filter(Boolean).map((m) => m[0]).join('\n');
   const pages = src.match(/const PAGES = \[[^\]]*\];/)?.[0] ?? '';
   const code = `${consts}\nconst c = (n) => \`--color-\${n}\`;\n${pages}\n${pairs}\n${distinct ?? 'const DISTINCT = [];'}\n({ PAIRS, DISTINCT, APART: typeof APART === 'number' ? APART : 1.08 })`;
