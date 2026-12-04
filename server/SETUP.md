@@ -16,10 +16,9 @@ ollama pull nomic-embed-text
 ## 2. Install CHIP
 
 ```sh
-cd ~/DEV/chip
-npm install
-cp server/.env.example server/.env
-npm link        # makes `chip` available everywhere; undo with `npm unlink -g chip`
+cd chip
+npm run first-run   # gets BELLA if it is missing, installs, builds, starts
+npm link            # optional: makes `chip` available everywhere; undo with `npm unlink -g chip`
 ```
 
 ## 3. Notion (optional)
@@ -72,7 +71,7 @@ npm start     # http://localhost:3100
 | `CHIP_KEEP_ALIVE` | `30m` | how long Ollama keeps the model loaded |
 | `CHIP_NUM_CTX` | `4096` | context window cap |
 | `CHIP_CONTEXT_WORDS` | `450` | words of retrieved sources sent per question |
-| `BELLA_DIR` | `~/DEV/bella` | where BELLA lives |
+| `BELLA_DIR` | `bella-parts` or `bella` in `~/DEV` or beside CHIP | where BELLA lives (also set in Connectors › Folders) |
 
 **Speed vs. depth.** The model reads prompts at roughly 200 tokens a second on an M1 Max, so the wait before the first word grows with `CHIP_CONTEXT_WORDS`. 450 keeps it near 3 seconds; raising it gives answers more material to work with and takes longer to start.
 

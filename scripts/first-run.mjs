@@ -70,7 +70,7 @@ const newest = (dir) => {
 };
 if (!existsSync(dist) || statSync(dist).mtimeMs < newest(join(ROOT, 'app', 'src'))) {
   say('Building the app');
-  run('npm', ['run', 'app:build', '--silent'], ROOT);
+  run('npm', ['run', 'app:build', '--silent', '--', '--logLevel', 'warn'], ROOT);
 }
 
 // 6. Ollama answers Ask; the rest of CHIP opens without it

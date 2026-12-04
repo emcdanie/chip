@@ -1,88 +1,71 @@
 # CHIP
 
-A local bridge for the BELLA design system. CHIP reads the real BELLA repo, runs BELLA's own gate scripts, indexes your Notion and docs, and answers questions with a local model. Nothing leaves your machine: no paid API, no cloud agent.
+A workbench for a design system, on your own machine. CHIP reads the system's code, tokens, specs and docs, runs its checks, and shows its health, its gaps and the work in progress in one app. It is built from BELLA, its own design system, and opens on BELLA as a working example.
 
-Started as a submission to *Built with Opus 4.7: a Claude Code hackathon* (April 2026). Chip 2.0 replaced the cloud agent with a local one; the hackathon write-up is in `docs/archive/` (local only).
+![CHIP's Health page on a fresh clone, reading BELLA](docs/first-screen.png)
 
 ## What you need
 
-- Node 18+
-- [Ollama](https://ollama.com) with two models:
-  ```sh
-  ollama pull qwen3:8b          # chat
-  ollama pull nomic-embed-text  # embeddings for search
-  ```
-- The BELLA repo at `~/DEV/bella` (or set `BELLA_DIR`)
-- Optional: a Notion internal integration, for searching your Notion
-
-Full setup, including Notion, is in `server/SETUP.md`.
+- macOS (the only system tested so far)
+- [Node](https://nodejs.org) 20.19 or newer, and git
+- Optional: [Ollama](https://ollama.com) for Ask, CHIP's local answers (`ollama pull qwen3:8b` and `ollama pull nomic-embed-text`). Without it, everything except Ask works.
+- Optional: [Claude Code](https://claude.com/claude-code) and the [GitHub CLI](https://cli.github.com), for runs and pull requests. CHIP only uses them when you ask it to.
 
 ## Run it
 
 ```sh
-npm install
-cp server/.env.example server/.env   # add NOTION_API_TOKEN if you use Notion
-npm link                             # puts `chip` on your PATH
-chip sync                            # BELLA + Notion + search index
-npm run app:build                    # app → app/dist (npm run app: dev server on 127.0.0.1:5173)
-npm start                            # server + built app at http://localhost:3100
+git clone https://github.com/emcdanie/chip.git
+cd chip
+npm run first-run
 ```
 
-The server binds to localhost only and warms both models on start, so the first question doesn't wait for a model load.
+Then open <http://localhost:3100>. Next time, `npm start` is enough.
+
+`first-run` uses Node alone and is safe to run again. It:
+
+1. installs CHIP's packages,
+2. looks for BELLA (`bella-parts` or `bella`, in `~/DEV` or beside the `chip` folder) and, if none is there, clones it from GitHub beside `chip`, on the branch named in `.bella-ref`,
+3. installs BELLA's packages,
+4. makes `server/.env` from `server/.env.example` (model names; keys stay empty),
+5. builds the app and starts the server.
+
+The server listens on your machine only. Nothing you connect leaves it unless you hand a question to Claude yourself.
+
+## What you see first
+
+The Work board: ideas, what is next, what is running and what shipped, read from the git history and checks of the projects CHIP knows. Health, System and Not again show BELLA's real numbers: checks that pass, contrast pairs, drift between Figma, specs and code. A number CHIP cannot measure says "Not measured"; it is never made up.
+
+To bring in your own system, press **New**, then **Project**: connect its folder, or say in one line what it is. CHIP shows what it understood and the plan, makes nothing until you approve, and then offers **Accept** or **Undo**.
+
+To point CHIP at another BELLA checkout, use **Connectors › Folders** or set `BELLA_DIR`.
 
 ## Commands
 
+After `npm link`, from any folder:
+
 | Command | Does |
 |---|---|
-| `chip ask "…"` | Answers from your sources, streamed, with the sources listed |
-| `chip sync` | Syncs BELLA (`data/bella.json`), pulls changed Notion pages, re-indexes |
-| `chip audit` | Re-syncs BELLA, prints the 10 AI-readiness stations and every failure |
+| `chip ask "…"` | Answers from your sources with a local model, sources listed |
+| `chip sync` | Re-reads BELLA and rebuilds the search index |
+| `chip audit` | Re-reads BELLA and prints every failing check |
 | `chip status` | Models, index size, last sync |
 
-`npm run sync:bella` and `npm run sync:notion` run the two syncs on their own.
-
-## What's real, what's demo
-
-**Real:** BELLA's components, health checks (contrast pairs, contract parity) and readiness scores in the Component map and System map; Ask CHIP answers and sources; the terminal commands. Stations without an automated source show "self-assessed" and no score; CHIP never invents one.
-
-**Demo:** the archived v0 bridge's parity meter, proposal, alerts and inbox are the April 2026 hackathon scenario (47 components, iOS/Android parity). They carry a "Demo scenario · synthetic data" label. BELLA is web only; there is no iOS or Android data.
+Optional pieces (Notion, other models, private clients) and every setting: [`server/SETUP.md`](server/SETUP.md).
 
 ## Where things live
 
 ```
-bin/chip.mjs                 terminal commands
-server/server.js             serves app/dist; POST /ask (numbered sources, weak-match fallback), POST /cmd (ask, sync, audit, status only), GET /docs, GET /source (indexed paths only), GET/POST /notes (data/notes.json, local)
-app/                         the CHIP app on BELLA components: Health and Atlas (Anatomy, Try a change, Facts, Notes per component); one input (⌘K) jumps or asks OBI, whose thread floats over the right edge (⌘J, Esc)
-scripts/checkpoint.mjs       npm run checkpoint: no hex or px fonts, build, NDA scan, then axe and screens at 1440 and 390 (warm, dark)
-server/lib/                  config, local model (Ollama), search index, ask
-server/providers/            who answers: local (any Ollama model), Claude (headless Claude Code on your plan, no tools), Jev (decider, interface only)
-scripts/sync-bella.mjs       BELLA → data/bella.json (+ data/bella.js for the bridge)
-scripts/sync-notion.mjs      Notion → data/notion/*.md (local only, gitignored)
-data/index/chunks.json       embeddings (local only, gitignored)
-docs/archive/chip-bridge-v0/ the v0 bridge UI (static HTML/CSS/JS), archived
+app/           the app, built only from BELLA's parts and tokens
+server/        the local server: checks, search, runs, the folders CHIP reads
+bin/chip.mjs   the terminal commands
+scripts/       first-run, the BELLA sync and CHIP's own checks
+data/          what CHIP last read from BELLA
 ```
 
-**Moved (3 Oct 2026):** the v0 bridge went from `docs/artifacts/chip-bridge-v0/` to `docs/archive/chip-bridge-v0/`. The app in `app/` covers what it did; the server now serves `app/dist` at `/`. The bridge still opens from its folder and still reads `data/bella.js`.
+## Credits
 
-## Lineage
-
-CHIP stands on the shoulders of:
-
-- **Maggie Appleton** — daemon model for LLM systems
-- **Projects By IF** — trust patterns catalogue
-- **Shape of AI / Emily Campbell** — AI interaction pattern vocabulary
-- **Hardik Pandya** — three-layer contract for LLM design systems
-- **Nathan Curtis** — mechanical specs (specs-cli, 99.25% Figma compression)
-- **Romina Kavčič** — design systems as infrastructure / MAPE-K loop
-- **Vitaly Friedman** — expert-user dashboards, readiness pattern, approval-fatigue
-- **Brad Frost** — atomic design + command-center pattern
-- **TJ Pitre** — tokens as the primary contract
-- **Mark Cianfrani** — designer as agent-operator
-- **Dan Donald** — Inclusion Plugin pattern (override with logged exception)
-- **Linear · Raycast · Arc** — command palette lineage
-- **A UN agency's data platform · Hitparade.ch · Nadieh Bremer · howmanyplants.com** — dense data viz aesthetic
-- **Finviz** — sortable-table density
+CHIP draws on ideas from Brad Frost, Nathan Curtis, TJ Pitre, Vitaly Friedman, Maggie Appleton, Hardik Pandya, Romina Kavčič, Mark Cianfrani, Dan Donald, Emily Campbell and Projects by IF.
 
 ## License
 
-MIT, see `LICENSE`.
+MIT, see [`LICENSE`](LICENSE).
