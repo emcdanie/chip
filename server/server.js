@@ -1,6 +1,7 @@
 // CHIP local server: serves the app and answers POST /ask with the local
 // model over the local index. Nothing here calls a paid or remote API.
 import { readAudits, readAuditReport } from './lib/audits.mjs';
+import { readSetupCheck, runSetupCheck } from './lib/setup-check.mjs';
 import { readAuditReports } from './lib/audit-reports.mjs';
 import { bellaHead, driftHistory, readDrift, readGaps } from './lib/drift.mjs';
 import express from 'express';
@@ -351,6 +352,8 @@ app.get('/drift', (_req, res) => {
 });
 // Audits: the latest saved report of each audit (docs/reference/audit/<date>/), read only
 app.get('/audits', (_req, res) => res.json(readAudits()));
+// The setup check: each link of her setup, PASS or FAIL, from its last run; Refresh (?fresh=1) runs it again (its checks only read)
+app.get('/setup-check', async (req, res) => res.json(req.query.fresh ? await runSetupCheck() : readSetupCheck()));
 // The full report of all audits (benchmark runs, readiness score, every audit's history), read from the saved files
 app.get('/audit-reports', (_req, res) => res.json(readAuditReports({ runs: listRuns() })));
 app.get('/audits/:id/report', (req, res) => {

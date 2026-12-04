@@ -270,12 +270,67 @@ function withPush(agents, pushes) {
   return { ...agents, steps: { ...agents.steps, push } };
 }
 
+/* ------------------------------------- Your setup (the 2 Dec system map, read from the setup check) */
+
+// How her tools and agents connect (the 2 Dec system map, /screens/2026-12-02-system-map/, joined here 4 Dec 2026).
+// [id, name, what it is, what to say about it at a talk, the setup-check tests behind it, waits on]. A piece no test
+// covers says Not measured; Figma reads CHIP's own /map (its three read paths) and GitHub reads the pushes waiting.
+const SETUP_STEPS = [
+  ['figma', 'Figma', 'Where you design. Its variables are your tokens; its components are your parts.', 'Figma variables map one to one to the code tokens, so design and code share one source.', [], ['lint', 'builder']],
+  ['lint', 'Figma lint', 'Checks Figma parts and pages: descriptions, properties, tokens, readable by machines.', "Lint is an automatic rule check: TJ Pitre's checks say whether a Figma component is complete and readable by code and AI.", ['lint'], []],
+  ['bella', 'BELLA', 'Your design system: the one source for colour, spacing, type and every part.', 'BELLA is the design system: tokens in three tiers, components, and specs machines can read.', ['bella'], ['figma', 'gate']],
+  ['mcp', "BELLA's MCP", 'Lets the builder ask BELLA which part, which token, and whether a file is on system.', 'MCP is a standard way to give an AI tools. Ours lets an agent look up the parts and tokens and check its own work.', ['mcp', 'mcp-only', 'check-file'], ['bella']],
+  ['rules', 'Rules', 'The instructions a builder reads when it starts: CLAUDE.md and the note for its page.', 'CLAUDE.md is the instruction file the agent loads at the start of every session.', ['rules', 'rules-saved'], []],
+  ['hooks', 'Hooks', "Steps the app runs on its own at set moments. The builder can't skip them.", 'Hooks enforce rules automatically instead of asking the agent to remember them.', ['hooks'], []],
+  ['skills', 'Skills', 'Saved step-by-step recipes, like the pixel check or the polish pass, used when the job matches.', 'Skills are packaged workflows the agent loads only when the task needs them.', ['skills'], []],
+  ['builder', 'Builder', 'The AI session that makes the thing, in Figma or in code.', 'Context engineering: give the agent the smallest set of the right information at the right moment.', [], ['mcp', 'rules', 'hooks', 'skills']],
+  ['gate', 'Gate', 'Every test, every Storybook page and the BELLA check run before anything is saved.', 'The gate is the automated quality check, like CI: tests, visual and accessibility, before anything is saved.', ['gate'], ['builder']],
+  ['github', 'GitHub', 'Where saved work is pushed and published, only after your yes.', 'Nothing is pushed or merged without the owner saying yes.', [], ['gate']],
+  ['storybook', 'Storybook', 'Shows every coded part with its docs and tests.', 'Storybook is the living catalogue of coded components, with docs and visual tests.', [], ['bella', 'github']],
+  ['chip', 'CHIP', "Your app on BELLA: the system's health and what needs you.", 'CHIP is the workbench that runs on the design system and reports its health.', ['chip'], ['bella']],
+  ['site', 'Your site', 'Your portfolio and case study, on its own copy of BELLA.', 'The case study shows the system and the workflow behind it.', [], ['bella', 'github']],
+];
+const SETUP_GROUPS = [
+  { label: 'Where you design', hue: 'pink', ids: ['figma', 'lint'] },
+  { label: 'Your system', hue: 'navy', ids: ['bella', 'mcp'] },
+  { label: 'The builder and its rails', hue: 'blue', ids: ['rules', 'hooks', 'skills', 'builder'] },
+  { label: 'Checked and saved', hue: 'ochre', ids: ['gate', 'github'] },
+  { label: 'Where it shows', hue: 'stone', ids: ['storybook', 'chip', 'site'] },
+];
+// a run of the setup check, a Figma step from /map, the pushes from git: each piece's state, its line and its tests
+function setupMap(check, pipeline, pushes) {
+  const rows = check?.rows ?? [];
+  const steps = Object.fromEntries(
+    SETUP_STEPS.map(([id, name, detail, say, tests, deps]) => {
+      const got = tests.flatMap((t) => rows.filter((r) => r.id === t));
+      const failed = got.filter((r) => !r.ok);
+      const step = { id, name, deps, detail, state: 'unmeasured', line: null, more: `At a talk: ${say}` };
+      if (got.length) {
+        step.state = failed.length ? 'bad' : 'ok';
+        step.line = `${got.length - failed.length} of ${got.length} pass`;
+        step.more = `${got.map((r) => `${r.ok ? 'Passed' : 'Failed'}: ${r.test}.`).join(' ')} At a talk: ${say}`;
+        if (failed.length) step.why = `The setup check, run ${check.ran}, failed: ${failed.map((r) => r.test.toLowerCase()).join('; ')}.`;
+      }
+      return [id, step];
+    }),
+  );
+  const fig = pipeline?.steps?.figma;
+  if (fig) Object.assign(steps.figma, { state: fig.state, line: fig.line });
+  const read = (pushes ?? []).filter((x) => x && x.upstream);
+  if (read.length) {
+    const n = read.reduce((a, x) => a + x.commits.length, 0);
+    Object.assign(steps.github, { state: n ? 'you' : 'ok', line: n ? `${n} ${n === 1 ? 'commit waits' : 'commits wait'} for your yes` : 'Nothing waiting', why: n ? 'A push needs your yes. Read from git.' : undefined });
+  }
+  return { steps, groups: SETUP_GROUPS };
+}
+
 /* ---------------------------------------------------------------- the page */
 
 const MAPS = [
   { id: 'pipeline', name: 'BELLA pipeline', sub: 'Sources to ship: what each check waits on and feeds.', source: "CHIP's map of BELLA's checks" },
   { id: 'agents', name: 'Agent workflow', sub: 'From your ask to a change you approve: who does what, and where you answer.', source: "the Relay rules in CHIP's CLAUDE.md, pushes from git" },
   { id: 'audits', name: 'Audits and skills', sub: 'Each moment runs the checks in its row.', source: "the checks rules in CHIP's CLAUDE.md" },
+  { id: 'setup', name: 'Your setup', sub: 'How Figma, BELLA, the builder, the checks and where it shows connect.', source: 'the setup check, CHIP\'s map and git' },
 ];
 
 // each map's one line: what needs you on it, counted from its steps' measured states
@@ -564,7 +619,18 @@ function Detail({ map, mapId, step, onPick, gaps, runs, fit }) {
     return <ListRow key={s.id} layout="stacked" title={s.name} helperText={x ? <StatusDot tone={x[1]} label={x[0]} /> : undefined} onClick={() => onPick(s.id)} />;
   };
   const blocker = step.blockedBy ? map.steps[step.blockedBy] : null;
-  const action = step.run ? (
+  // Your setup is the map she presents from: each piece reads itself aloud (rule 2, 2 Dec 2026: a read-aloud button)
+  const speak = () => {
+    try {
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance(`${step.name}. ${SAYS[step.state]?.[0] ?? 'Not measured'}. ${step.detail} ${step.more ?? ''}`));
+    } catch {}
+  };
+  const action = mapId === 'setup' ? (
+    <Button variant="secondary" size="sm" onClick={speak}>
+      Read aloud
+    </Button>
+  ) : step.run ? (
     <Button
       variant="secondary"
       size="sm"
@@ -645,6 +711,8 @@ const firstPick = (map) => {
 
 // the address names the map and the step, so a view can be shared: #/system-map?map=agents&step=push
 const fromHash = () => Object.fromEntries(new URLSearchParams(window.location.hash.split('?')[1] ?? ''));
+// the setup check's "04 Dec 09:43": today it says the time only, so the tools row keeps its room
+const ranToday = (r) => (r.startsWith(new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })) ? r.split(' ').pop() : r);
 const timeOf = (t) => (t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null);
 
 export default function SystemMapContent() {
@@ -654,6 +722,8 @@ export default function SystemMapContent() {
   const pushes = useCached(['/push/bella', '/push/chip'], { live: true });
   const agents = withPush(statics.agents, pushes.data);
   const audits = statics.audits;
+  const check = useCached(['/setup-check'], { live: true });
+  const setup = setupMap(check.data?.[0], pipeline && !pipeline.error ? pipeline : null, pushes.data);
   const start = fromHash();
   const [mapId, setMapId] = useState(MAPS.some((m) => m.id === start.map) ? start.map : 'pipeline');
   const [picks, setPicks] = useState(start.step ? { [start.map ?? 'pipeline']: start.step } : {});
@@ -674,7 +744,7 @@ export default function SystemMapContent() {
   const phone = useNarrow(640);
   const stack = phone || (pageW > 0 && pageW < 900);
 
-  const maps = { pipeline: pipeline && !pipeline.error ? pipeline : null, agents, audits };
+  const maps = { pipeline: pipeline && !pipeline.error ? pipeline : null, agents, audits, setup };
   const meta = MAPS.find((m) => m.id === mapId);
   const map = maps[mapId];
   // a pick of null (Esc, or the same step again) clears it; a map never picked opens on the step that needs you
@@ -701,7 +771,8 @@ export default function SystemMapContent() {
   // the tools row the other pages use (23 Nov: "not following the pattern we already have for how to filter, sort
   // and select"): the maps as FilterChips with their counts, one on at a time, a Needs you chip that filters the
   // picked map, and on the right 'Updated 17:46 · Refresh' as Work's 'Checked 16:03 · Check again'
-  const live = mapId === 'pipeline' ? pipeline : mapId === 'agents' ? pushes : null;
+  // Your setup: Refresh runs the setup check again (about 20 seconds); the line says when it last ran
+  const live = mapId === 'pipeline' ? pipeline : mapId === 'agents' ? pushes : mapId === 'setup' ? { ...check, stale: check.data?.[0]?.ran ? `Checked ${ranToday(check.data[0].ran)}` : 'Not checked yet' } : null;
   const owed = map ? needing(map).length : 0;
   const total = map ? Object.keys(map.steps).length : 0;
   const tools = (
