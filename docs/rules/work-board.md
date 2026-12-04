@@ -44,3 +44,5 @@ The board shows the workflow we use every day, refined, not a new one (22 Nov). 
 - **PatternField is deleted from BELLA** (24 Nov, a repeat: she has asked for it before): code, spec, contract, story, docs and the two BELLA parts and two CHIP files that use it, in one change after the demo (not on demo day: it is a public BELLA part used elsewhere); the Figma component is removed in her file. A deleted part leaves no "missing" gap in CHIP's counts. Why: a part nobody wants keeps showing up as work to do.
 - **"See all fixes" means all fixes, in CHIP.** An overview of every fix and every part that needs work, with select some or all, one plan, Send all; never a jump to one part's page.
 - **The side menu holds no Projects for the demo, and "Settings" is named for what it holds (Connectors)** until there are settings.
+
+- Every Needs you card can be answered with No or Skip and a free note (4 Dec 2026), as well as its options. A card she cannot answer is taken off, not left. Why: she was made to pick an option she did not want to move on.

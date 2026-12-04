@@ -19,6 +19,7 @@ Rules are filed by the thing they cover, each with its date and the reason it se
 - **A drawer is a reading surface**, like History and the chats: a short title, one plain line, the data as a picture or chart first, then the explanation in short bullets with the few key words marked, and the action at the right edge. Never a bare list of sentences, a markdown dump or table pipes.
 - **A report is explained, not pasted**: summary, what it means for her, what to do first, then detail on request. Its numbers come from the saved report, never typed.
 - **Selecting and marking up works from the board and from every list**, one at a time or all at once.
+- **One card level, never a card inside a card** (4 Dec 2026, a repeat; the rule sat deep in BELLA's maintaining.md and in single page notes, so builders missed it). A section's title sits on the page, and its tiles or rows sit straight on the page or in one container, never boxed twice. Group with space, a hairline or a list row, the way Apple does in Settings and Health. Why: boxes inside boxes look over-designed and unprofessional.
 - **Before showing a drawer, panel or report**, the builder checks it against this block and says which line each part meets.
 
 ## The page every session reads (1 Dec 2026)
