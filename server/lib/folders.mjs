@@ -13,13 +13,18 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const CONFIG_FILE = () => process.env.CHIP_CONFIG_FILE || join(ROOT, 'chip.config.local.json');
 const HOME = () => process.env.CHIP_HOME || homedir();
 const expand = (p) => (typeof p === 'string' && p ? p.replace(/^~(?=\/|$)/, HOME()) : null);
-// where CHIP looks first: CHIP_LOOK_IN, else a DEV folder in home, else the folder CHIP's own checkout sits in
-const LOOK_IN = () => expand(process.env.CHIP_LOOK_IN) || [join(HOME(), 'DEV'), dirname(ROOT)].find((d) => existsSync(d)) || dirname(ROOT);
+// where CHIP looks: CHIP_LOOK_IN, else a DEV folder in home and the folder CHIP's own checkout sits in (a fresh clone
+// puts BELLA beside CHIP, 4 Dec 2026), in that order
+const LOOK_IN = () => {
+  const own = expand(process.env.CHIP_LOOK_IN);
+  if (own) return [own];
+  return [...new Set([join(HOME(), 'DEV'), dirname(ROOT)])].filter((d) => existsSync(d));
+};
 
 /** The folders CHIP reads: what each is for in plain words, its variable, and its usual name. restart: read once when
  *  CHIP starts, so a new one takes effect on the next start. */
 export const FOLDERS = [
-  { id: 'bella', name: 'BELLA', what: 'The design system CHIP’s pages are built from and its checks read', env: ['BELLA_DIR'], usual: 'bella-parts', restart: true, check: ['tokens/bella.css', 'it has no tokens/bella.css, so it is not a BELLA checkout'] },
+  { id: 'bella', name: 'BELLA', what: 'The design system CHIP’s pages are built from and its checks read', env: ['BELLA_DIR'], usual: ['bella-parts', 'bella'], restart: true, check: ['tokens/bella.css', 'it has no tokens/bella.css, so it is not a BELLA checkout'] },
   { id: 'theme', name: 'BELLA docs', what: 'BELLA’s rules and docs, read by System › Docs and the Processes steps', env: ['BELLA_THEME_DIR'], usual: 'bella-chip-theme' },
   { id: 'site', name: 'Your site', what: 'The site the Playground opens and the reviews read', env: ['CHIP_PLAY_SITE_DIR'], usual: 'ctrl-alt-design', restart: true },
   { id: 'notes', name: 'Private notes', what: 'Notes Ask may read, kept outside the public repo', env: [], legacy: 'notesDir', usual: 'obi-notes', restart: true },
@@ -45,7 +50,11 @@ export function folderWhere(id, cfg = readConfig()) {
   if (env) return { path: expand(process.env[env]), from: 'env', variable: env };
   const set = expand(cfg.folders?.[id]) ?? (f.legacy ? expand(cfg[f.legacy]) : null);
   if (set) return { path: set, from: 'settings' };
-  return { path: join(LOOK_IN(), f.usual), from: 'usual' };
+  // the first usual name that is there, in the first place it is found; else the first name in the first place
+  const names = [f.usual].flat();
+  const places = LOOK_IN();
+  for (const d of places) for (const n of names) if (existsSync(join(d, n))) return { path: join(d, n), from: 'usual' };
+  return { path: join(places[0] ?? dirname(ROOT), names[0]), from: 'usual' };
 }
 /** The path CHIP reads a folder from (see folderWhere). */
 export const folderPath = (id) => folderWhere(id).path;

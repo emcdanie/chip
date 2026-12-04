@@ -10,6 +10,7 @@
   "scripts": {
     "test": "node --import ./server/test/setup-env.mjs --test --test-force-exit server/test/*.test.mjs",
     "guard:install": "node scripts/install-private-client-guard.mjs",
+    "first-run": "node scripts/first-run.mjs",
     "start": "node server/server.js",
     "dev": "node --watch server/server.js",
     "sync:bella": "node scripts/sync-bella.mjs",
@@ -49,7 +50,7 @@
     "ship": "node scripts/ship.mjs"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.19.0"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
